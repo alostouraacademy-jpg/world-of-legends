@@ -1,0 +1,725 @@
+import type { Auth } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  updateDoc,
+  where,
+  type DocumentData,
+  type Firestore,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  AvatarConfig,
+  ClassroomId,
+  CloudRecordingSummary,
+  DailyTasksMap,
+  StudentRecord,
+  SubjectId,
+  SubmissionMetaSummary,
+  TaskProgress,
+  TaskStatus,
+} from '../types/academy';
+import { createEmptyDaysMap } from './authSessionService';
+import { getFirebaseAuth, getFirebaseDb } from './firebaseClient';
+
+const LEGACY_STUDENTS_STORAGE_KEY = 'wol_academy_students_v1';
+
+const VALID_CLASSROOMS: ReadonlySet<ClassroomId> = new Set([
+  'honey',
+  'ocean',
+  'fun',
+  'train',
+]);
+
+const VALID_SUBJECTS: ReadonlySet<SubjectId> = new Set([
+  'english',
+  'noor',
+  'quran',
+  'math',
+]);
+
+const VALID_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
+  'not_started',
+  'pending_review',
+  'auto_approved',
+  'teacher_approved',
+]);
+
+export interface LegacyLocalConflictReport {
+  hasConflict: boolean;
+  localStars: number;
+  firestoreStars: number;
+  localCompletedOrPendingCount: number;
+  firestoreCompletedOrPendingCount: number;
+  hasLocalAudioRecordings: boolean;
+  message: string;
+}
+
+export class StudentFirestoreError extends Error {
+  public readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'StudentFirestoreError';
+    this.code = code;
+  }
+}
+
+function isValidHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value);
+}
+
+export function sanitizeAvatar(raw: unknown): AvatarConfig {
+  const fallback: AvatarConfig = {
+    gender: 'boy',
+    outfitColor: '#2563EB',
+    hairColor: '#27272A',
+    headwearColor: '#F59E0B',
+    backpackColor: '#F97316',
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return fallback;
+  }
+  const av = raw as Record<string, unknown>;
+  return {
+    gender: av.gender === 'girl' ? 'girl' : 'boy',
+    outfitColor: isValidHexColor(av.outfitColor)
+      ? av.outfitColor
+      : fallback.outfitColor,
+    hairColor: isValidHexColor(av.hairColor) ? av.hairColor : fallback.hairColor,
+    headwearColor: isValidHexColor(av.headwearColor)
+      ? av.headwearColor
+      : fallback.headwearColor,
+    backpackColor: isValidHexColor(av.backpackColor)
+      ? av.backpackColor
+      : fallback.backpackColor,
+  };
+}
+
+export function formatFirestoreTimestamp(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.trim()) {
+    return value.trim();
+  }
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate: unknown }).toDate === 'function'
+  ) {
+    try {
+      const date = (value as { toDate: () => Date }).toDate();
+      return date instanceof Date && !Number.isNaN(date.getTime())
+        ? date.toISOString()
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function mapRecordingMetaSummary(
+  rawMeta: unknown
+): CloudRecordingSummary | undefined {
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+    return undefined;
+  }
+  const meta = rawMeta as Record<string, unknown>;
+  // Never copy storagePath, objectPath, bucket keys, or uploadedByUid into client records
+  const sha256 = typeof meta.sha256 === 'string' ? meta.sha256.trim() : '';
+  const mimeType = typeof meta.mimeType === 'string' ? meta.mimeType.trim() : '';
+  const sizeBytes =
+    typeof meta.sizeBytes === 'number' && Number.isFinite(meta.sizeBytes)
+      ? meta.sizeBytes
+      : 0;
+  const durationSec =
+    typeof meta.durationSec === 'number' && Number.isFinite(meta.durationSec)
+      ? meta.durationSec
+      : 0;
+
+  if (!sha256 || !mimeType || sizeBytes <= 0 || durationSec <= 0) {
+    return undefined;
+  }
+
+  return {
+    bucket:
+      typeof meta.bucket === 'string' && meta.bucket.trim()
+        ? meta.bucket.trim()
+        : 'student-recordings',
+    mimeType,
+    sizeBytes,
+    durationSec,
+    sha256,
+    uploadedAt:
+      formatFirestoreTimestamp(meta.uploadedAt) ?? new Date(0).toISOString(),
+    hasRecording: true,
+  };
+}
+
+function mapSubmissionMetaSummary(
+  rawMeta: unknown
+): SubmissionMetaSummary | undefined {
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+    return undefined;
+  }
+  const meta = rawMeta as Record<string, unknown>;
+  const recitationMode =
+    meta.recitationMode === 'recorded' || meta.recitationMode === 'oral_direct'
+      ? meta.recitationMode
+      : undefined;
+  const surahId =
+    typeof meta.surahId === 'string' ? meta.surahId.trim() : undefined;
+  const ayahNumber =
+    typeof meta.ayahNumber === 'number' && Number.isInteger(meta.ayahNumber)
+      ? meta.ayahNumber
+      : undefined;
+  const ayahRange =
+    typeof meta.ayahRange === 'string' ? meta.ayahRange.trim() : undefined;
+  const tappedSyllables = Array.isArray(meta.tappedSyllables)
+    ? meta.tappedSyllables.filter(
+        (n): n is number => typeof n === 'number' && Number.isInteger(n)
+      )
+    : undefined;
+
+  if (
+    !recitationMode &&
+    !surahId &&
+    ayahNumber === undefined &&
+    !ayahRange &&
+    (!tappedSyllables || tappedSyllables.length === 0)
+  ) {
+    return undefined;
+  }
+
+  return {
+    recitationMode,
+    surahId,
+    ayahNumber,
+    ayahRange,
+    tappedSyllables,
+  };
+}
+
+export function mapSubmissionDocToTaskProgress(data: DocumentData): {
+  day: number;
+  subjectId: SubjectId;
+  progress: TaskProgress;
+} | null {
+  const day = data.day;
+  const subjectId = data.subjectId;
+  if (
+    typeof day !== 'number' ||
+    !Number.isInteger(day) ||
+    day < 1 ||
+    day > 10 ||
+    typeof subjectId !== 'string' ||
+    !VALID_SUBJECTS.has(subjectId as SubjectId)
+  ) {
+    return null;
+  }
+
+  const rawStatus = data.status;
+  const status: TaskStatus =
+    typeof rawStatus === 'string' &&
+    VALID_TASK_STATUSES.has(rawStatus as TaskStatus)
+      ? (rawStatus as TaskStatus)
+      : 'not_started';
+
+  const recording = mapRecordingMetaSummary(data.recordingMeta);
+  const submissionMeta = mapSubmissionMetaSummary(data.submissionMeta);
+
+  const progress: TaskProgress = {
+    status,
+    updatedAt: formatFirestoreTimestamp(data.updatedAt),
+    lastSubmittedAt: formatFirestoreTimestamp(data.lastSubmittedAt),
+    teacherNote:
+      typeof data.teacherNote === 'string' ? data.teacherNote : undefined,
+    reviewedBy:
+      typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
+    reviewedByStaffId:
+      typeof data.reviewedByStaffId === 'string'
+        ? data.reviewedByStaffId
+        : undefined,
+    reviewedByRole:
+      data.reviewedByRole === 'teacher' || data.reviewedByRole === 'supervisor'
+        ? data.reviewedByRole
+        : undefined,
+    reviewedAt: formatFirestoreTimestamp(data.reviewedAt),
+    reviewDecision:
+      data.reviewDecision === 'approve' ||
+      data.reviewDecision === 'return_for_review'
+        ? data.reviewDecision
+        : undefined,
+    recording,
+    submissionMeta,
+    score: typeof data.score === 'number' ? data.score : undefined,
+    awardedTier:
+      typeof data.awardedTier === 'number' ? data.awardedTier : undefined,
+    masteryVerified:
+      typeof data.masteryVerified === 'boolean'
+        ? data.masteryVerified
+        : undefined,
+    submissionRewardNote:
+      typeof data.submissionRewardNote === 'string'
+        ? data.submissionRewardNote
+        : undefined,
+    approvalStatusMeaning:
+      typeof data.approvalStatusMeaning === 'string'
+        ? data.approvalStatusMeaning
+        : undefined,
+  };
+
+  return {
+    day,
+    subjectId: subjectId as SubjectId,
+    progress,
+  };
+}
+
+export function buildStudentRecordFromFirestore(params: {
+  uid: string;
+  studentId: string;
+  studentData: DocumentData;
+  submissionsDocs: DocumentData[];
+}): StudentRecord {
+  const { uid, studentId, studentData, submissionsDocs } = params;
+
+  if (
+    studentData.id !== studentId ||
+    studentData.authUid !== uid ||
+    typeof studentData.classroomId !== 'string' ||
+    !VALID_CLASSROOMS.has(studentData.classroomId as ClassroomId)
+  ) {
+    throw new StudentFirestoreError(
+      'STUDENT_OWNERSHIP_MISMATCH',
+      'بيانات ملف الطالب في Firestore غير متطابقة مع الهوية المصرح بها.'
+    );
+  }
+
+  const days: Record<number, DailyTasksMap> = createEmptyDaysMap();
+  for (const rawSub of submissionsDocs) {
+    // Defense-in-depth: ignore any document that does not strictly belong to the active student
+    if (
+      rawSub.studentId !== studentId ||
+      rawSub.authUid !== uid ||
+      rawSub.classroomId !== studentData.classroomId
+    ) {
+      continue;
+    }
+    const parsed = mapSubmissionDocToTaskProgress(rawSub);
+    if (!parsed) continue;
+    days[parsed.day][parsed.subjectId] = parsed.progress;
+  }
+
+  const stars =
+    typeof studentData.stars === 'number' &&
+    Number.isInteger(studentData.stars) &&
+    studentData.stars >= 0
+      ? studentData.stars
+      : 0;
+
+  const badges = Array.isArray(studentData.badges)
+    ? studentData.badges.filter((b): b is string => typeof b === 'string')
+    : [];
+
+  const currentDay =
+    typeof studentData.currentDay === 'number' &&
+    Number.isInteger(studentData.currentDay) &&
+    studentData.currentDay >= 1 &&
+    studentData.currentDay <= 10
+      ? studentData.currentDay
+      : 1;
+
+  return {
+    id: studentId,
+    authUid: uid,
+    name:
+      typeof studentData.name === 'string' && studentData.name.trim()
+        ? studentData.name.trim()
+        : `طالب #${studentId}`,
+    classroomId: studentData.classroomId as ClassroomId,
+    avatar: sanitizeAvatar(studentData.avatar),
+    stars,
+    badges,
+    currentDay,
+    days,
+  };
+}
+
+function countNonStartedTasks(days: Record<number, DailyTasksMap> | undefined): {
+  activeTasks: number;
+  hasLocalAudio: boolean;
+} {
+  if (!days || typeof days !== 'object') {
+    return { activeTasks: 0, hasLocalAudio: false };
+  }
+  let activeTasks = 0;
+  let hasLocalAudio = false;
+  for (let d = 1; d <= 10; d++) {
+    const dayMap = days[d];
+    if (!dayMap) continue;
+    for (const subj of ['english', 'noor', 'quran', 'math'] as const) {
+      const task = dayMap[subj];
+      if (!task) continue;
+      if (task.status && task.status !== 'not_started') {
+        activeTasks++;
+      }
+      if (typeof task.recordingDataUrl === 'string' && task.recordingDataUrl.trim()) {
+        hasLocalAudio = true;
+      }
+    }
+  }
+  return { activeTasks, hasLocalAudio };
+}
+
+/**
+ * Read-only inspection of legacy localStorage for conflict reporting ONLY.
+ * Never mutates, deletes, or overwrites either localStorage or Firestore.
+ */
+export function inspectLegacyLocalStudentConflict(
+  studentId: string,
+  firestoreStudent: StudentRecord
+): LegacyLocalConflictReport | null {
+  if (typeof window === 'undefined' || !('localStorage' in window)) {
+    return null;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(LEGACY_STUDENTS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+
+    const localRecord = parsed.find(
+      (item): item is StudentRecord =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        (item as { id?: unknown }).id === studentId
+    );
+    if (!localRecord) return null;
+
+    const localStats = countNonStartedTasks(localRecord.days);
+    const fsStats = countNonStartedTasks(firestoreStudent.days);
+    const localStars =
+      typeof localRecord.stars === 'number' ? localRecord.stars : 0;
+
+    // Report conflict only when local browser storage contains non-trivial progress or audio that differs from Firestore
+    const differs =
+      localStats.hasLocalAudio ||
+      (localStats.activeTasks > 0 &&
+        localStats.activeTasks !== fsStats.activeTasks) ||
+      (localStats.activeTasks > 0 && localStars !== firestoreStudent.stars);
+
+    if (!differs) return null;
+
+    return {
+      hasConflict: true,
+      localStars,
+      firestoreStars: firestoreStudent.stars,
+      localCompletedOrPendingCount: localStats.activeTasks,
+      firestoreCompletedOrPendingCount: fsStats.activeTasks,
+      hasLocalAudioRecordings: localStats.hasLocalAudio,
+      message:
+        'توجد بيانات أو تسجيلات محلية قديمة مخزنة على هذا المتصفح تختلف عن السجل السحابي في Firestore. يُعرض حاليًا السجل المعتمد من الخادم دون حذف أو استبدال بيانات المتصفح القديمة.',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface StudentFirestoreDeps {
+  getDb?: () => Firestore;
+  getAuth?: () => Auth;
+  doc?: typeof doc;
+  collection?: typeof collection;
+  query?: typeof query;
+  where?: typeof where;
+  getDoc?: typeof getDoc;
+  getDocs?: typeof getDocs;
+  onSnapshot?: typeof onSnapshot;
+  updateDoc?: typeof updateDoc;
+}
+
+export function createStudentFirestoreService(deps: StudentFirestoreDeps = {}) {
+  const resolveDb = deps.getDb ?? getFirebaseDb;
+  const resolveAuth = deps.getAuth ?? (deps.getDb ? undefined : getFirebaseAuth);
+  const doDoc = deps.doc ?? doc;
+  const doCollection = deps.collection ?? collection;
+  const doQuery = deps.query ?? query;
+  const doWhere = deps.where ?? where;
+  const doGetDoc = deps.getDoc ?? getDoc;
+  const doGetDocs = deps.getDocs ?? getDocs;
+  const doOnSnapshot = deps.onSnapshot ?? onSnapshot;
+  const doUpdateDoc = deps.updateDoc ?? updateDoc;
+
+  function resolveVerifiedStudentUid(rawUid: string): string {
+    const cleanUid = typeof rawUid === 'string' ? rawUid.trim() : '';
+    if (!cleanUid) {
+      throw new StudentFirestoreError(
+        'INVALID_AUTH_UID',
+        'معرّف الهوية غير صالح.'
+      );
+    }
+    if (resolveAuth) {
+      const currentUid = resolveAuth().currentUser?.uid?.trim();
+      if (!currentUid || currentUid !== cleanUid) {
+        throw new StudentFirestoreError(
+          'STUDENT_OWNERSHIP_MISMATCH',
+          'معرّف الجلسة لا يطابق حساب Firebase Auth النشط حاليًا.'
+        );
+      }
+    }
+    return cleanUid;
+  }
+
+  function mapFirestoreError(err: unknown): StudentFirestoreError {
+    if (err instanceof StudentFirestoreError) return err;
+    const code =
+      err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      typeof (err as { code: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : '';
+
+    if (code === 'permission-denied') {
+      return new StudentFirestoreError(
+        'PERMISSION_DENIED',
+        'ليس لديك صلاحية لقراءة أو تعديل هذه البيانات في Firestore.'
+      );
+    }
+    if (code === 'unavailable' || code === 'network-request-failed') {
+      return new StudentFirestoreError(
+        'NETWORK_ERROR',
+        'تعذر الاتصال بقاعدة البيانات السحابية. تحقق من الاتصال ثم أعد المحاولة.'
+      );
+    }
+    return new StudentFirestoreError(
+      'FIRESTORE_ERROR',
+      'تعذر مزامنة بيانات الطالب من Firestore.'
+    );
+  }
+
+  return {
+    async loadStudentWithSubmissions(
+      uid: string,
+      studentId: string
+    ): Promise<StudentRecord> {
+      if (!/^[0-9]{4,8}$/.test(studentId)) {
+        throw new StudentFirestoreError('INVALID_STUDENT_ID', 'رقم الطالب غير صالح.');
+      }
+      const verifiedUid = resolveVerifiedStudentUid(uid);
+
+      const db = resolveDb();
+      try {
+        const studentRef = doDoc(db, 'students', studentId);
+        const submissionsQuery = doQuery(
+          doCollection(db, 'submissions'),
+          doWhere('studentId', '==', studentId),
+          doWhere('authUid', '==', verifiedUid)
+        );
+
+        const [studentSnap, submissionsSnap] = await Promise.all([
+          doGetDoc(studentRef),
+          doGetDocs(submissionsQuery),
+        ]);
+
+        if (!studentSnap.exists()) {
+          throw new StudentFirestoreError(
+            'STUDENT_NOT_FOUND',
+            'لم يتم العثور على ملف الطالب في Firestore.'
+          );
+        }
+
+        const submissionsDocs = submissionsSnap.docs.map((d) => d.data());
+        return buildStudentRecordFromFirestore({
+          uid: verifiedUid,
+          studentId,
+          studentData: studentSnap.data(),
+          submissionsDocs,
+        });
+      } catch (err) {
+        throw mapFirestoreError(err);
+      }
+    },
+
+    subscribeToStudentProgress(params: {
+      uid: string;
+      studentId: string;
+      onData: (student: StudentRecord) => void;
+      onError: (error: StudentFirestoreError) => void;
+    }): Unsubscribe {
+      const { uid, studentId, onData, onError } = params;
+      if (!/^[0-9]{4,8}$/.test(studentId)) {
+        onError(new StudentFirestoreError('INVALID_STUDENT_ID', 'رقم الطالب غير صالح.'));
+        return () => undefined;
+      }
+
+      let verifiedUid: string;
+      try {
+        verifiedUid = resolveVerifiedStudentUid(uid);
+      } catch (err) {
+        onError(mapFirestoreError(err));
+        return () => undefined;
+      }
+
+      const db = resolveDb();
+      let latestStudentData: DocumentData | null = null;
+      let latestSubmissionsDocs: DocumentData[] | null = null;
+      let disposed = false;
+
+      const emitIfReady = () => {
+        if (disposed || !latestStudentData || latestSubmissionsDocs === null) {
+          return;
+        }
+        try {
+          const record = buildStudentRecordFromFirestore({
+            uid: verifiedUid,
+            studentId,
+            studentData: latestStudentData,
+            submissionsDocs: latestSubmissionsDocs,
+          });
+          onData(record);
+        } catch (err) {
+          onError(mapFirestoreError(err));
+        }
+      };
+
+      const studentRef = doDoc(db, 'students', studentId);
+      const submissionsQuery = doQuery(
+        doCollection(db, 'submissions'),
+        doWhere('studentId', '==', studentId),
+        doWhere('authUid', '==', verifiedUid)
+      );
+
+      const unsubStudent = doOnSnapshot(
+        studentRef,
+        (snap) => {
+          if (disposed) return;
+          if (!snap.exists()) {
+            onError(
+              new StudentFirestoreError(
+                'STUDENT_NOT_FOUND',
+                'ملف الطالب غير موجود في قاعدة البيانات.'
+              )
+            );
+            return;
+          }
+          latestStudentData = snap.data();
+          emitIfReady();
+        },
+        (err) => {
+          if (!disposed) onError(mapFirestoreError(err));
+        }
+      );
+
+      const unsubSubmissions = doOnSnapshot(
+        submissionsQuery,
+        (snap) => {
+          if (disposed) return;
+          latestSubmissionsDocs = snap.docs.map((d) => d.data());
+          emitIfReady();
+        },
+        (err) => {
+          if (!disposed) onError(mapFirestoreError(err));
+        }
+      );
+
+      return () => {
+        disposed = true;
+        unsubStudent();
+        unsubSubmissions();
+      };
+    },
+
+    async updateStudentAvatar(
+      studentId: string,
+      avatar: AvatarConfig
+    ): Promise<AvatarConfig> {
+      if (!/^[0-9]{4,8}$/.test(studentId)) {
+        throw new StudentFirestoreError('INVALID_STUDENT_ID', 'رقم الطالب غير صالح.');
+      }
+      const cleanAvatar = sanitizeAvatar(avatar);
+      const db = resolveDb();
+      try {
+        const studentRef = doDoc(db, 'students', studentId);
+        // Write ONLY `avatar` (permitted by firestore.rules affectedKeys().hasOnly(['avatar', 'currentDay']))
+        await doUpdateDoc(studentRef, { avatar: cleanAvatar });
+        return cleanAvatar;
+      } catch (err) {
+        throw mapFirestoreError(err);
+      }
+    },
+
+    async updateStudentCurrentDay(
+      studentId: string,
+      day: number
+    ): Promise<number> {
+      if (!/^[0-9]{4,8}$/.test(studentId)) {
+        throw new StudentFirestoreError('INVALID_STUDENT_ID', 'رقم الطالب غير صالح.');
+      }
+      if (!Number.isInteger(day) || day < 1 || day > 10) {
+        throw new StudentFirestoreError(
+          'INVALID_DAY',
+          'رقم اليوم يجب أن يكون عددًا صحيحًا بين ١ و١٠.'
+        );
+      }
+      const db = resolveDb();
+      try {
+        const studentRef = doDoc(db, 'students', studentId);
+        // Write ONLY `currentDay` (permitted by firestore.rules affectedKeys().hasOnly(['avatar', 'currentDay']))
+        await doUpdateDoc(studentRef, { currentDay: day });
+        return day;
+      } catch (err) {
+        throw mapFirestoreError(err);
+      }
+    },
+
+    async confirmRecordingMetadataSaved(params: {
+      uid: string;
+      studentId: string;
+      day: number;
+      subjectId: 'quran' | 'noor';
+      expectedSha256: string;
+    }): Promise<CloudRecordingSummary | null> {
+      const { uid, studentId, day, subjectId, expectedSha256 } = params;
+      if (
+        !/^[0-9]{4,8}$/.test(studentId) ||
+        !Number.isInteger(day) ||
+        day < 1 ||
+        day > 10
+      ) {
+        return null;
+      }
+      const db = resolveDb();
+      try {
+        const submissionId = `${studentId}_${day}_${subjectId}`;
+        const subRef = doDoc(db, 'submissions', submissionId);
+        const snap = await doGetDoc(subRef);
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        if (
+          data.studentId !== studentId ||
+          data.authUid !== uid ||
+          data.day !== day ||
+          data.subjectId !== subjectId
+        ) {
+          return null;
+        }
+        const summary = mapRecordingMetaSummary(data.recordingMeta);
+        if (!summary || summary.sha256 !== expectedSha256) {
+          return null;
+        }
+        return summary;
+      } catch (err) {
+        throw mapFirestoreError(err);
+      }
+    },
+  };
+}
+
+export const studentFirestoreService = createStudentFirestoreService();

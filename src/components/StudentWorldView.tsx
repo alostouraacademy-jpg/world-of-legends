@@ -18,6 +18,17 @@ import {
   toArabicDigits,
 } from '../data/academyData';
 import { audioService } from '../services/audioService';
+import type {
+  AutoTaskSubmitResponse,
+  ManualTaskSubmitRequest,
+  ManualTaskSubmitResponse,
+  RecordingUploadResponse,
+} from '../services/apiClient';
+import {
+  type PendingLocalRecording,
+  recordingService,
+  type RecordingSubjectId,
+} from '../services/recordingService';
 import { CityEngine } from '../three/CityEngine';
 import { BuildingPortal } from '../three/worldBuilder';
 import {
@@ -25,22 +36,36 @@ import {
   BuildingId,
   ClassroomId,
   StudentRecord,
-  SubjectId,
-  TaskStatus,
 } from '../types/academy';
 import { BuildingActivityModal } from './BuildingActivityModal';
 import { DailyTasksModal } from './DailyTasksModal';
 import { VirtualJoystick } from './VirtualJoystick';
 
+type NoorSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'noor' }
+>['submission'];
+type QuranSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'quran' }
+>['submission'];
+
 interface StudentWorldViewProps {
   student: StudentRecord;
-  onUpdateAvatar: (avatar: AvatarConfig) => void;
-  onSelectDay: (day: number) => void;
-  onCompleteTask: (
-    subjectId: SubjectId,
-    status: TaskStatus,
-    extras?: { recordingDataUrl?: string; score?: number }
-  ) => void;
+  onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
+  onSelectDay: (day: number) => void | Promise<void>;
+  onSubmitAutoTask: (
+    subjectId: 'english' | 'math',
+    answer: { letter: string } | { number: number }
+  ) => Promise<AutoTaskSubmitResponse>;
+  onSubmitManualTask: (
+    subjectId: 'noor' | 'quran',
+    submission: NoorSubmissionPayload | QuranSubmissionPayload
+  ) => Promise<ManualTaskSubmitResponse>;
+  onUploadRecording: (
+    subjectId: RecordingSubjectId,
+    pending: PendingLocalRecording
+  ) => Promise<RecordingUploadResponse>;
   onLogout: () => void;
 }
 
@@ -48,7 +73,9 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
   student,
   onUpdateAvatar,
   onSelectDay,
-  onCompleteTask,
+  onSubmitAutoTask,
+  onSubmitManualTask,
+  onUploadRecording,
   onLogout,
 }) => {
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -128,6 +155,7 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
   };
 
   const handleLogout = () => {
+    recordingService.clearSessionResources();
     audioService.stopAll();
     onLogout();
   };
@@ -145,13 +173,26 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
     audioService.playClick();
   };
 
-  const handleCompleteAndCelebrate = (
-    subjectId: SubjectId,
-    status: TaskStatus,
-    extras?: { recordingDataUrl?: string; score?: number }
-  ) => {
-    onCompleteTask(subjectId, status, extras);
-    engineRef.current?.triggerCelebration();
+  const handleSubmitAutoAndCelebrate = async (
+    subjectId: 'english' | 'math',
+    answer: { letter: string } | { number: number }
+  ): Promise<AutoTaskSubmitResponse> => {
+    const response = await onSubmitAutoTask(subjectId, answer);
+    if (response.approved) {
+      engineRef.current?.triggerCelebration();
+    }
+    return response;
+  };
+
+  const handleSubmitManualAndCelebrate = async (
+    subjectId: 'noor' | 'quran',
+    submission: NoorSubmissionPayload | QuranSubmissionPayload
+  ): Promise<ManualTaskSubmitResponse> => {
+    const response = await onSubmitManualTask(subjectId, submission);
+    if (response.submitted) {
+      engineRef.current?.triggerCelebration();
+    }
+    return response;
   };
 
   const classroom = CLASSROOMS[student.classroomId];
@@ -335,7 +376,9 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
           buildingId={activeBuilding}
           student={student}
           onUpdateAvatar={onUpdateAvatar}
-          onCompleteTask={handleCompleteAndCelebrate}
+          onSubmitAutoTask={handleSubmitAutoAndCelebrate}
+          onSubmitManualTask={handleSubmitManualAndCelebrate}
+          onUploadRecording={onUploadRecording}
           onTeleportToDistrict={handleTeleportToDistrict}
           onTeleportToBuilding={handleTeleportToBuilding}
           onSelectDay={onSelectDay}

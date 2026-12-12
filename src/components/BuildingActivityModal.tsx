@@ -4,10 +4,8 @@ import {
   BookOpen,
   CheckCircle2,
   Compass,
-  Mic,
   Pause,
   Play,
-  Square,
   Star,
   Volume2,
   X,
@@ -22,27 +20,53 @@ import {
   toArabicDigits,
 } from '../data/academyData';
 import { audioService, type QuranPlaybackStatus } from '../services/audioService';
+import type {
+  AutoTaskSubmitResponse,
+  ManualTaskSubmitRequest,
+  ManualTaskSubmitResponse,
+  RecordingUploadResponse,
+} from '../services/apiClient';
+import {
+  type PendingLocalRecording,
+  recordingService,
+  type RecordingSubjectId,
+} from '../services/recordingService';
 import {
   AvatarConfig,
   BuildingId,
   ClassroomId,
   StudentRecord,
-  SubjectId,
-  TaskStatus,
 } from '../types/academy';
+import { SubjectRecordingPanel } from './SubjectRecordingPanel';
+
+type NoorSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'noor' }
+>['submission'];
+type QuranSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'quran' }
+>['submission'];
 
 interface BuildingActivityModalProps {
   buildingId: BuildingId;
   student: StudentRecord;
-  onUpdateAvatar: (avatar: AvatarConfig) => void;
-  onCompleteTask: (
-    subjectId: SubjectId,
-    status: TaskStatus,
-    extras?: { recordingDataUrl?: string; score?: number }
-  ) => void;
+  onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
+  onSubmitAutoTask: (
+    subjectId: 'english' | 'math',
+    answer: { letter: string } | { number: number }
+  ) => Promise<AutoTaskSubmitResponse>;
+  onSubmitManualTask: (
+    subjectId: 'noor' | 'quran',
+    submission: NoorSubmissionPayload | QuranSubmissionPayload
+  ) => Promise<ManualTaskSubmitResponse>;
+  onUploadRecording: (
+    subjectId: RecordingSubjectId,
+    pending: PendingLocalRecording
+  ) => Promise<RecordingUploadResponse>;
   onTeleportToDistrict: (classroomId: ClassroomId) => void;
   onTeleportToBuilding: (buildingId: BuildingId) => void;
-  onSelectDay: (day: number) => void;
+  onSelectDay: (day: number) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -50,7 +74,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   buildingId,
   student,
   onUpdateAvatar,
-  onCompleteTask,
+  onSubmitAutoTask,
+  onSubmitManualTask,
+  onUploadRecording,
   onTeleportToDistrict,
   onTeleportToBuilding,
   onSelectDay,
@@ -62,77 +88,48 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   const dayTasks = student.days[dayIndex];
 
+  // Submission & Feedback State
+  const [submittingSubject, setSubmittingSubject] = useState<
+    'english' | 'math' | 'noor' | 'quran' | null
+  >(null);
+  const [submitError, setSubmitError] = useState('');
+
   // English Quiz State
-  const [englishSolved, setEnglishSolved] = useState(false);
+  const [englishSolved, setEnglishSolved] = useState(
+    () =>
+      dayTasks.english.status === 'auto_approved' ||
+      dayTasks.english.status === 'teacher_approved'
+  );
   const [englishFeedback, setEnglishFeedback] = useState('');
 
   // Math Quiz State
-  const [mathSolved, setMathSolved] = useState(false);
+  const [mathSolved, setMathSolved] = useState(
+    () =>
+      dayTasks.math.status === 'auto_approved' ||
+      dayTasks.math.status === 'teacher_approved'
+  );
   const [mathFeedback, setMathFeedback] = useState('');
 
   // Noor Al-Bayan State
   const [tappedSyllables, setTappedSyllables] = useState<number[]>([]);
+  const [noorFeedback, setNoorFeedback] = useState('');
 
-  // Quran Player & Recorder State
+  // Quran & Noor Recording Pending State
   const [isQuranPlaying, setIsQuranPlaying] = useState(false);
   const [activeVerseIdx, setActiveVerseIdx] = useState<number>(-1);
   const [quranStatus, setQuranStatus] = useState<QuranPlaybackStatus>(() =>
     audioService.getQuranStatus()
   );
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingUrl, setRecordingUrl] = useState<string | null>(
-    dayTasks.quran.recordingDataUrl || null
-  );
-  const [recorderError, setRecorderError] = useState('');
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const [quranFeedback, setQuranFeedback] = useState('');
+  const [pendingNoorRecording, setPendingNoorRecording] =
+    useState<PendingLocalRecording | null>(() =>
+      recordingService.getPendingRecording(student.id, dayIndex, 'noor')
+    );
+  const [pendingQuranRecording, setPendingQuranRecording] =
+    useState<PendingLocalRecording | null>(() =>
+      recordingService.getPendingRecording(student.id, dayIndex, 'quran')
+    );
   const isMountedRef = useRef(true);
-  const recordingSessionTokenRef = useRef(0);
-  const recorderAbortedRef = useRef(false);
-
-  const stopAndReleaseStream = (targetStream?: MediaStream | null) => {
-    const streamToStop = targetStream ?? mediaStreamRef.current;
-    if (streamToStop) {
-      streamToStop.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // Ignore track stop errors cleanly
-        }
-      });
-    }
-    if (!targetStream || targetStream === mediaStreamRef.current) {
-      mediaStreamRef.current = null;
-    }
-  };
-
-  const cleanupRecorderResources = (discardRecording: boolean) => {
-    recordingSessionTokenRef.current++;
-    recorderAbortedRef.current = discardRecording;
-    const mr = mediaRecorderRef.current;
-    if (mr) {
-      if (discardRecording) {
-        mr.ondataavailable = null;
-        mr.onerror = null;
-        mr.onstop = null;
-      }
-      if (mr.state === 'recording' || mr.state === 'paused') {
-        try {
-          mr.stop();
-        } catch {
-          // Ignore recorder stop errors during teardown
-        }
-      }
-      if (discardRecording) {
-        mediaRecorderRef.current = null;
-      }
-    }
-    if (discardRecording) {
-      chunksRef.current = [];
-    }
-    stopAndReleaseStream();
-  };
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -144,7 +141,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     return () => {
       isMountedRef.current = false;
       unsubscribeQuran();
-      cleanupRecorderResources(true);
+      recordingService.stopPlayback();
       audioService.stopQuran();
       audioService.stopAllSpeech();
     };
@@ -154,12 +151,41 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   useEffect(() => {
     audioService.speakArabic(`مرحبًا بك في ${building.name}`);
     return () => {
-      cleanupRecorderResources(true);
+      recordingService.stopPlayback();
       audioService.stopQuran();
       audioService.stopAllSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [building.name]);
+
+  useEffect(() => {
+    setSubmitError('');
+    setEnglishFeedback('');
+    setMathFeedback('');
+    setNoorFeedback('');
+    setQuranFeedback('');
+    setTappedSyllables([]);
+    setPendingNoorRecording(
+      recordingService.getPendingRecording(student.id, dayIndex, 'noor')
+    );
+    setPendingQuranRecording(
+      recordingService.getPendingRecording(student.id, dayIndex, 'quran')
+    );
+    setEnglishSolved(
+      dayTasks.english.status === 'auto_approved' ||
+        dayTasks.english.status === 'teacher_approved'
+    );
+    setMathSolved(
+      dayTasks.math.status === 'auto_approved' ||
+        dayTasks.math.status === 'teacher_approved'
+    );
+  }, [
+    student.id,
+    dayIndex,
+    buildingId,
+    dayTasks.english.status,
+    dayTasks.math.status,
+  ]);
 
   const handleToggleQuran = () => {
     if (isQuranPlaying) {
@@ -167,6 +193,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
       setIsQuranPlaying(false);
       setActiveVerseIdx(-1);
     } else {
+      recordingService.stopPlayback();
       setIsQuranPlaying(true);
       audioService.playCalmQuran(
         curriculum.quran.audioSlotKey,
@@ -187,170 +214,187 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     }
   };
 
-  const pickSupportedAudioMimeType = (): string | undefined => {
-    if (typeof MediaRecorder === 'undefined') return undefined;
-    if (typeof MediaRecorder.isTypeSupported !== 'function') return undefined;
 
-    const candidates = [
-      'audio/mp4;codecs=mp4a.40.2',
-      'audio/mp4',
-      'audio/aac',
-      'audio/webm;codecs=opus',
-      'audio/webm',
-      'audio/ogg;codecs=opus',
-    ];
-    return candidates.find((type) => {
-      try {
-        return MediaRecorder.isTypeSupported(type);
-      } catch {
-        return false;
+
+  const handleEnglishPick = async (letter: string, word: string) => {
+    if (submittingSubject) return;
+    audioService.speakEnglish(`${letter}. ${word}`);
+    setSubmitError('');
+    setSubmittingSubject('english');
+
+    try {
+      const res = await onSubmitAutoTask('english', { letter });
+      if (!isMountedRef.current) return;
+
+      if (res.approved) {
+        setEnglishSolved(true);
+        const starsSuffix =
+          res.starsAwarded > 0
+            ? ` (+${toArabicDigits(res.starsAwarded)} نجوم)`
+            : ' (مكتمل مسبقًا)';
+        setEnglishFeedback(`${res.feedback}${starsSuffix}`);
+        audioService.playCelebration();
+      } else {
+        setEnglishSolved(false);
+        setEnglishFeedback(
+          res.feedback ||
+            `هذه الكلمة هي ${word}، ابحث عن حرف ${curriculum.english.letter}`
+        );
+        audioService.playClick();
       }
-    });
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إرسال الإجابة للخادم، يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setSubmittingSubject(null);
+      }
+    }
   };
 
-  const handleStartRecording = async () => {
-    if (!isMountedRef.current) return;
-    setRecorderError('');
-    if (
-      !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia ||
-      typeof MediaRecorder === 'undefined'
-    ) {
-      setRecorderError('المتصفح لا يدعم التسجيل الصوتي، يمكنك إعلان التسميع مباشرة.');
+  const handleMathPick = async (num: number) => {
+    if (submittingSubject) return;
+    setSubmitError('');
+    setSubmittingSubject('math');
+
+    try {
+      const res = await onSubmitAutoTask('math', { number: num });
+      if (!isMountedRef.current) return;
+
+      if (res.approved) {
+        setMathSolved(true);
+        const starsSuffix =
+          res.starsAwarded > 0
+            ? ` (+${toArabicDigits(res.starsAwarded)} نجوم)`
+            : ' (مكتمل مسبقًا)';
+        setMathFeedback(`${res.feedback}${starsSuffix}`);
+        audioService.playCelebration();
+        audioService.speakArabic(`أحسنت! الإجابة الصحيحة ${num}`);
+      } else {
+        setMathSolved(false);
+        setMathFeedback(res.feedback || 'حاول مرة أخرى! عدّ النجوم بعناية');
+        audioService.speakArabic('حاول مرة أخرى يا بطل');
+      }
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إرسال الإجابة للخادم، يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setSubmittingSubject(null);
+      }
+    }
+  };
+
+  const handleNoorSubmit = async () => {
+    if (submittingSubject || dayTasks.noor.status === 'teacher_approved') return;
+    setSubmitError('');
+    setNoorFeedback('');
+
+    if (pendingNoorRecording?.uploadStatus === 'uploading') {
+      setSubmitError('يرجى الانتظار حتى يكتمل رفع التسجيل الصوتي إلى السحابة.');
+      return;
+    }
+    if (pendingNoorRecording?.uploadStatus === 'failed') {
+      setSubmitError(
+        'يوجد تسجيل صوتي لم يكتمل رفعه بعد. يرجى الضغط على «إعادة محاولة الرفع» أو تجاهله قبل إرسال الواجب.'
+      );
       return;
     }
 
-    cleanupRecorderResources(true);
-    const sessionToken = ++recordingSessionTokenRef.current;
+    const expectedCount = curriculum.noor.syllables.length;
+    if (tappedSyllables.length < expectedCount) {
+      setSubmitError(
+        'اضغط على جميع مقاطع الدرس للاستماع إليها وقراءتها قبل الإرسال للمعلمة.'
+      );
+      return;
+    }
 
-    let stream: MediaStream | null = null;
+    setSubmittingSubject('noor');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const res = await onSubmitManualTask('noor', {
+        confirmedComplete: true,
+        tappedSyllables,
+      });
+      if (!isMountedRef.current) return;
 
-      // Modal closed or another recording request superseded while awaiting mic permission
-      if (!isMountedRef.current || recordingSessionTokenRef.current !== sessionToken) {
-        stopAndReleaseStream(stream);
-        return;
-      }
-
-      mediaStreamRef.current = stream;
-      recorderAbortedRef.current = false;
-      chunksRef.current = [];
-
-      const preferredMimeType = pickSupportedAudioMimeType();
-      const mr = preferredMimeType
-        ? new MediaRecorder(stream, { mimeType: preferredMimeType })
-        : new MediaRecorder(stream);
-
-      mr.ondataavailable = (e) => {
-        if (!isMountedRef.current || recorderAbortedRef.current) return;
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      mr.onerror = () => {
-        stopAndReleaseStream(stream);
-        mediaRecorderRef.current = null;
-        chunksRef.current = [];
-        if (isMountedRef.current) {
-          setIsRecording(false);
-          setRecorderError(
-            'حدث خطأ أثناء التسجيل الصوتي. يمكنك المحاولة مجددًا أو إرسال الإنجاز للمعلمة مباشرة.'
-          );
-        }
-      };
-
-      mr.onstop = () => {
-        stopAndReleaseStream(stream);
-        if (mediaRecorderRef.current === mr) {
-          mediaRecorderRef.current = null;
-        }
-        const recordedChunks = chunksRef.current;
-        chunksRef.current = [];
-
-        if (!isMountedRef.current || recorderAbortedRef.current) {
-          return;
-        }
-
-        const realMimeType =
-          mr.mimeType ||
-          preferredMimeType ||
-          recordedChunks[0]?.type ||
-          'audio/mp4';
-        const blob = new Blob(recordedChunks, { type: realMimeType });
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (
-            isMountedRef.current &&
-            !recorderAbortedRef.current &&
-            typeof reader.result === 'string'
-          ) {
-            setRecordingUrl(reader.result);
-          }
-        };
-        reader.readAsDataURL(blob);
-      };
-
-      mediaRecorderRef.current = mr;
-      mr.start();
+      const starsNote =
+        res.starsAwarded > 0
+          ? ` (+${toArabicDigits(res.starsAwarded)} نجمة تشجيعية للإرسال · بانتظار اعتماد المعلمة)`
+          : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
+      setNoorFeedback(`${res.feedback}${starsNote}`);
+      audioService.playSuccess();
+      audioService.speakArabic('أحسنت يا بطل! تم إرسال قراءتك إلى المعلمة');
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إرسال قراءة نور البيان، يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
       if (isMountedRef.current) {
-        setIsRecording(true);
+        setSubmittingSubject(null);
       }
-    } catch {
-      stopAndReleaseStream(stream);
-      mediaRecorderRef.current = null;
-      chunksRef.current = [];
+    }
+  };
+
+  const handleQuranSubmit = async () => {
+    if (submittingSubject || dayTasks.quran.status === 'teacher_approved') return;
+    setSubmitError('');
+    setQuranFeedback('');
+
+    if (pendingQuranRecording?.uploadStatus === 'uploading') {
+      setSubmitError('يرجى الانتظار حتى يكتمل رفع تسجيل التلاوة إلى السحابة.');
+      return;
+    }
+    if (pendingQuranRecording?.uploadStatus === 'failed') {
+      setSubmitError(
+        'يوجد تسجيل تلاوة لم يكتمل رفعه بعد. يرجى الضغط على «إعادة محاولة الرفع» أو تجاهله قبل الإرسال للمعلمة.'
+      );
+      return;
+    }
+
+    setSubmittingSubject('quran');
+
+    const ayahNumber: 285 | 286 = dayIndex <= 5 ? 285 : 286;
+    const hasUploadedRecording = Boolean(dayTasks.quran.recording?.hasRecording);
+
+    try {
+      const res = await onSubmitManualTask('quran', {
+        confirmedComplete: true,
+        surahId: '2',
+        ayahNumber,
+        ayahRange: curriculum.quran.ayahRange,
+        recitationMode: hasUploadedRecording ? 'recorded' : 'oral_direct',
+      });
+      if (!isMountedRef.current) return;
+
+      const starsNote =
+        res.starsAwarded > 0
+          ? ` (+${toArabicDigits(res.starsAwarded)} نجمة تشجيعية للإرسال · بانتظار اعتماد المعلمة)`
+          : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
+      setQuranFeedback(`${res.feedback}${starsNote}`);
+      audioService.playSuccess();
+      audioService.speakArabic('بارك الله فيك! تم إرسال التسميع إلى المعلمة سارة الحامد');
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إرسال التسميع للمعلمة، يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
       if (isMountedRef.current) {
-        setIsRecording(false);
-        setRecorderError(
-          'تعذّر الوصول للميكروفون أو بدء التسجيل. تأكد من السماح بالصوت أو أرسل الإنجاز للمعلمة مباشرة.'
-        );
+        setSubmittingSubject(null);
       }
-    }
-  };
-
-  const handleStopRecording = () => {
-    recordingSessionTokenRef.current++;
-    recorderAbortedRef.current = false;
-    const mr = mediaRecorderRef.current;
-    if (mr && (mr.state === 'recording' || mr.state === 'paused')) {
-      try {
-        mr.stop();
-      } catch {
-        stopAndReleaseStream();
-        mediaRecorderRef.current = null;
-        chunksRef.current = [];
-      }
-    } else {
-      stopAndReleaseStream();
-    }
-    if (isMountedRef.current) {
-      setIsRecording(false);
-    }
-  };
-
-  const handleEnglishPick = (letter: string, word: string) => {
-    audioService.speakEnglish(`${letter}. ${word}`);
-    if (letter === curriculum.english.letter) {
-      setEnglishSolved(true);
-      setEnglishFeedback(`أحسنت! ${letter} مثل ${word} (${curriculum.english.arabicMeaning})`);
-      audioService.playCelebration();
-      onCompleteTask('english', 'auto_approved', { score: 100 });
-    } else {
-      setEnglishFeedback(`هذه الكلمة هي ${word}، ابحث عن حرف ${curriculum.english.letter}`);
-      audioService.playClick();
-    }
-  };
-
-  const handleMathPick = (num: number) => {
-    if (num === curriculum.math.targetNumber) {
-      setMathSolved(true);
-      setMathFeedback(`ممتاز! الإجابة الصحيحة هي ${toArabicDigits(num)} (${num})`);
-      audioService.playCelebration();
-      audioService.speakArabic(`أحسنت! الإجابة الصحيحة ${num}`);
-      onCompleteTask('math', 'auto_approved', { score: 100 });
-    } else {
-      setMathFeedback(`حاول مرة أخرى! عدّ النجوم بعناية`);
-      audioService.speakArabic('حاول مرة أخرى يا بطل');
     }
   };
 
@@ -427,8 +471,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                     <button
                       key={opt.letter}
                       type="button"
+                      disabled={submittingSubject === 'english'}
                       onClick={() => handleEnglishPick(opt.letter, opt.word)}
-                      className="p-4 rounded-xl border-2 border-slate-200 hover:border-sky-500 bg-white text-center transition-colors cursor-pointer"
+                      className="p-4 rounded-xl border-2 border-slate-200 hover:border-sky-500 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-colors cursor-pointer"
                     >
                       <div className="text-3xl font-extrabold text-sky-700">
                         {opt.letter}
@@ -440,6 +485,21 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              {submittingSubject === 'english' && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-800">
+                  جارٍ التحقق من الإجابة وحفظ التقدم في السحابة...
+                </div>
+              )}
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
+                >
+                  {submitError}
+                </div>
+              )}
 
               {englishFeedback && (
                 <div
@@ -487,6 +547,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                       key={idx}
                       type="button"
                       onClick={() => {
+                        recordingService.stopPlayback();
                         audioService.speakArabic(syl);
                         if (!active) setTappedSyllables([...tappedSyllables, idx]);
                       }}
@@ -502,6 +563,40 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 })}
               </div>
 
+              <SubjectRecordingPanel
+                studentId={student.id}
+                dayIndex={dayIndex}
+                subjectId="noor"
+                taskStatus={dayTasks.noor.status}
+                cloudRecording={dayTasks.noor.recording}
+                teacherName={getStaffForAssignment(student.classroomId, 'noor')?.name}
+                title="تسجيل قراءة نور البيان بالصوت (اختياري قبل الإرسال للمعلمة)"
+                onUploadRecording={onUploadRecording}
+                onBeforeAudioStart={() => audioService.stopAllSpeech()}
+                onPendingStateChange={setPendingNoorRecording}
+              />
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
+                >
+                  {submitError}
+                </div>
+              )}
+
+              {noorFeedback && (
+                <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-800 text-sm font-bold">
+                  {noorFeedback}
+                </div>
+              )}
+
+              {dayTasks.noor.teacherNote && (
+                <div className="p-3 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs font-bold">
+                  ملاحظة المعلمة: {dayTasks.noor.teacherNote}
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200">
                 <div className="text-sm text-slate-600">
                   الحالة: <strong>{getStatusLabel(dayTasks.noor.status)}</strong>
@@ -511,15 +606,20 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    audioService.playSuccess();
-                    audioService.speakArabic('أحسنت يا بطل! تم إرسال قراءتك إلى المعلمة');
-                    onCompleteTask('noor', 'pending_review');
-                  }}
-                  className="px-5 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
+                  disabled={
+                    submittingSubject === 'noor' ||
+                    dayTasks.noor.status === 'teacher_approved' ||
+                    pendingNoorRecording?.uploadStatus === 'uploading'
+                  }
+                  onClick={handleNoorSubmit}
+                  className="px-5 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
                 >
                   <CheckCircle2 className="w-5 h-5" />
-                  أتممت القراءة — أرسل للمعلمة للمراجعة
+                  {dayTasks.noor.status === 'teacher_approved'
+                    ? 'تم اعتماد القراءة من المعلمة'
+                    : submittingSubject === 'noor'
+                    ? 'جارٍ الإرسال للمعلمة...'
+                    : 'أتممت القراءة — أرسل للمعلمة للمراجعة'}
                 </button>
               </div>
             </div>
@@ -583,60 +683,65 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 </div>
               </div>
 
-              {/* Child Voice Recording Section */}
-              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <h4 className="font-bold text-slate-900 text-base">
-                  تسجيل تسميع الطفل لإرساله إلى {getStaffForAssignment(student.classroomId, 'quran')?.name}
-                </h4>
-                <div className="flex flex-wrap items-center gap-3">
-                  {!isRecording ? (
-                    <button
-                      type="button"
-                      onClick={handleStartRecording}
-                      className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold flex items-center gap-2 cursor-pointer"
-                    >
-                      <Mic className="w-4 h-4" />
-                      ابدأ تسجيل التسميع
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleStopRecording}
-                      className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center gap-2 cursor-pointer"
-                    >
-                      <Square className="w-4 h-4" />
-                      إيقاف وحفظ التسجيل
-                    </button>
-                  )}
+              {/* Child Cloud Voice Recording Section */}
+              <SubjectRecordingPanel
+                studentId={student.id}
+                dayIndex={dayIndex}
+                subjectId="quran"
+                taskStatus={dayTasks.quran.status}
+                cloudRecording={dayTasks.quran.recording}
+                teacherName={getStaffForAssignment(student.classroomId, 'quran')?.name}
+                title={`تسجيل تسميع الطفل (${curriculum.quran.surahName} - ${curriculum.quran.ayahRange})`}
+                onUploadRecording={onUploadRecording}
+                onBeforeAudioStart={() => {
+                  audioService.stopQuran();
+                  audioService.stopAllSpeech();
+                }}
+                onPendingStateChange={setPendingQuranRecording}
+              />
 
-                  {recordingUrl && (
-                    <audio controls src={recordingUrl} className="h-10 max-w-full" />
-                  )}
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
+                >
+                  {submitError}
                 </div>
+              )}
 
-                {recorderError && (
-                  <p className="text-xs text-amber-700 font-medium">{recorderError}</p>
-                )}
-
-                <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <span className="text-sm text-slate-600">
-                    الحالة: <strong>{getStatusLabel(dayTasks.quran.status)}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioService.playSuccess();
-                      audioService.speakArabic('بارك الله فيك! تم إرسال التسميع إلى المعلمة سارة الحامد');
-                      onCompleteTask('quran', 'pending_review', {
-                        recordingDataUrl: recordingUrl || undefined,
-                      });
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    إرسال التسميع للمعلمة
-                  </button>
+              {quranFeedback && (
+                <div className="p-3.5 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-800 text-sm font-bold">
+                  {quranFeedback}
                 </div>
+              )}
+
+              {dayTasks.quran.teacherNote && (
+                <div className="p-3 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs font-bold">
+                  ملاحظة المعلمة: {dayTasks.quran.teacherNote}
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <span className="text-sm text-slate-600">
+                  الحالة: <strong>{getStatusLabel(dayTasks.quran.status)}</strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    submittingSubject === 'quran' ||
+                    dayTasks.quran.status === 'teacher_approved' ||
+                    pendingQuranRecording?.uploadStatus === 'uploading'
+                  }
+                  onClick={handleQuranSubmit}
+                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {dayTasks.quran.status === 'teacher_approved'
+                    ? 'تم اعتماد التسميع من المعلمة'
+                    : submittingSubject === 'quran'
+                    ? 'جارٍ الإرسال للمعلمة...'
+                    : 'إرسال التسميع للمعلمة'}
+                </button>
               </div>
             </div>
           )}
@@ -673,8 +778,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                   <button
                     key={opt}
                     type="button"
+                    disabled={submittingSubject === 'math'}
                     onClick={() => handleMathPick(opt)}
-                    className="p-5 rounded-xl border-2 border-slate-200 hover:border-violet-500 bg-white text-center transition-colors cursor-pointer"
+                    className="p-5 rounded-xl border-2 border-slate-200 hover:border-violet-500 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-colors cursor-pointer"
                   >
                     <div className="text-3xl font-extrabold text-violet-700">
                       {toArabicDigits(opt)}
@@ -685,6 +791,21 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                   </button>
                 ))}
               </div>
+
+              {submittingSubject === 'math' && (
+                <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-xs font-bold text-violet-800">
+                  جارٍ التحقق من الإجابة وحفظ التقدم في السحابة...
+                </div>
+              )}
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
+                >
+                  {submitError}
+                </div>
+              )}
 
               {mathFeedback && (
                 <div

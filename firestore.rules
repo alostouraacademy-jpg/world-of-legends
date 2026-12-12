@@ -214,7 +214,7 @@ service cloud.firestore {
       );
 
       allow list: if isSupervisor()
-        || (isStudent() && existing().studentId == request.auth.token.studentId)
+        || (isStudent() && existing().studentId == request.auth.token.studentId && existing().authUid == request.auth.uid)
         || teacherCanAccessSubmission(existing().classroomId, existing().subjectId);
 
       allow create, update, delete: if false;

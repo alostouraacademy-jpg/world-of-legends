@@ -1,95 +1,151 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Compass,
   GraduationCap,
   KeyRound,
+  Loader2,
   ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
 } from 'lucide-react';
-import {
-  ACADEMY_TAGLINE,
-  CLASSROOMS,
-  CLASSROOM_LIST,
-  STAFF_ACCOUNTS,
-} from '../data/academyData';
+import { ACADEMY_TAGLINE, CLASSROOM_LIST } from '../data/academyData';
 import { audioService } from '../services/audioService';
-import { authenticateStaff, authenticateStudent } from '../services/storageService';
-import { ClassroomId, StaffAccount, StudentRecord } from '../types/academy';
+import {
+  AuthSessionError,
+  authSessionService,
+  type AuthenticatedSession,
+} from '../services/authSessionService';
 
 interface LoginScreenProps {
-  students: StudentRecord[];
-  onStudentLogin: (student: StudentRecord) => void;
-  onStaffLogin: (staff: StaffAccount) => void;
+  externalError?: string | null;
+  configError?: string | null;
+  onAuthenticated?: (session: AuthenticatedSession) => void;
+  sessionService?: {
+    signInStudent: (studentId: string, pin: string) => Promise<AuthenticatedSession>;
+    signInStaff: (
+      portalRole: 'teacher' | 'supervisor',
+      email: string,
+      password: string
+    ) => Promise<AuthenticatedSession>;
+  };
 }
 
 type LoginTab = 'student' | 'teacher' | 'supervisor';
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
-  students,
-  onStudentLogin,
-  onStaffLogin,
+  externalError,
+  configError,
+  onAuthenticated,
+  sessionService = authSessionService,
 }) => {
   const [tab, setTab] = useState<LoginTab>('student');
-  const [studentId, setStudentId] = useState('1001');
-  const [studentPin, setStudentPin] = useState('1234');
-  const [selectedTeacherId, setSelectedTeacherId] = useState(STAFF_ACCOUNTS[0].id);
-  const [staffPin, setStaffPin] = useState('1111');
-  const [supervisorPin, setSupervisorPin] = useState('9999');
+  const [studentId, setStudentId] = useState('');
+  const [studentPin, setStudentPin] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+  const [supervisorEmail, setSupervisorEmail] = useState('');
+  const [supervisorPassword, setSupervisorPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const teachers = STAFF_ACCOUNTS.filter((s) => s.role === 'teacher');
-  const supervisor = STAFF_ACCOUNTS.find((s) => s.role === 'supervisor')!;
+  const activeError = error || externalError || '';
+  const isBlockedByConfig = Boolean(configError);
 
-  const quickDemoStudents: { classroomId: ClassroomId; student: StudentRecord }[] =
-    CLASSROOM_LIST.map((c) => ({
-      classroomId: c.id,
-      student: students.find((s) => s.classroomId === c.id)!,
-    }));
-
-  const handleStudentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const switchTab = (nextTab: LoginTab) => {
+    setTab(nextTab);
     setError('');
-    const found = authenticateStudent(students, studentId, studentPin);
-    if (!found) {
-      setError('رقم الطالب أو الرمز السري غير صحيح. جرب مثلًا رقم 1001 والرمز 1234.');
-      return;
-    }
-    audioService.playSuccess();
-    audioService.speakArabic(`أهلًا بك يا ${found.name} في أكاديمية الأسطورة العالمية`);
-    onStudentLogin(found);
+    setStudentPin('');
+    setTeacherPassword('');
+    setSupervisorPassword('');
   };
 
-  const handleQuickDemo = (student: StudentRecord) => {
-    audioService.playSuccess();
-    audioService.speakArabic(`مرحبًا يا ${student.name}، هيا نستكشف المدينة!`);
-    onStudentLogin(student);
+  const handleStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting || isBlockedByConfig) return;
+    setError('');
+    setIsSubmitting(true);
+
+    try {
+      const session = await sessionService.signInStudent(studentId, studentPin);
+      setStudentPin('');
+      if (session.role === 'student') {
+        audioService.playSuccess();
+        audioService.speakArabic(
+          `أهلًا بك يا ${session.student.name} في أكاديمية الأسطورة العالمية`
+        );
+      }
+      onAuthenticated?.(session);
+    } catch (err) {
+      setStudentPin('');
+      if (err instanceof AuthSessionError) {
+        if (err.retryAfterSec) {
+          setError(`${err.message} (الانتظار: ${err.retryAfterSec} ثانية)`);
+        } else {
+          setError(err.message);
+        }
+      } else {
+        setError('تعذر تسجيل دخول الطالب. يرجى التحقق من البيانات والمحاولة مجددًا.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleTeacherSubmit = (e: React.FormEvent) => {
+  const handleTeacherSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || isBlockedByConfig) return;
     setError('');
-    const found = authenticateStaff(selectedTeacherId, staffPin);
-    if (!found) {
-      setError('الرمز السري للمعلمة غير صحيح (الرمز التجريبي: 1111).');
-      return;
+    setIsSubmitting(true);
+
+    try {
+      const session = await sessionService.signInStaff(
+        'teacher',
+        teacherEmail,
+        teacherPassword
+      );
+      setTeacherPassword('');
+      audioService.playClick();
+      onAuthenticated?.(session);
+    } catch (err) {
+      setTeacherPassword('');
+      if (err instanceof AuthSessionError) {
+        setError(err.message);
+      } else {
+        setError('تعذر تسجيل دخول المعلمة. يرجى التحقق من البريد الإلكتروني وكلمة المرور.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-    audioService.playClick();
-    onStaffLogin(found);
   };
 
-  const handleSupervisorSubmit = (e: React.FormEvent) => {
+  const handleSupervisorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || isBlockedByConfig) return;
     setError('');
-    const found = authenticateStaff(supervisor.id, supervisorPin);
-    if (!found) {
-      setError('الرمز السري للمشرفة غير صحيح (الرمز التجريبي: 9999).');
-      return;
+    setIsSubmitting(true);
+
+    try {
+      const session = await sessionService.signInStaff(
+        'supervisor',
+        supervisorEmail,
+        supervisorPassword
+      );
+      setSupervisorPassword('');
+      audioService.playClick();
+      onAuthenticated?.(session);
+    } catch (err) {
+      setSupervisorPassword('');
+      if (err instanceof AuthSessionError) {
+        setError(err.message);
+      } else {
+        setError('تعذر تسجيل دخول المشرفة. يرجى التحقق من البريد الإلكتروني وكلمة المرور.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-    audioService.playClick();
-    onStaffLogin(found);
   };
 
   return (
@@ -115,13 +171,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <span className="whitespace-nowrap shrink-0 tabular-nums">١٢٢ طفلًا</span>
         </nav>
 
-        <button
-          type="button"
-          onClick={() => handleQuickDemo(quickDemoStudents[0].student)}
-          className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          دخول سريع للتجربة
-        </button>
+        <div className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5">
+          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          دخول آمن معتمد
+        </div>
       </header>
 
       {/* Main Content */}
@@ -188,10 +241,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl mb-6">
               <button
                 type="button"
-                onClick={() => {
-                  setTab('student');
-                  setError('');
-                }}
+                disabled={isSubmitting}
+                onClick={() => switchTab('student')}
                 className={`py-2.5 px-3 rounded-lg text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   tab === 'student'
                     ? 'bg-white text-slate-900 shadow-sm'
@@ -202,10 +253,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTab('teacher');
-                  setError('');
-                }}
+                disabled={isSubmitting}
+                onClick={() => switchTab('teacher')}
                 className={`py-2.5 px-3 rounded-lg text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   tab === 'teacher'
                     ? 'bg-white text-slate-900 shadow-sm'
@@ -216,10 +265,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTab('supervisor');
-                  setError('');
-                }}
+                disabled={isSubmitting}
+                onClick={() => switchTab('supervisor')}
                 className={`py-2.5 px-3 rounded-lg text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   tab === 'supervisor'
                     ? 'bg-white text-slate-900 shadow-sm'
@@ -230,9 +277,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </div>
 
-            {error && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
-                {error}
+            {configError && (
+              <div
+                role="alert"
+                className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2 leading-relaxed"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{configError}</span>
+              </div>
+            )}
+
+            {activeError && (
+              <div
+                role="alert"
+                className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium"
+              >
+                {activeError}
               </div>
             )}
 
@@ -243,71 +303,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   بوابة البطل الصغير
                 </h2>
                 <p className="text-sm text-slate-500 mb-5">
-                  أدخل رقم الطالب والرمز السري المكوّن من ٤ أرقام (بيانات تجريبية افتراضية)
+                  أدخل رقم الطالب والرمز السري المكوّن من ٤ أرقام للدخول إلى حسابك.
                 </p>
 
                 <form onSubmit={handleStudentSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                    <label
+                      htmlFor="login-student-id"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
                       رقم الطالب
                     </label>
                     <input
+                      id="login-student-id"
                       type="text"
                       inputMode="numeric"
+                      maxLength={8}
+                      autoComplete="off"
                       value={studentId}
                       onChange={(e) => setStudentId(e.target.value)}
-                      placeholder="مثال: 1001"
+                      placeholder="أدخل رقم الطالب"
                       className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 font-mono-num text-base focus:outline-none focus:ring-2 focus:ring-amber-500"
                       required
+                      disabled={isSubmitting || isBlockedByConfig}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                    <label
+                      htmlFor="login-student-pin"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
                       الرمز السري (٤ أرقام)
                     </label>
                     <input
+                      id="login-student-pin"
                       type="password"
                       inputMode="numeric"
                       maxLength={4}
+                      autoComplete="off"
                       value={studentPin}
                       onChange={(e) => setStudentPin(e.target.value)}
-                      placeholder="1234"
+                      placeholder="••••"
                       className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 font-mono-num text-base tracking-widest focus:outline-none focus:ring-2 focus:ring-amber-500"
                       required
+                      disabled={isSubmitting || isBlockedByConfig}
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3.5 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={isSubmitting || isBlockedByConfig}
+                    className="w-full py-3.5 px-5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <Sparkles className="w-5 h-5" />
-                    دخول المدينة ثلاثية الأبعاد
+                    {isSubmitting ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-5 h-5" />
+                    )}
+                    {isSubmitting ? 'جارٍ التحقق من الحساب...' : 'دخول المدينة ثلاثية الأبعاد'}
                   </button>
                 </form>
-
-                {/* Quick Demo Child Pickers */}
-                <div className="mt-6 pt-5 border-t border-slate-200">
-                  <p className="text-xs font-semibold text-slate-500 mb-3">
-                    تجربة فورية لحساب طفل افتراضي من كل فصل (الرمز السري للجميع: 1234):
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {quickDemoStudents.map(({ classroomId, student }) => (
-                      <button
-                        key={student.id}
-                        type="button"
-                        onClick={() => handleQuickDemo(student)}
-                        className="p-2.5 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 text-right transition-colors cursor-pointer"
-                      >
-                        <div className="text-sm font-bold text-slate-900 truncate">
-                          {student.name}
-                        </div>
-                        <div className="text-xs text-slate-500 tabular-nums">
-                          {CLASSROOMS[classroomId].districtName} · #{student.id}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             )}
 
@@ -318,46 +372,59 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   بوابة المعلمات
                 </h2>
                 <p className="text-sm text-slate-500 mb-5">
-                  اختر اسم المعلمة لمتابعة الفصول والمواد المسندة إليها فقط (الرمز: 1111)
+                  سجّلي الدخول بالبريد الإلكتروني وكلمة المرور لمتابعة الفصول والمواد المسندة إليك فقط.
                 </p>
 
                 <form onSubmit={handleTeacherSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                      المعلمة
-                    </label>
-                    <select
-                      value={selectedTeacherId}
-                      onChange={(e) => setSelectedTeacherId(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-sm font-medium bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    <label
+                      htmlFor="login-teacher-email"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
                     >
-                      {teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} — {t.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                      الرمز السري
+                      البريد الإلكتروني للمعلمة
                     </label>
                     <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={staffPin}
-                      onChange={(e) => setStaffPin(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono-num text-base tracking-widest focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      id="login-teacher-email"
+                      type="email"
+                      autoComplete="username"
+                      value={teacherEmail}
+                      onChange={(e) => setTeacherEmail(e.target.value)}
+                      placeholder="teacher@academy.example"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
                       required
+                      disabled={isSubmitting || isBlockedByConfig}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="login-teacher-password"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      كلمة المرور
+                    </label>
+                    <input
+                      id="login-teacher-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={teacherPassword}
+                      onChange={(e) => setTeacherPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      required
+                      disabled={isSubmitting || isBlockedByConfig}
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3.5 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={isSubmitting || isBlockedByConfig}
+                    className="w-full py-3.5 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <BookOpen className="w-5 h-5" />
-                    دخول لوحة المعلمة
+                    {isSubmitting ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <BookOpen className="w-5 h-5" />
+                    )}
+                    {isSubmitting ? 'جارٍ التحقق...' : 'دخول لوحة المعلمة'}
                   </button>
                 </form>
               </div>
@@ -370,43 +437,59 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   بوابة المشرفة العامة
                 </h2>
                 <p className="text-sm text-slate-500 mb-5">
-                  دخول {supervisor.name} بصلاحيات كاملة على جميع الفصول والمعلمات والواجبات والتقارير
+                  دخول المشرفة العامة بالبريد الإلكتروني وكلمة المرور المعتمدة لمتابعة جميع الفصول والمعلمات.
                 </p>
 
                 <form onSubmit={handleSupervisorSubmit} className="space-y-4">
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="font-bold text-slate-900 text-sm">
-                        {supervisor.name}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {supervisor.title}
-                      </div>
-                    </div>
-                  </div>
                   <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                      رمز المشرفة السري (التجريبي: 9999)
+                    <label
+                      htmlFor="login-supervisor-email"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      البريد الإلكتروني للمشرفة
                     </label>
                     <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={supervisorPin}
-                      onChange={(e) => setSupervisorPin(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono-num text-base tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      id="login-supervisor-email"
+                      type="email"
+                      autoComplete="username"
+                      value={supervisorEmail}
+                      onChange={(e) => setSupervisorEmail(e.target.value)}
+                      placeholder="supervisor@academy.example"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       required
+                      disabled={isSubmitting || isBlockedByConfig}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="login-supervisor-password"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      كلمة المرور
+                    </label>
+                    <input
+                      id="login-supervisor-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={supervisorPassword}
+                      onChange={(e) => setSupervisorPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting || isBlockedByConfig}
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    disabled={isSubmitting || isBlockedByConfig}
+                    className="w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <UserCheck className="w-5 h-5" />
-                    دخول لوحة الإشراف العام
+                    {isSubmitting ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <UserCheck className="w-5 h-5" />
+                    )}
+                    {isSubmitting ? 'جارٍ التحقق...' : 'دخول لوحة الإشراف العام'}
                   </button>
                 </form>
               </div>
@@ -416,11 +499,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
             <span className="flex items-center gap-1.5">
               <KeyRound className="w-3.5 h-3.5" />
-              بيانات تجريبية آمنة بدون أسماء حقيقية
+              مصادقة موثقة عبر Firebase
             </span>
             <span className="flex items-center gap-1.5 tabular-nums">
               <Users className="w-3.5 h-3.5" />
-              ١٢٢ حسابًا تجريبيًا
+              ٤ فصول تعليمية
             </span>
           </div>
         </section>
