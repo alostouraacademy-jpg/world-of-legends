@@ -1,0 +1,165 @@
+import React from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  CircleDashed,
+  MapPin,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  BUILDINGS,
+  SUBJECT_LIST,
+  TEN_DAY_CURRICULUM,
+  getStaffForAssignment,
+  getStatusLabel,
+  toArabicDigits,
+} from '../data/academyData';
+import { BuildingId, StudentRecord, TaskStatus } from '../types/academy';
+
+interface DailyTasksModalProps {
+  student: StudentRecord;
+  onSelectDay: (day: number) => void;
+  onTeleportToBuilding: (buildingId: BuildingId) => void;
+  onClose: () => void;
+}
+
+export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
+  student,
+  onSelectDay,
+  onTeleportToBuilding,
+  onClose,
+}) => {
+  const dayIndex = student.currentDay;
+  const curriculum = TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
+  const dayTasks = student.days[dayIndex];
+
+  const renderStatusIcon = (status: TaskStatus) => {
+    if (status === 'auto_approved' || status === 'teacher_approved') {
+      return <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />;
+    }
+    if (status === 'pending_review') {
+      return <Clock className="w-5 h-5 text-amber-600 shrink-0" />;
+    }
+    return <CircleDashed className="w-5 h-5 text-slate-400 shrink-0" />;
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 bg-slate-950/70 flex items-center justify-center p-4 overflow-y-auto">
+      <div className="w-full max-w-3xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden my-auto">
+        {/* Header */}
+        <div className="px-6 py-5 bg-slate-900 text-white flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold font-display">
+              لوحة الواجبات اليومية — اليوم {toArabicDigits(dayIndex)}
+            </h2>
+            <p className="text-sm text-slate-300 mt-0.5">
+              {curriculum.themeTitle} · أنجز واجباتك الأربعة واستكشف المدينة بحرية
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 10-Day Selector Strip */}
+        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto">
+          {TEN_DAY_CURRICULUM.map((d) => {
+            const isSelected = d.day === dayIndex;
+            const tasks = student.days[d.day];
+            const doneCount = Object.values(tasks).filter(
+              (t) => t.status === 'auto_approved' || t.status === 'teacher_approved'
+            ).length;
+            return (
+              <button
+                key={d.day}
+                type="button"
+                onClick={() => onSelectDay(d.day)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                  isSelected
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 4 Daily Subjects Grid */}
+        <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {SUBJECT_LIST.map((subj) => {
+            const progress = dayTasks[subj.id];
+            const building = BUILDINGS[subj.buildingId];
+            const teacher = getStaffForAssignment(student.classroomId, subj.id);
+
+            return (
+              <div
+                key={subj.id}
+                className="p-5 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-4"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3 mb-2">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900 font-display">
+                        {subj.name}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {building.name}
+                        {teacher ? ` · ${teacher.name}` : ' · اعتماد تلقائي'}
+                      </p>
+                    </div>
+                    {renderStatusIcon(progress.status)}
+                  </div>
+
+                  <p className="text-sm font-medium text-slate-700 mt-2">
+                    الحالة: {getStatusLabel(progress.status)}
+                  </p>
+
+                  {progress.teacherNote && (
+                    <p className="text-xs text-emerald-700 mt-1.5">
+                      ملاحظة المعلمة: {progress.teacherNote}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onTeleportToBuilding(subj.buildingId);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <MapPin className="w-4 h-4 text-amber-400" />
+                  انتقل إلى {building.name}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Footer tip */}
+        <div className="px-6 py-4 bg-amber-50 border-t border-amber-100 flex items-center justify-between gap-4 text-sm text-amber-900">
+          <span className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+            يمكنك المشي بحرية في المدينة والدخول إلى أي مبنى عند الاقتراب من حلقته المضيئة أو بالضغط عليه.
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg bg-white border border-amber-200 font-bold text-xs hover:bg-amber-100 shrink-0 cursor-pointer"
+          >
+            متابعة الاستكشاف
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

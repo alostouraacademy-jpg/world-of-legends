@@ -1,0 +1,6 @@
+{
+  "name": "أكاديمية الأسطورة العالمية | World of Legends",
+  "description": "لعبة تعليمية تفاعلية ثلاثية الأبعاد للأطفال في مرحلة الروضة على مدار عشرة أيام — نتعلم، نكتشف، ننجز... ونصنع أسطورتنا!",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": []
+}

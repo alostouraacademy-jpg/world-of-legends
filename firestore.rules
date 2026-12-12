@@ -1,0 +1,233 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-deny safety net: any unmatched path or operation is rejected.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitive & Domain Validators ----------
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClassroom(classroomId) {
+      return classroomId is string && classroomId in ['honey', 'ocean', 'fun', 'train'];
+    }
+
+    function isValidSubject(subjectId) {
+      return subjectId is string && subjectId in ['english', 'noor', 'quran', 'math'];
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidAvatar(avatar) {
+      return avatar is map
+        && avatar.keys().hasAll(['gender', 'outfitColor', 'hairColor', 'headwearColor', 'backpackColor'])
+        && avatar.keys().hasOnly(['gender', 'outfitColor', 'hairColor', 'headwearColor', 'backpackColor'])
+        && avatar.gender in ['boy', 'girl']
+        && isValidHexColor(avatar.outfitColor)
+        && isValidHexColor(avatar.hairColor)
+        && isValidHexColor(avatar.headwearColor)
+        && isValidHexColor(avatar.backpackColor);
+    }
+
+    // ---------- Authoritative Identity & Claims Verification ----------
+    // Rules NEVER assume unverified claims: every role requires matching custom claims
+    // AND an active server-managed users/{uid} document with matching claimsVersion.
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return exists(userDocPath(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isStudent() {
+      return isSignedIn()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == 'student'
+        && ('studentId' in request.auth.token)
+        && request.auth.token.studentId is string
+        && request.auth.token.studentId.size() >= 1
+        && request.auth.token.studentId.size() <= 32
+        && ('classroomId' in request.auth.token)
+        && isValidClassroom(request.auth.token.classroomId)
+        && hasUserDoc()
+        && userDoc().role == 'student'
+        && userDoc().active == true
+        && userDoc().studentId == request.auth.token.studentId
+        && userDoc().classroomId == request.auth.token.classroomId;
+    }
+
+    function isTeacher() {
+      return isSignedIn()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == 'teacher'
+        && ('staffId' in request.auth.token)
+        && request.auth.token.staffId is string
+        && ('claimsVersion' in request.auth.token)
+        && request.auth.token.claimsVersion is int
+        && ('classrooms' in request.auth.token)
+        && request.auth.token.classrooms is list
+        && request.auth.token.classrooms.size() >= 1
+        && request.auth.token.classrooms.size() <= 4
+        && ('subjects' in request.auth.token)
+        && request.auth.token.subjects is list
+        && request.auth.token.subjects.size() >= 1
+        && request.auth.token.subjects.size() <= 4
+        && hasUserDoc()
+        && userDoc().role == 'teacher'
+        && userDoc().active == true
+        && userDoc().staffId == request.auth.token.staffId
+        && userDoc().claimsVersion == request.auth.token.claimsVersion
+        && userDoc().classrooms is list
+        && userDoc().subjects is list;
+    }
+
+    function isSupervisor() {
+      return isSignedIn()
+        && ('role' in request.auth.token)
+        && request.auth.token.role == 'supervisor'
+        && ('staffId' in request.auth.token)
+        && request.auth.token.staffId is string
+        && ('claimsVersion' in request.auth.token)
+        && request.auth.token.claimsVersion is int
+        && hasUserDoc()
+        && userDoc().role == 'supervisor'
+        && userDoc().active == true
+        && userDoc().staffId == request.auth.token.staffId
+        && userDoc().claimsVersion == request.auth.token.claimsVersion;
+    }
+
+    function teacherCanAccessClassroom(classroomId) {
+      return isTeacher()
+        && isValidClassroom(classroomId)
+        && (classroomId in request.auth.token.classrooms)
+        && (classroomId in userDoc().classrooms);
+    }
+
+    function teacherCanAccessSubmission(classroomId, subjectId) {
+      return teacherCanAccessClassroom(classroomId)
+        && isValidSubject(subjectId)
+        && (subjectId in request.auth.token.subjects)
+        && (subjectId in userDoc().subjects);
+    }
+
+    function isValidStudentSafeUpdate(data) {
+      return data.keys().hasAll(['id', 'authUid', 'name', 'classroomId', 'avatar', 'stars', 'badges', 'currentDay'])
+        && data.keys().hasOnly(['id', 'authUid', 'name', 'classroomId', 'avatar', 'stars', 'badges', 'currentDay'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 32
+        && data.authUid is string && data.authUid.size() >= 1 && data.authUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidClassroom(data.classroomId)
+        && data.stars is int && data.stars >= 0
+        && data.badges is list && data.badges.size() <= 20
+        && data.currentDay is int && data.currentDay >= 1 && data.currentDay <= 10
+        && isValidAvatar(data.avatar);
+    }
+
+    // ---------- Server-Only Security & Audit Collections ----------
+    // Completely locked against browser read/write; accessed only by Admin SDK in Netlify Functions.
+
+    match /authSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    match /authAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    // ---------- Authoritative Role & Permission Directory ----------
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isSupervisor());
+      allow list: if isSupervisor();
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Student Profiles (122 Students) ----------
+    // Students can only read their own document and update ONLY cosmetic avatar / currentDay.
+    // Sensitive fields (stars, badges, classroomId, name, authUid, id) are immutable from client.
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isSupervisor()
+        || (resource != null && isStudent() && request.auth.token.studentId == studentId && existing().authUid == request.auth.uid)
+        || (resource != null && teacherCanAccessClassroom(existing().classroomId))
+      );
+
+      allow list: if isSupervisor()
+        || teacherCanAccessClassroom(existing().classroomId);
+
+      allow create, delete: if false;
+
+      allow update: if isValidId(studentId)
+        && resource != null
+        && isStudent()
+        && request.auth.token.studentId == studentId
+        && existing().authUid == request.auth.uid
+        && isValidStudentSafeUpdate(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['avatar', 'currentDay'])
+        && incoming().id == existing().id
+        && incoming().authUid == existing().authUid
+        && incoming().name == existing().name
+        && incoming().classroomId == existing().classroomId
+        && incoming().stars == existing().stars
+        && incoming().badges == existing().badges;
+    }
+
+    // ---------- Task Submissions (Day 1..10 x 4 Subjects) ----------
+    // ALL creates, updates, approvals, scores, and deletions are strictly server-only via Netlify Functions.
+    // Browser access is strictly scoped read-only.
+
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        isSupervisor()
+        || (resource != null && isStudent() && existing().studentId == request.auth.token.studentId && existing().authUid == request.auth.uid)
+        || (resource != null && teacherCanAccessSubmission(existing().classroomId, existing().subjectId))
+      );
+
+      allow list: if isSupervisor()
+        || (isStudent() && existing().studentId == request.auth.token.studentId)
+        || teacherCanAccessSubmission(existing().classroomId, existing().subjectId);
+
+      allow create, update, delete: if false;
+    }
+
+    // ---------- Classroom Summary Stats (Read-Only for Staff) ----------
+
+    match /classroomStats/{classroomId} {
+      allow get: if isValidClassroom(classroomId) && (
+        isSupervisor() || teacherCanAccessClassroom(classroomId)
+      );
+      allow list: if isSupervisor() || teacherCanAccessClassroom(existing().classroomId);
+      allow create, update, delete: if false;
+    }
+  }
+}
