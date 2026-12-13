@@ -6,6 +6,7 @@ import {
   Compass,
   Pause,
   Play,
+  Repeat,
   Star,
   Volume2,
   X,
@@ -36,8 +37,95 @@ import {
   BuildingId,
   ClassroomId,
   StudentRecord,
+  type TaskProgress,
 } from '../types/academy';
 import { SubjectRecordingPanel } from './SubjectRecordingPanel';
+
+export interface QuranSubmissionReadiness {
+  hasConfirmedCloudRecording: boolean;
+  canSubmit: boolean;
+  blockingReason: string | null;
+}
+
+export function getQuranSubmissionReadiness(params: {
+  taskStatus: TaskProgress['status'];
+  cloudRecording?: TaskProgress['recording'];
+  pendingRecording: PendingLocalRecording | null;
+  isSubmitting: boolean;
+}): QuranSubmissionReadiness {
+  const rec = params.cloudRecording;
+  const hasConfirmedCloudRecording = Boolean(
+    rec?.hasRecording &&
+      typeof rec.sha256 === 'string' &&
+      rec.sha256.trim().length > 0 &&
+      typeof rec.mimeType === 'string' &&
+      rec.mimeType.trim().length > 0 &&
+      typeof rec.sizeBytes === 'number' &&
+      Number.isFinite(rec.sizeBytes) &&
+      rec.sizeBytes > 0 &&
+      typeof rec.durationSec === 'number' &&
+      Number.isFinite(rec.durationSec) &&
+      rec.durationSec > 0
+  );
+
+  if (params.taskStatus === 'teacher_approved') {
+    return {
+      hasConfirmedCloudRecording,
+      canSubmit: false,
+      blockingReason: null,
+    };
+  }
+
+  if (params.isSubmitting) {
+    return {
+      hasConfirmedCloudRecording,
+      canSubmit: false,
+      blockingReason: null,
+    };
+  }
+
+  if (params.pendingRecording?.uploadStatus === 'uploading') {
+    return {
+      hasConfirmedCloudRecording,
+      canSubmit: false,
+      blockingReason:
+        'جارٍ رفع تسجيل التلاوة وحفظه في السحابة؛ سيتفعّل زر الإرسال فور اكتمال الحفظ.',
+    };
+  }
+
+  if (params.pendingRecording?.uploadStatus === 'failed') {
+    return {
+      hasConfirmedCloudRecording,
+      canSubmit: false,
+      blockingReason:
+        'فشل رفع التسجيل الصوتي أو حفظه؛ اضغط «إعادة محاولة الرفع» أو أعد التسجيل لإتاحة الإرسال للمعلمة.',
+    };
+  }
+
+  if (params.pendingRecording !== null) {
+    return {
+      hasConfirmedCloudRecording,
+      canSubmit: false,
+      blockingReason:
+        'التسجيل الصوتي ما زال مؤقتًا ولم يكتمل رفعه وحفظه في السحابة بعد.',
+    };
+  }
+
+  if (!hasConfirmedCloudRecording) {
+    return {
+      hasConfirmedCloudRecording: false,
+      canSubmit: false,
+      blockingReason:
+        'التسجيل الصوتي إلزامي: سجّل تلاوة الآية وانتظر اكتمال الرفع والحفظ في السحابة لتفعيل زر الإرسال للمعلمة.',
+    };
+  }
+
+  return {
+    hasConfirmedCloudRecording: true,
+    canSubmit: true,
+    blockingReason: null,
+  };
+}
 
 type NoorSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
@@ -116,6 +204,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
 
   // Quran & Noor Recording Pending State
   const [isQuranPlaying, setIsQuranPlaying] = useState(false);
+  const [isQuranLoop, setIsQuranLoop] = useState<boolean>(() =>
+    audioService.getQuranLoop()
+  );
   const [activeVerseIdx, setActiveVerseIdx] = useState<number>(-1);
   const [quranStatus, setQuranStatus] = useState<QuranPlaybackStatus>(() =>
     audioService.getQuranStatus()
@@ -136,6 +227,13 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     const unsubscribeQuran = audioService.subscribeQuranStatus((status) => {
       if (isMountedRef.current) {
         setQuranStatus(status);
+        if (typeof status.loop === 'boolean') {
+          setIsQuranLoop(status.loop);
+        }
+        if (status.state !== 'playing') {
+          setIsQuranPlaying(false);
+          setActiveVerseIdx(-1);
+        }
       }
     });
     return () => {
@@ -159,6 +257,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   }, [building.name]);
 
   useEffect(() => {
+    audioService.stopQuran();
+    setIsQuranPlaying(false);
+    setActiveVerseIdx(-1);
     setSubmitError('');
     setEnglishFeedback('');
     setMathFeedback('');
@@ -209,9 +310,16 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
         },
         (status) => {
           if (isMountedRef.current) setQuranStatus(status);
-        }
+        },
+        { loop: isQuranLoop }
       );
     }
+  };
+
+  const handleToggleQuranLoop = () => {
+    const nextLoop = !isQuranLoop;
+    setIsQuranLoop(nextLoop);
+    audioService.setQuranLoop(nextLoop);
   };
 
 
@@ -273,7 +381,19 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
             : ' (مكتمل مسبقًا)';
         setMathFeedback(`${res.feedback}${starsSuffix}`);
         audioService.playCelebration();
-        audioService.speakArabic(`أحسنت! الإجابة الصحيحة ${num}`);
+
+        const isComparison =
+          (curriculum.math.question.includes('الرمز') || curriculum.math.title.includes('المقارنة')) &&
+          curriculum.math.options.includes(1) &&
+          curriculum.math.options.includes(2) &&
+          curriculum.math.options.includes(3);
+
+        if (isComparison) {
+          const symbolLabel = num === 1 ? 'أكبر من' : num === 2 ? 'أصغر من' : 'يساوي';
+          audioService.speakArabic(`ممتاز يا بطل! الرمز الصحيح هو ${symbolLabel}`);
+        } else {
+          audioService.speakArabic(`أحسنت يا بطل! الإجابة الصحيحة هي ${toArabicDigits(num)}`);
+        }
       } else {
         setMathSolved(false);
         setMathFeedback(res.feedback || 'حاول مرة أخرى! عدّ النجوم بعناية');
@@ -346,18 +466,22 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     }
   };
 
+  const quranReadiness = getQuranSubmissionReadiness({
+    taskStatus: dayTasks.quran.status,
+    cloudRecording: dayTasks.quran.recording,
+    pendingRecording: pendingQuranRecording,
+    isSubmitting: submittingSubject === 'quran',
+  });
+
   const handleQuranSubmit = async () => {
-    if (submittingSubject || dayTasks.quran.status === 'teacher_approved') return;
+    if (dayTasks.quran.status === 'teacher_approved' || submittingSubject) return;
     setSubmitError('');
     setQuranFeedback('');
 
-    if (pendingQuranRecording?.uploadStatus === 'uploading') {
-      setSubmitError('يرجى الانتظار حتى يكتمل رفع تسجيل التلاوة إلى السحابة.');
-      return;
-    }
-    if (pendingQuranRecording?.uploadStatus === 'failed') {
+    if (!quranReadiness.canSubmit) {
       setSubmitError(
-        'يوجد تسجيل تلاوة لم يكتمل رفعه بعد. يرجى الضغط على «إعادة محاولة الرفع» أو تجاهله قبل الإرسال للمعلمة.'
+        quranReadiness.blockingReason ||
+          'يجب تسجيل تلاوة الآية ورفعها وحفظها بنجاح قبل إرسال واجب القرآن للمعلمة.'
       );
       return;
     }
@@ -365,7 +489,6 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     setSubmittingSubject('quran');
 
     const ayahNumber: 285 | 286 = dayIndex <= 5 ? 285 : 286;
-    const hasUploadedRecording = Boolean(dayTasks.quran.recording?.hasRecording);
 
     try {
       const res = await onSubmitManualTask('quran', {
@@ -373,7 +496,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
         surahId: '2',
         ayahNumber,
         ayahRange: curriculum.quran.ayahRange,
-        recitationMode: hasUploadedRecording ? 'recorded' : 'oral_direct',
+        recitationMode: 'recorded',
       });
       if (!isMountedRef.current) return;
 
@@ -633,28 +756,57 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="text-xs text-teal-300 font-semibold">
-                      مشغل القرآن الهادئ · تلاوة الشيخ محمد صديق المنشاوي (جاهز لربط المقاطع الصوتية)
+                      مشغل القرآن الهادئ · تلاوة الشيخ محمد صديق المنشاوي
                     </div>
                     <h3 className="text-xl font-bold mt-1 font-display">
                       {curriculum.quran.surahName} ({curriculum.quran.ayahRange})
                     </h3>
+                    <p className="text-xs text-teal-200/90 mt-1">
+                      {dayIndex <= 5
+                        ? 'ورد الأسبوع الأول: تلاوة الآية ٢٨٥ مع ترديد الأطفال'
+                        : 'ورد الأسبوع الثاني: تلاوة الآية ٢٨٦ مع مراجعة الآية ٢٨٥ وترديد الأطفال'}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleQuran}
-                    className="px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-sm flex items-center gap-2 cursor-pointer shrink-0"
-                  >
-                    {isQuranPlaying ? (
-                      <>
-                        <Pause className="w-4 h-4" /> إيقاف التلاوة
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-4 h-4" /> استمع للتلاوة الهادئة
-                      </>
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleToggleQuran}
+                      className="px-5 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-sm flex items-center gap-2 cursor-pointer"
+                    >
+                      {isQuranPlaying ? (
+                        <>
+                          <Pause className="w-4 h-4" /> إيقاف التلاوة
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4" /> استمع للتلاوة الهادئة
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isQuranLoop}
+                      onClick={handleToggleQuranLoop}
+                      className={`px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 cursor-pointer border transition-colors ${
+                        isQuranLoop
+                          ? 'bg-amber-400 text-slate-950 border-amber-300 hover:bg-amber-300'
+                          : 'bg-teal-900/80 text-teal-100 border-teal-700 hover:bg-teal-800'
+                      }`}
+                    >
+                      <Repeat className="w-4 h-4" />
+                      {isQuranLoop ? 'التكرار مفعّل' : 'تكرار التلاوة'}
+                    </button>
+                  </div>
                 </div>
+
+                {quranStatus.state === 'playing' && quranStatus.message && (
+                  <div
+                    role="status"
+                    className="px-3.5 py-2 rounded-xl bg-teal-900/70 border border-teal-500/40 text-teal-100 text-xs sm:text-sm font-medium"
+                  >
+                    {quranStatus.message}
+                  </div>
+                )}
 
                 {(quranStatus.state === 'unavailable' ||
                   quranStatus.state === 'error') &&
@@ -696,6 +848,8 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 onBeforeAudioStart={() => {
                   audioService.stopQuran();
                   audioService.stopAllSpeech();
+                  setIsQuranPlaying(false);
+                  setActiveVerseIdx(-1);
                 }}
                 onPendingStateChange={setPendingQuranRecording}
               />
@@ -721,17 +875,23 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 </div>
               )}
 
+              {quranReadiness.blockingReason &&
+                dayTasks.quran.status !== 'teacher_approved' && (
+                  <div
+                    role="status"
+                    className="p-3 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs font-bold"
+                  >
+                    {quranReadiness.blockingReason}
+                  </div>
+                )}
+
               <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span className="text-sm text-slate-600">
                   الحالة: <strong>{getStatusLabel(dayTasks.quran.status)}</strong>
                 </span>
                 <button
                   type="button"
-                  disabled={
-                    submittingSubject === 'quran' ||
-                    dayTasks.quran.status === 'teacher_approved' ||
-                    pendingQuranRecording?.uploadStatus === 'uploading'
-                  }
+                  disabled={!quranReadiness.canSubmit}
                   onClick={handleQuranSubmit}
                   className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
                 >
@@ -747,83 +907,272 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           )}
 
           {/* 4. NUMBERS CITY (MATH) */}
-          {buildingId === 'numbers_city' && (
-            <div className="space-y-5">
-              <div className="p-5 rounded-2xl bg-violet-50 border border-violet-200">
-                <div className="text-xs font-bold text-violet-700 mb-1">
-                  مدينة الأرقام — {curriculum.math.title}
-                </div>
-                <h3 className="text-2xl font-extrabold text-slate-900 font-display mt-1">
-                  {curriculum.math.question}
-                </h3>
+          {buildingId === 'numbers_city' && (() => {
+            const isComparisonSymbol =
+              (curriculum.math.question.includes('الرمز') || curriculum.math.title.includes('المقارنة')) &&
+              curriculum.math.options.length === 3 &&
+              curriculum.math.options.includes(1) &&
+              curriculum.math.options.includes(2) &&
+              curriculum.math.options.includes(3);
 
-                {/* Visual Stars Grouping */}
-                <div className="mt-4 flex flex-wrap items-center gap-4">
-                  <div className="p-3 rounded-xl bg-white border border-violet-200 flex items-center gap-1.5">
-                    {Array.from({ length: curriculum.math.visualCountA }).map((_, i) => (
-                      <Star key={i} className="w-6 h-6 text-amber-500 fill-amber-400" />
-                    ))}
+            const isSingleCounting = curriculum.math.visualCountB === 0;
+
+            const isGreaterOrSmallerPick =
+              curriculum.math.title.includes('العدد الأكبر') ||
+              curriculum.math.title.includes('العدد الأصغر');
+
+            return (
+              <div className="space-y-5">
+                <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-violet-50 to-purple-50 border border-violet-200 shadow-xs">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-bold mb-2">
+                    <span>مدينة الأرقام</span>
+                    <span>·</span>
+                    <span>{curriculum.math.title}</span>
                   </div>
-                  <span className="text-2xl font-extrabold text-violet-700">+</span>
-                  <div className="p-3 rounded-xl bg-white border border-violet-200 flex items-center gap-1.5">
-                    {Array.from({ length: curriculum.math.visualCountB }).map((_, i) => (
-                      <Star key={i} className="w-6 h-6 text-sky-500 fill-sky-400" />
-                    ))}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display leading-snug">
+                    {curriculum.math.question}
+                  </h3>
+
+                  {/* 1. Single Counting Representation */}
+                  {isSingleCounting && (
+                    <div className="mt-4 p-4 rounded-xl bg-white border border-violet-200 flex flex-col items-center gap-3">
+                      <div className="text-xs font-bold text-slate-500">عدّ النجوم اللامعة ⭐:</div>
+                      <div className="flex flex-wrap items-center justify-center gap-3">
+                        {Array.from({ length: curriculum.math.visualCountA }).map((_, i) => (
+                          <div
+                            key={i}
+                            className="relative flex items-center justify-center p-2 rounded-xl bg-amber-50 border border-amber-200"
+                          >
+                            <Star className="w-8 h-8 text-amber-500 fill-amber-400 drop-shadow-xs" />
+                            <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold flex items-center justify-center shadow-xs">
+                              {toArabicDigits(i + 1)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Comparison Symbol Representation */}
+                  {isComparisonSymbol && (
+                    <div className="mt-4 grid grid-cols-3 items-center gap-2 sm:gap-4">
+                      {/* Group A */}
+                      <div className="p-3 sm:p-4 rounded-xl bg-white border border-violet-200 text-center">
+                        <div className="text-xs font-bold text-violet-700 mb-2">المجموعة الأولى</div>
+                        <div className="flex flex-wrap items-center justify-center gap-1 min-h-[36px]">
+                          {Array.from({ length: curriculum.math.visualCountA }).map((_, i) => (
+                            <Star key={i} className="w-5 h-5 text-amber-500 fill-amber-400" />
+                          ))}
+                        </div>
+                        <div className="mt-2 text-2xl font-extrabold text-slate-800 font-display">
+                          {toArabicDigits(curriculum.math.visualCountA)}
+                        </div>
+                      </div>
+
+                      {/* Middle Comparison Box */}
+                      <div className="p-3 sm:p-4 rounded-xl bg-violet-100/80 border-2 border-dashed border-violet-400 text-center flex flex-col items-center justify-center">
+                        <div className="text-2xl font-black text-violet-700 font-mono">؟</div>
+                        <div className="text-[11px] font-bold text-violet-800 mt-1">اختر الرمز</div>
+                      </div>
+
+                      {/* Group B */}
+                      <div className="p-3 sm:p-4 rounded-xl bg-white border border-violet-200 text-center">
+                        <div className="text-xs font-bold text-sky-700 mb-2">المجموعة الثانية</div>
+                        <div className="flex flex-wrap items-center justify-center gap-1 min-h-[36px]">
+                          {Array.from({ length: curriculum.math.visualCountB }).map((_, i) => (
+                            <Star key={i} className="w-5 h-5 text-sky-500 fill-sky-400" />
+                          ))}
+                        </div>
+                        <div className="mt-2 text-2xl font-extrabold text-slate-800 font-display">
+                          {toArabicDigits(curriculum.math.visualCountB)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. Greater/Smaller Number Picking Representation */}
+                  {isGreaterOrSmallerPick && (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-4">
+                      <div className="p-3 sm:p-4 rounded-xl bg-white border border-violet-200 text-center min-w-[120px]">
+                        <div className="text-xs font-bold text-slate-500 mb-1">المجموعة الأولى</div>
+                        <div className="flex items-center justify-center gap-1 min-h-[32px]">
+                          {Array.from({ length: curriculum.math.visualCountA }).map((_, i) => (
+                            <Star key={i} className="w-5 h-5 text-amber-500 fill-amber-400" />
+                          ))}
+                        </div>
+                        <div className="mt-1 text-xl font-extrabold text-slate-800">
+                          {toArabicDigits(curriculum.math.visualCountA)}
+                        </div>
+                      </div>
+
+                      <span className="text-lg font-bold text-violet-600">مقابل</span>
+
+                      <div className="p-3 sm:p-4 rounded-xl bg-white border border-violet-200 text-center min-w-[120px]">
+                        <div className="text-xs font-bold text-slate-500 mb-1">المجموعة الثانية</div>
+                        <div className="flex items-center justify-center gap-1 min-h-[32px]">
+                          {Array.from({ length: curriculum.math.visualCountB }).map((_, i) => (
+                            <Star key={i} className="w-5 h-5 text-sky-500 fill-sky-400" />
+                          ))}
+                        </div>
+                        <div className="mt-1 text-xl font-extrabold text-slate-800">
+                          {toArabicDigits(curriculum.math.visualCountB)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. Addition Representation */}
+                  {!isSingleCounting && !isComparisonSymbol && !isGreaterOrSmallerPick && (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                      <div className="p-3 rounded-xl bg-white border border-violet-200 flex items-center gap-1.5">
+                        {Array.from({ length: curriculum.math.visualCountA }).map((_, i) => (
+                          <Star key={i} className="w-6 h-6 text-amber-500 fill-amber-400" />
+                        ))}
+                        <span className="mr-2 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-xs font-bold">
+                          {toArabicDigits(curriculum.math.visualCountA)}
+                        </span>
+                      </div>
+                      <span className="w-8 h-8 rounded-full bg-violet-600 text-white flex items-center justify-center text-lg font-black">
+                        +
+                      </span>
+                      <div className="p-3 rounded-xl bg-white border border-violet-200 flex items-center gap-1.5">
+                        {Array.from({ length: curriculum.math.visualCountB }).map((_, i) => (
+                          <Star key={i} className="w-6 h-6 text-sky-500 fill-sky-400" />
+                        ))}
+                        <span className="mr-2 px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 text-xs font-bold">
+                          {toArabicDigits(curriculum.math.visualCountB)}
+                        </span>
+                      </div>
+                      <span className="text-xl font-black text-slate-600">= ؟</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Option Buttons */}
+                <div>
+                  <div className="text-xs font-bold text-slate-600 mb-2.5">
+                    {isComparisonSymbol
+                      ? 'اختر رمز المقارنة الصحيح:'
+                      : 'اختر الإجابة الصحيحة بالضغط على البطاقة:'}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    {isComparisonSymbol ? (
+                      <>
+                        {/* Option 1: > */}
+                        <button
+                          type="button"
+                          disabled={submittingSubject === 'math'}
+                          onClick={() => handleMathPick(1)}
+                          className="p-4 sm:p-5 rounded-2xl border-2 border-slate-200 hover:border-violet-500 hover:bg-violet-50/50 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-all cursor-pointer shadow-xs active:scale-95"
+                        >
+                          <div className="text-4xl sm:text-5xl font-black text-violet-700 font-mono">
+                            {'>'}
+                          </div>
+                          <div className="text-sm sm:text-base font-extrabold text-slate-800 mt-2">
+                            أكبر من
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            المجموعة الأولى أكبر
+                          </div>
+                        </button>
+
+                        {/* Option 2: < */}
+                        <button
+                          type="button"
+                          disabled={submittingSubject === 'math'}
+                          onClick={() => handleMathPick(2)}
+                          className="p-4 sm:p-5 rounded-2xl border-2 border-slate-200 hover:border-violet-500 hover:bg-violet-50/50 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-all cursor-pointer shadow-xs active:scale-95"
+                        >
+                          <div className="text-4xl sm:text-5xl font-black text-violet-700 font-mono">
+                            {'<'}
+                          </div>
+                          <div className="text-sm sm:text-base font-extrabold text-slate-800 mt-2">
+                            أصغر من
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            المجموعة الأولى أصغر
+                          </div>
+                        </button>
+
+                        {/* Option 3: = */}
+                        <button
+                          type="button"
+                          disabled={submittingSubject === 'math'}
+                          onClick={() => handleMathPick(3)}
+                          className="p-4 sm:p-5 rounded-2xl border-2 border-slate-200 hover:border-violet-500 hover:bg-violet-50/50 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-all cursor-pointer shadow-xs active:scale-95"
+                        >
+                          <div className="text-4xl sm:text-5xl font-black text-violet-700 font-mono">
+                            {'='}
+                          </div>
+                          <div className="text-sm sm:text-base font-extrabold text-slate-800 mt-2">
+                            يساوي
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            المجموعتان متساويتان
+                          </div>
+                        </button>
+                      </>
+                    ) : (
+                      curriculum.math.options.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={submittingSubject === 'math'}
+                          onClick={() => handleMathPick(opt)}
+                          className="p-5 sm:p-6 rounded-2xl border-2 border-slate-200 hover:border-violet-500 hover:bg-violet-50/50 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-all cursor-pointer shadow-xs active:scale-95"
+                        >
+                          <div className="text-4xl sm:text-5xl font-black text-violet-700 font-display">
+                            {toArabicDigits(opt)}
+                          </div>
+                          <div className="text-xs sm:text-sm font-bold text-slate-400 mt-1 tabular-nums">
+                            {opt}
+                          </div>
+                        </button>
+                      ))
+                    )}
                   </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                {curriculum.math.options.map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    disabled={submittingSubject === 'math'}
-                    onClick={() => handleMathPick(opt)}
-                    className="p-5 rounded-xl border-2 border-slate-200 hover:border-violet-500 disabled:opacity-60 disabled:cursor-wait bg-white text-center transition-colors cursor-pointer"
+                {submittingSubject === 'math' && (
+                  <div className="p-3.5 rounded-xl bg-violet-50 border border-violet-200 text-xs sm:text-sm font-bold text-violet-800 flex items-center justify-center gap-2">
+                    <span className="inline-block animate-spin">⏳</span>
+                    جارٍ التحقق وحفظ إنجازك في مدينة الأرقام...
+                  </div>
+                )}
+
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
                   >
-                    <div className="text-3xl font-extrabold text-violet-700">
-                      {toArabicDigits(opt)}
-                    </div>
-                    <div className="text-sm font-bold text-slate-500 mt-1 tabular-nums">
-                      {opt}
-                    </div>
-                  </button>
-                ))}
+                    {submitError}
+                  </div>
+                )}
+
+                {mathFeedback && (
+                  <div
+                    className={`p-4 rounded-xl border text-sm font-bold transition-all ${
+                      mathSolved
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-amber-50 border-amber-300 text-amber-800'
+                    }`}
+                  >
+                    {mathFeedback}
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-sm text-slate-600">
+                  <span>
+                    الحالة الحالية: <strong>{getStatusLabel(dayTasks.math.status)}</strong>
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    مدينة الأرقام · المعلمة: {getStaffForAssignment(student.classroomId, 'math')?.name}
+                  </span>
+                </div>
               </div>
-
-              {submittingSubject === 'math' && (
-                <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-xs font-bold text-violet-800">
-                  جارٍ التحقق من الإجابة وحفظ التقدم في السحابة...
-                </div>
-              )}
-
-              {submitError && (
-                <div
-                  role="alert"
-                  className="p-4 rounded-xl border bg-rose-50 border-rose-200 text-rose-800 text-sm font-bold"
-                >
-                  {submitError}
-                </div>
-              )}
-
-              {mathFeedback && (
-                <div
-                  className={`p-4 rounded-xl border text-sm font-bold ${
-                    mathSolved
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-amber-50 border-amber-200 text-amber-800'
-                  }`}
-                >
-                  {mathFeedback}
-                </div>
-              )}
-
-              <div className="pt-3 border-t border-slate-200 text-sm text-slate-600">
-                الحالة الحالية: <strong>{getStatusLabel(dayTasks.math.status)}</strong>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 5. HEROES ARENA (STARS, BADGES, CERTIFICATE) */}
           {buildingId === 'heroes_arena' && (

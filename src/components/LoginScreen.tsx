@@ -1,17 +1,29 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
+  CheckCircle2,
   Compass,
   GraduationCap,
   KeyRound,
   Loader2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
 } from 'lucide-react';
-import { ACADEMY_TAGLINE, CLASSROOM_LIST } from '../data/academyData';
+import {
+  ACADEMY_TAGLINE,
+  CLASSROOM_LIST,
+  toArabicDigits,
+} from '../data/academyData';
+import {
+  apiClient,
+  type BootstrapSupervisorRequest,
+  type BootstrapSupervisorResponse,
+} from '../services/apiClient';
 import { audioService } from '../services/audioService';
 import {
   AuthSessionError,
@@ -23,6 +35,9 @@ interface LoginScreenProps {
   externalError?: string | null;
   configError?: string | null;
   onAuthenticated?: (session: AuthenticatedSession) => void;
+  onBootstrapSupervisor?: (
+    payload: BootstrapSupervisorRequest
+  ) => Promise<BootstrapSupervisorResponse>;
   sessionService?: {
     signInStudent: (studentId: string, pin: string) => Promise<AuthenticatedSession>;
     signInStaff: (
@@ -35,31 +50,67 @@ interface LoginScreenProps {
 
 type LoginTab = 'student' | 'teacher' | 'supervisor';
 
+function hasSupervisorBootstrapQueryFlag(): boolean {
+  if (typeof window === 'undefined' || !window.location) {
+    return false;
+  }
+  try {
+    return (
+      new URLSearchParams(window.location.search).get('setup') === 'supervisor'
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   externalError,
   configError,
   onAuthenticated,
+  onBootstrapSupervisor = (payload) =>
+    apiClient.bootstrapFirstSupervisor(payload),
   sessionService = authSessionService,
 }) => {
-  const [tab, setTab] = useState<LoginTab>('student');
+  const initialSetupRequested = hasSupervisorBootstrapQueryFlag();
+  const [tab, setTab] = useState<LoginTab>(
+    initialSetupRequested ? 'supervisor' : 'student'
+  );
   const [studentId, setStudentId] = useState('');
   const [studentPin, setStudentPin] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
   const [supervisorEmail, setSupervisorEmail] = useState('');
   const [supervisorPassword, setSupervisorPassword] = useState('');
+  const [showBootstrapSetup, setShowBootstrapSetup] = useState(
+    initialSetupRequested
+  );
+  const [bootstrapName, setBootstrapName] = useState('');
+  const [bootstrapEmail, setBootstrapEmail] = useState('');
+  const [bootstrapPassword, setBootstrapPassword] = useState('');
+  const [bootstrapConfirmPassword, setBootstrapConfirmPassword] = useState('');
+  const [bootstrapSecret, setBootstrapSecret] = useState('');
+  const [bootstrapSuccessMessage, setBootstrapSuccessMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const activeError = error || externalError || '';
   const isBlockedByConfig = Boolean(configError);
 
+  const wipeBootstrapSecrets = () => {
+    setBootstrapPassword('');
+    setBootstrapConfirmPassword('');
+    setBootstrapSecret('');
+  };
+
   const switchTab = (nextTab: LoginTab) => {
     setTab(nextTab);
     setError('');
+    setBootstrapSuccessMessage('');
     setStudentPin('');
     setTeacherPassword('');
     setSupervisorPassword('');
+    setShowBootstrapSetup(false);
+    wipeBootstrapSecrets();
   };
 
   const handleStudentSubmit = async (e: React.FormEvent) => {
@@ -125,6 +176,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     e.preventDefault();
     if (isSubmitting || isBlockedByConfig) return;
     setError('');
+    setBootstrapSuccessMessage('');
     setIsSubmitting(true);
 
     try {
@@ -143,6 +195,67 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       } else {
         setError('تعذر تسجيل دخول المشرفة. يرجى التحقق من البريد الإلكتروني وكلمة المرور.');
       }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSupervisorBootstrapSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    const cleanName = bootstrapName.replace(/\s+/g, ' ').trim();
+    const cleanEmail = bootstrapEmail.trim().toLowerCase();
+    const cleanSecret = bootstrapSecret.trim();
+
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      setError('يرجى إدخال اسم المشرفة العامة (من حرفين إلى ٨٠ حرفًا).');
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('يرجى إدخال بريد إلكتروني صحيح.');
+      return;
+    }
+    if (bootstrapPassword.length < 10) {
+      setError('كلمة المرور يجب أن تتكوّن من ١٠ خانات على الأقل.');
+      return;
+    }
+    if (bootstrapPassword !== bootstrapConfirmPassword) {
+      setError('كلمتا المرور غير متطابقتين.');
+      return;
+    }
+    if (cleanSecret.length < 16) {
+      setError('رمز التهيئة السري يجب أن يطابق القيمة المضبوطة في Netlify (١٦ خانة فأكثر).');
+      return;
+    }
+
+    setError('');
+    setBootstrapSuccessMessage('');
+    setIsSubmitting(true);
+
+    try {
+      const res = await onBootstrapSupervisor({
+        name: cleanName,
+        email: cleanEmail,
+        password: bootstrapPassword,
+        bootstrapSecret: cleanSecret,
+      });
+
+      wipeBootstrapSecrets();
+      setBootstrapName('');
+      setBootstrapEmail('');
+      setSupervisorEmail(res.supervisor.email);
+      setShowBootstrapSetup(false);
+      setBootstrapSuccessMessage(
+        `تم إنشاء أول حساب للمشرفة العامة (${res.supervisor.email}) بنجاح. تذكري الآن تعطيل متغيري التهيئة في Netlify ثم سجلي الدخول أدناه.`
+      );
+    } catch (err) {
+      wipeBootstrapSecrets();
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إتمام تهيئة حساب المشرفة. تحققي من إعدادات الخادم ورمز التهيئة.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -168,7 +281,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <span className="text-slate-300" aria-hidden="true">·</span>
           <span className="whitespace-nowrap shrink-0">٤ أحياء تعليمية</span>
           <span className="text-slate-300" aria-hidden="true">·</span>
-          <span className="whitespace-nowrap shrink-0 tabular-nums">١٢٢ طفلًا</span>
+          <span className="whitespace-nowrap shrink-0 tabular-nums">
+            {toArabicDigits(
+              CLASSROOM_LIST.reduce((total, cls) => total + cls.count, 0)
+            )}{' '}
+            طفلًا
+          </span>
         </nav>
 
         <div className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5">
@@ -205,7 +323,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       {cls.districtName}
                     </h3>
                     <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                      {cls.grade} · {cls.count} طفلًا
+                      {cls.grade} · {toArabicDigits(cls.count)} طفلًا
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
@@ -430,8 +548,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
-            {/* TAB 3: SUPERVISOR LOGIN */}
-            {tab === 'supervisor' && (
+            {/* TAB 3: SUPERVISOR LOGIN & ONE-TIME BOOTSTRAP */}
+            {tab === 'supervisor' && !showBootstrapSetup && (
               <div>
                 <h2 className="text-xl font-bold text-slate-900 mb-1 font-display">
                   بوابة المشرفة العامة
@@ -439,6 +557,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <p className="text-sm text-slate-500 mb-5">
                   دخول المشرفة العامة بالبريد الإلكتروني وكلمة المرور المعتمدة لمتابعة جميع الفصول والمعلمات.
                 </p>
+
+                {bootstrapSuccessMessage && (
+                  <div
+                    role="status"
+                    className="mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-bold flex items-start gap-2 leading-relaxed"
+                  >
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{bootstrapSuccessMessage}</span>
+                  </div>
+                )}
 
                 <form onSubmit={handleSupervisorSubmit} className="space-y-4">
                   <div>
@@ -455,7 +583,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={supervisorEmail}
                       onChange={(e) => setSupervisorEmail(e.target.value)}
                       placeholder="supervisor@academy.example"
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       required
                       disabled={isSubmitting || isBlockedByConfig}
                     />
@@ -474,7 +602,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={supervisorPassword}
                       onChange={(e) => setSupervisorPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       required
                       disabled={isSubmitting || isBlockedByConfig}
                     />
@@ -482,7 +610,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmitting || isBlockedByConfig}
-                    className="w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <Loader2 className="w-5 h-5 animate-spin" />
@@ -490,6 +618,174 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       <UserCheck className="w-5 h-5" />
                     )}
                     {isSubmitting ? 'جارٍ التحقق...' : 'دخول لوحة الإشراف العام'}
+                  </button>
+                </form>
+
+                <div className="mt-4 pt-4 border-t border-slate-100">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setError('');
+                      setBootstrapSuccessMessage('');
+                      setShowBootstrapSetup(true);
+                    }}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4 text-emerald-700" />
+                    تهيئة أول حساب مشرفة (استخدام مؤقت لمرة واحدة)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tab === 'supervisor' && showBootstrapSetup && (
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 font-display">
+                    تهيئة أول حساب للمشرفة
+                  </h2>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setError('');
+                      setShowBootstrapSetup(false);
+                      wipeBootstrapSecrets();
+                    }}
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                    رجوع
+                  </button>
+                </div>
+
+                <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    واجهة مؤقتة لمرة واحدة فقط. يشترط تفعيل متغيرات التهيئة في Netlify، ويُغلق المسار تلقائيًا فور إنشاء أول حساب.
+                  </span>
+                </div>
+
+                <form onSubmit={handleSupervisorBootstrapSubmit} className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="bootstrap-sup-name"
+                      className="block text-sm font-semibold text-slate-700 mb-1"
+                    >
+                      اسم المشرفة العامة
+                    </label>
+                    <input
+                      id="bootstrap-sup-name"
+                      type="text"
+                      maxLength={80}
+                      autoComplete="name"
+                      value={bootstrapName}
+                      onChange={(e) => setBootstrapName(e.target.value)}
+                      placeholder="مثال: أ. رقية أحمد"
+                      className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bootstrap-sup-email"
+                      className="block text-sm font-semibold text-slate-700 mb-1"
+                    >
+                      البريد الإلكتروني المعتمد للمشرفة
+                    </label>
+                    <input
+                      id="bootstrap-sup-email"
+                      type="email"
+                      autoComplete="email"
+                      value={bootstrapEmail}
+                      onChange={(e) => setBootstrapEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bootstrap-sup-password"
+                      className="block text-sm font-semibold text-slate-700 mb-1"
+                    >
+                      كلمة المرور الجديدة (١٠ خانات فأكثر، أحرف وأرقام/رموز)
+                    </label>
+                    <input
+                      id="bootstrap-sup-password"
+                      type="password"
+                      minLength={10}
+                      autoComplete="new-password"
+                      value={bootstrapPassword}
+                      onChange={(e) => setBootstrapPassword(e.target.value)}
+                      placeholder="••••••••••"
+                      className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bootstrap-sup-confirm"
+                      className="block text-sm font-semibold text-slate-700 mb-1"
+                    >
+                      تأكيد كلمة المرور
+                    </label>
+                    <input
+                      id="bootstrap-sup-confirm"
+                      type="password"
+                      minLength={10}
+                      autoComplete="new-password"
+                      value={bootstrapConfirmPassword}
+                      onChange={(e) =>
+                        setBootstrapConfirmPassword(e.target.value)
+                      }
+                      placeholder="••••••••••"
+                      className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="bootstrap-sup-secret"
+                      className="block text-sm font-semibold text-slate-700 mb-1"
+                    >
+                      رمز التهيئة السري (من إعدادات Netlify)
+                    </label>
+                    <input
+                      id="bootstrap-sup-secret"
+                      type="password"
+                      autoComplete="off"
+                      value={bootstrapSecret}
+                      onChange={(e) => setBootstrapSecret(e.target.value)}
+                      placeholder="أدخلي رمز التهيئة المؤقت"
+                      className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      required
+                      disabled={isSubmitting}
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-base transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-5 h-5" />
+                    )}
+                    {isSubmitting
+                      ? 'جارٍ إنشاء الحساب وتأمينه...'
+                      : 'إنشاء حساب المشرفة العامة'}
                   </button>
                 </form>
               </div>

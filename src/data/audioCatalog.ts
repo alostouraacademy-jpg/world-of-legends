@@ -14,7 +14,7 @@ export interface AudioCatalogEntry {
   key: string;
   channel: AudioChannel;
   expectedPath: string;
-  format: 'mp3';
+  format: 'mp3' | 'm4a';
   availability: AudioAvailability;
   runtimeFallback: AudioRuntimeFallback;
   label: string;
@@ -29,26 +29,26 @@ function padTwo(num: number): string {
 }
 
 // 1. Quran Recitation Channel — Sheikh Muhammad Siddiq Al-Minshawi ONLY
-// Approved scope: Surah Al-Baqarah Ayah 285 (Week 1: Days 1-5) & Ayah 286 (Week 2: Days 6-10)
+// Approved scope: Surah Al-Baqarah Ayah 285 (Week 1: Days 1-5) & Ayah 286 with Ayah 285 review (Week 2: Days 6-10)
 const QURAN_CATALOG: AudioCatalogEntry[] = [
   {
     key: 'minshawi_baqarah_285',
     channel: 'quran',
-    expectedPath: 'quran/minshawi_baqarah_285.mp3',
-    format: 'mp3',
-    availability: 'missing',
-    runtimeFallback: 'speech_synthesis_ar',
+    expectedPath: 'assets/aistudio/______________eaef6305.m4a',
+    format: 'm4a',
+    availability: 'available',
+    runtimeFallback: 'none',
     label: 'تلاوة الشيخ محمد صديق المنشاوي — سورة البقرة (الآية ٢٨٥)',
     dayRange: [1, 5],
   },
   {
     key: 'minshawi_baqarah_286',
     channel: 'quran',
-    expectedPath: 'quran/minshawi_baqarah_286.mp3',
-    format: 'mp3',
-    availability: 'missing',
-    runtimeFallback: 'speech_synthesis_ar',
-    label: 'تلاوة الشيخ محمد صديق المنشاوي — سورة البقرة (الآية ٢٨٦)',
+    expectedPath: 'assets/aistudio/quran_week2_compressed_7263fd2b.m4a',
+    format: 'm4a',
+    availability: 'available',
+    runtimeFallback: 'none',
+    label: 'تلاوة الشيخ محمد صديق المنشاوي — سورة البقرة (الآية ٢٨٦ مع مراجعة الآية ٢٨٥)',
     dayRange: [6, 10],
   },
 ];

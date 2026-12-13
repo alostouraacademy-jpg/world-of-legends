@@ -190,3 +190,73 @@ export class AuthGuardError extends Error {
     this.status = status;
   }
 }
+
+export interface VerifiedSupervisorContext {
+  decoded: DecodedIdToken;
+  uid: string;
+  staffId: string;
+  name: string;
+  claimsVersion: number;
+}
+
+export async function verifyActiveSupervisor(
+  req: Request,
+  deps?: {
+    verifyBearerToken?: typeof verifyBearerToken;
+    getAdminDb?: typeof getAdminDb;
+  }
+): Promise<VerifiedSupervisorContext> {
+  const verifyTokenFn = deps?.verifyBearerToken ?? verifyBearerToken;
+  const resolveDbFn = deps?.getAdminDb ?? getAdminDb;
+
+  const decoded = await verifyTokenFn(req);
+
+  if (decoded.role !== 'supervisor') {
+    throw new AuthGuardError(
+      403,
+      'غير مصرح: هذه الخدمة مخصصة للمشرفة العامة فقط.'
+    );
+  }
+
+  const staffId = decoded.staffId;
+  const claimsVersion = decoded.claimsVersion;
+  if (
+    typeof staffId !== 'string' ||
+    !staffId.trim() ||
+    typeof claimsVersion !== 'number' ||
+    !Number.isInteger(claimsVersion)
+  ) {
+    throw new AuthGuardError(403, 'بيانات صلاحية الحساب الإشرافي غير مكتملة.');
+  }
+
+  const db = resolveDbFn();
+  const userSnap = await db.collection('users').doc(decoded.uid).get();
+  const userData = userSnap.exists ? userSnap.data() : undefined;
+
+  if (
+    !userData ||
+    userData.active !== true ||
+    userData.role !== 'supervisor' ||
+    userData.staffId !== staffId ||
+    userData.claimsVersion !== claimsVersion
+  ) {
+    throw new AuthGuardError(
+      403,
+      'حساب المشرفة غير مفعل أو تغيرت صلاحياته، يرجى إعادة تسجيل الدخول.'
+    );
+  }
+
+  const name =
+    typeof userData.name === 'string' && userData.name.trim()
+      ? userData.name.trim()
+      : 'المشرفة العامة';
+
+  return {
+    decoded,
+    uid: decoded.uid,
+    staffId: staffId.trim(),
+    name,
+    claimsVersion,
+  };
+}
+

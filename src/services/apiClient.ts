@@ -1,4 +1,4 @@
-import type { ClassroomId } from '../types/academy';
+import type { AvatarConfig, ClassroomId, Gender } from '../types/academy';
 import {
   FirebaseClientAuthError,
   FirebaseClientConfigError,
@@ -99,7 +99,7 @@ export type ManualTaskSubmitRequest =
         surahId: '2';
         ayahNumber: 285 | 286;
         ayahRange?: string;
-        recitationMode: 'recorded' | 'oral_direct';
+        recitationMode: 'recorded';
       };
     };
 
@@ -182,6 +182,47 @@ export interface RecordingSignedUrlResponse {
   mimeType?: string;
   sizeBytes?: number;
   durationSec?: number;
+}
+
+export interface CreateStudentRequest {
+  name: string;
+  studentId: string;
+  classroomId: ClassroomId;
+  gender: Gender;
+}
+
+export interface CreateStudentResponse {
+  created: boolean;
+  student: {
+    id: string;
+    authUid: string;
+    name: string;
+    classroomId: ClassroomId;
+    avatar: AvatarConfig;
+    stars: number;
+    badges: string[];
+    currentDay: number;
+  };
+  oneTimePin: string;
+}
+
+export interface BootstrapSupervisorRequest {
+  name: string;
+  email: string;
+  password: string;
+  bootstrapSecret: string;
+}
+
+export interface BootstrapSupervisorResponse {
+  created: boolean;
+  supervisor: {
+    uid: string;
+    email: string;
+    name: string;
+    role: 'supervisor';
+    staffId: string;
+    claimsVersion: number;
+  };
 }
 
 export interface ApiClientDeps {
@@ -528,6 +569,45 @@ export function createApiClient(deps: ApiClientDeps = {}) {
         path: '/recordings-signed-url',
         requiresAuth: true,
         jsonBody: payload,
+      });
+    },
+
+    /**
+     * Provisions a new student account via the protected supervisor endpoint
+     * (`POST /api/supervisor-students`) with server-side PIN generation and hashing.
+     */
+    createStudentBySupervisor(
+      payload: CreateStudentRequest
+    ): Promise<CreateStudentResponse> {
+      return request<CreateStudentResponse>({
+        path: '/supervisor-students',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'create',
+          name: payload.name.trim(),
+          studentId: payload.studentId.trim(),
+          classroomId: payload.classroomId,
+          gender: payload.gender,
+        },
+      });
+    },
+
+    /**
+     * Executes the temporary one-time first-supervisor bootstrap request
+     * (`POST /api/bootstrap-supervisor`) protected by server env flags and atomic lock.
+     */
+    bootstrapFirstSupervisor(
+      payload: BootstrapSupervisorRequest
+    ): Promise<BootstrapSupervisorResponse> {
+      return request<BootstrapSupervisorResponse>({
+        path: '/bootstrap-supervisor',
+        requiresAuth: false,
+        jsonBody: {
+          name: payload.name.trim(),
+          email: payload.email.trim(),
+          password: payload.password,
+          bootstrapSecret: payload.bootstrapSecret.trim(),
+        },
       });
     },
   };

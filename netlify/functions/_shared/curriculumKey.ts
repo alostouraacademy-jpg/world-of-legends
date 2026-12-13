@@ -22,6 +22,8 @@ interface MathDayKey {
   targetNumber: number;
   allowedNumbers: readonly number[];
   badgeName: string;
+  feedbackSuccess?: string;
+  feedbackRetry?: string;
 }
 
 interface NoorDayKey {
@@ -59,9 +61,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 3,
-      allowedNumbers: [2, 3, 4],
+      targetNumber: 2,
+      allowedNumbers: [1, 2, 3],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'ممتاز! عدد النجوم هو ٢',
+      feedbackRetry: 'حاول مرة أخرى! عدّ النجوم اللامعة بعناية',
     },
     noor: {
       lessonTitle: 'حرف الألف والباء بالفتحة',
@@ -91,6 +95,8 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       targetNumber: 4,
       allowedNumbers: [3, 4, 5],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'رائع يا بطل! عدد النجوم الذهبية هو ٤',
+      feedbackRetry: 'حاول مرة أخرى! أعدّ عدّ النجوم واحدة واحدة',
     },
     noor: {
       lessonTitle: 'حرف الثاء والجيم بالفتحة',
@@ -117,9 +123,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 5,
-      allowedNumbers: [4, 5, 6],
+      targetNumber: 3,
+      allowedNumbers: [2, 3, 4],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'أحسنت! جمع ١ + ٢ يساوي ٣',
+      feedbackRetry: 'حاول مرة أخرى! اجمع نجمة واحدة مع نجمتين',
     },
     noor: {
       lessonTitle: 'حروف الخاء والدال والذال',
@@ -146,9 +154,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 6,
-      allowedNumbers: [5, 6, 7],
+      targetNumber: 4,
+      allowedNumbers: [3, 4, 5],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'عبقري! جمع ٢ + ٢ يساوي ٤',
+      feedbackRetry: 'حاول مرة أخرى! اجمع المجموعتين معاً',
     },
     noor: {
       lessonTitle: 'حروف الراء والزاي والسين',
@@ -175,9 +185,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 7,
-      allowedNumbers: [6, 7, 8],
+      targetNumber: 1,
+      allowedNumbers: [1, 3, 4],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'ممتاز! العدد الأصغر بين ٤ و ١ هو ١',
+      feedbackRetry: 'حاول مرة أخرى! ابحث عن المجموعة التي فيها نجوم أقل',
     },
     noor: {
       lessonTitle: 'حروف الشين والصاد والضاد',
@@ -204,9 +216,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 8,
-      allowedNumbers: [7, 8, 9],
+      targetNumber: 5,
+      allowedNumbers: [2, 3, 5],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'رائع جداً! العدد الأكبر بين ٢ و ٥ هو ٥',
+      feedbackRetry: 'حاول مرة أخرى! ابحث عن المجموعة التي فيها نجوم أكثر',
     },
     noor: {
       lessonTitle: 'حركة الكسرة الجميلة',
@@ -233,9 +247,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 9,
-      allowedNumbers: [8, 9, 10],
+      targetNumber: 2,
+      allowedNumbers: [1, 2, 3],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'أحسنت! ٢ أصغر من ٤ ( ٢ < ٤ )',
+      feedbackRetry: 'حاول مرة أخرى! هل ٢ أكبر أم أصغر من ٤؟',
     },
     noor: {
       lessonTitle: 'حركة الضمة المشرقة',
@@ -262,9 +278,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 10,
-      allowedNumbers: [9, 10, 8],
+      targetNumber: 1,
+      allowedNumbers: [1, 2, 3],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'عبقري الأرقام! ٤ أكبر من ١ ( ٤ > ١ )',
+      feedbackRetry: 'حاول مرة أخرى! هل ٤ أكبر أم أصغر من ١؟',
     },
     noor: {
       lessonTitle: 'المد بالألف',
@@ -291,9 +309,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 11,
-      allowedNumbers: [10, 11, 12],
+      targetNumber: 3,
+      allowedNumbers: [1, 2, 3],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'بطل الرياضيات! المجموعتان متساويتان: ٣ يساوي ٣ ( ٣ = ٣ )',
+      feedbackRetry: 'حاول مرة أخرى! لاحظ أن المجموعتين لهما نفس عدد النجوم',
     },
     noor: {
       lessonTitle: 'المد بالواو والياء',
@@ -320,9 +340,11 @@ const SERVER_CURRICULUM_KEYS: Readonly<Record<number, DayCurriculumKey>> = {
       badgeName: 'نجم الإنجليزية',
     },
     math: {
-      targetNumber: 12,
-      allowedNumbers: [10, 11, 12],
+      targetNumber: 5,
+      allowedNumbers: [3, 4, 5],
       badgeName: 'عبقري الأرقام',
+      feedbackSuccess: 'أنت بطل مدينة الأرقام! جمع ٤ + ١ يساوي ٥',
+      feedbackRetry: 'حاول مرة أخرى يا بطل! اجمع ٤ نجوم مع نجمة واحدة',
     },
     noor: {
       lessonTitle: 'قراءة جملة كاملة',
@@ -425,6 +447,10 @@ export function verifyAutoGradedAnswer(
     return { valid: false, error: 'يجب اختيار عدد صحيح لإجابة الحساب.' };
   }
 
+  if (rawNumber < 1 || rawNumber > 5) {
+    return { valid: false, error: 'الرقم يجب أن يكون ضمن النطاق المعتمد (من 1 إلى 5).' };
+  }
+
   if (!dayKey.math.allowedNumbers.includes(rawNumber)) {
     return { valid: false, error: 'الرقم المرسل لا ينتمي لخيارات مسألة اليوم.' };
   }
@@ -435,7 +461,7 @@ export function verifyAutoGradedAnswer(
       valid: true,
       correct: false,
       badgeName: dayKey.math.badgeName,
-      feedback: 'حاول مرة أخرى! عدّ النجوم بعناية',
+      feedback: dayKey.math.feedbackRetry || 'حاول مرة أخرى! عدّ النجوم بعناية',
     };
   }
 
@@ -443,7 +469,7 @@ export function verifyAutoGradedAnswer(
     valid: true,
     correct: true,
     badgeName: dayKey.math.badgeName,
-    feedback: `ممتاز! الإجابة الصحيحة هي ${dayKey.math.targetNumber}`,
+    feedback: dayKey.math.feedbackSuccess || `ممتاز! الإجابة الصحيحة هي ${dayKey.math.targetNumber}`,
   };
 }
 
@@ -518,6 +544,22 @@ export function verifyManualTaskSubmission(
   }
 
   // Quran validation (Surah Al-Baqarah only: Ayah 285 in Week 1, Ayah 286 in Week 2)
+  if (
+    subObj.recordingMeta !== undefined ||
+    subObj.recording !== undefined ||
+    subObj.storagePath !== undefined ||
+    subObj.objectPath !== undefined ||
+    subObj.bucket !== undefined ||
+    subObj.sha256 !== undefined ||
+    subObj.recordingUrl !== undefined ||
+    subObj.recordingDataUrl !== undefined
+  ) {
+    return {
+      valid: false,
+      error: 'لا يُسمح بإرسال بيانات أو روابط التسجيل الصوتي من المتصفح.',
+    };
+  }
+
   const rawSurahId = subObj.surahId;
   if (typeof rawSurahId !== 'string' || rawSurahId.trim() !== dayKey.quran.surahId) {
     return {
@@ -550,23 +592,256 @@ export function verifyManualTaskSubmission(
   }
 
   const rawMode = subObj.recitationMode;
-  if (rawMode !== 'recorded' && rawMode !== 'oral_direct') {
+  if (rawMode !== 'recorded') {
     return {
       valid: false,
-      error: 'يجب تحديد طريقة التسميع المعتمدة قبل الإرسال.',
+      error:
+        rawMode === 'oral_direct'
+          ? 'لم يعد التسميع المباشر بدون تسجيل متاحًا؛ يجب تسجيل تلاوتك صوتيًا ورفعها بنجاح قبل إرسال واجب القرآن.'
+          : 'يجب تسجيل التلاوة صوتيًا ورفعها بنجاح قبل إرسال واجب القرآن للمعلمة.',
     };
   }
 
   return {
     valid: true,
-    feedback: 'بارك الله فيك! تم إرسال التسميع إلى المعلمة للمراجعة',
+    feedback: 'بارك الله فيك! تم إرسال التسميع المسجل إلى المعلمة للمراجعة',
     submissionMeta: {
       kind: 'quran',
       surahId: dayKey.quran.surahId,
       surahName: dayKey.quran.surahName,
       ayahNumber: dayKey.quran.ayahNumber,
       ayahRange: dayKey.quran.ayahRange,
-      recitationMode: rawMode,
+      recitationMode: 'recorded',
     },
   };
 }
+
+export interface SavedQuranRecordingCheckResult {
+  valid: boolean;
+  error?: string;
+}
+
+const ALLOWED_SAVED_AUDIO_MIME_TYPES = new Set<string>([
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/webm',
+  'audio/ogg',
+]);
+
+const MAX_SAVED_RECORDING_BYTES = 2_500_000;
+const MAX_SAVED_RECORDING_SECONDS = 180;
+
+function isValidUploadedAtValue(rawValue: unknown): boolean {
+  if (typeof rawValue === 'string') {
+    const trimmed = rawValue.trim();
+    return Boolean(trimmed) && !Number.isNaN(Date.parse(trimmed));
+  }
+  if (rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue)) {
+    const obj = rawValue as Record<string, unknown>;
+    if (typeof obj.toDate === 'function') {
+      return true;
+    }
+    if (
+      typeof obj.seconds === 'number' &&
+      Number.isFinite(obj.seconds) &&
+      obj.seconds > 0
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Authoritatively validates that a Quran submission document already persisted
+ * in Firestore holds valid, ownership-bound recordingMeta produced by
+ * recordings-upload.ts for the exact student, authUid, classroom, and day.
+ */
+export function validateSavedQuranRecordingMeta(params: {
+  submissionDocExists: boolean;
+  submissionData?: Record<string, unknown>;
+  expectedStudentId: string;
+  expectedAuthUid: string;
+  expectedClassroomId: string;
+  expectedDay: number;
+}): SavedQuranRecordingCheckResult {
+  const {
+    submissionDocExists,
+    submissionData,
+    expectedStudentId,
+    expectedAuthUid,
+    expectedClassroomId,
+    expectedDay,
+  } = params;
+
+  if (!submissionDocExists || !submissionData) {
+    return {
+      valid: false,
+      error:
+        'يجب تسجيل تلاوة الآية ورفعها وحفظها في السحابة أولًا قبل إرسال واجب القرآن للمعلمة.',
+    };
+  }
+
+  if (submissionData.studentId !== expectedStudentId) {
+    return {
+      valid: false,
+      error: 'بيانات التسجيل المحفوظة لا تخص هذا الطالب.',
+    };
+  }
+
+  if (submissionData.authUid !== expectedAuthUid) {
+    return {
+      valid: false,
+      error: 'بيانات ملكية التسجيل الصوتي غير مطابقة لهوية الطالب.',
+    };
+  }
+
+  if (submissionData.classroomId !== expectedClassroomId) {
+    return {
+      valid: false,
+      error: 'بيانات الفصل في سجل التسجيل غير مطابقة للطالب.',
+    };
+  }
+
+  if (submissionData.day !== expectedDay) {
+    return {
+      valid: false,
+      error: 'التسجيل الصوتي المحفوظ لا يخص هذا اليوم.',
+    };
+  }
+
+  if (submissionData.subjectId !== 'quran') {
+    return {
+      valid: false,
+      error: 'التسجيل الصوتي المحفوظ لا يخص مادة القرآن الكريم.',
+    };
+  }
+
+  const rawMeta = submissionData.recordingMeta;
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+    return {
+      valid: false,
+      error:
+        'لا يوجد تسجيل صوتي مرفوع ومحفوظ لهذا الواجب؛ يرجى تسجيل التلاوة ورفعها أولًا.',
+    };
+  }
+
+  const meta = rawMeta as Record<string, unknown>;
+
+  const bucket = typeof meta.bucket === 'string' ? meta.bucket.trim() : '';
+  if (!bucket || !/^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$/.test(bucket)) {
+    return {
+      valid: false,
+      error: 'بيانات حاوية حفظ التسجيل الصوتي غير صالحة.',
+    };
+  }
+
+  const storagePath =
+    typeof meta.storagePath === 'string' ? meta.storagePath.trim() : '';
+  if (
+    !storagePath ||
+    storagePath.length > 512 ||
+    storagePath.startsWith('/') ||
+    storagePath.endsWith('/') ||
+    storagePath.includes('..') ||
+    storagePath.includes('\\') ||
+    storagePath.includes('//') ||
+    !/^[a-zA-Z0-9/_\-.]+$/.test(storagePath)
+  ) {
+    return {
+      valid: false,
+      error: 'مسار التسجيل الصوتي المحفوظ غير صالح.',
+    };
+  }
+
+  const expectedPrefix = `classrooms/${expectedClassroomId}/students/${expectedStudentId}/days/day_${expectedDay}/subjects/quran/`;
+  if (!storagePath.startsWith(expectedPrefix)) {
+    return {
+      valid: false,
+      error: 'مسار التسجيل الصوتي المحفوظ لا يطابق هذا الطالب أو اليوم أو مادة القرآن.',
+    };
+  }
+
+  const fileSegment = storagePath.slice(expectedPrefix.length);
+  if (!fileSegment || fileSegment.includes('/')) {
+    return {
+      valid: false,
+      error: 'اسم ملف التسجيل الصوتي المحفوظ غير صالح.',
+    };
+  }
+
+  const rawMime = typeof meta.mimeType === 'string' ? meta.mimeType.trim() : '';
+  const baseMime = rawMime.split(';')[0].trim().toLowerCase();
+  if (!baseMime || !ALLOWED_SAVED_AUDIO_MIME_TYPES.has(baseMime)) {
+    return {
+      valid: false,
+      error: 'صيغة التسجيل الصوتي المحفوظ غير صالحة.',
+    };
+  }
+
+  if (
+    typeof meta.sizeBytes !== 'number' ||
+    !Number.isFinite(meta.sizeBytes) ||
+    meta.sizeBytes <= 0 ||
+    meta.sizeBytes > MAX_SAVED_RECORDING_BYTES
+  ) {
+    return {
+      valid: false,
+      error: 'حجم التسجيل الصوتي المحفوظ غير صالح.',
+    };
+  }
+
+  if (
+    typeof meta.durationSec !== 'number' ||
+    !Number.isFinite(meta.durationSec) ||
+    meta.durationSec <= 0 ||
+    meta.durationSec > MAX_SAVED_RECORDING_SECONDS
+  ) {
+    return {
+      valid: false,
+      error: 'مدة التسجيل الصوتي المحفوظ غير صالحة.',
+    };
+  }
+
+  const sha256 = typeof meta.sha256 === 'string' ? meta.sha256.trim() : '';
+  if (!/^[a-f0-9]{64}$/i.test(sha256)) {
+    return {
+      valid: false,
+      error: 'بصمة التحقق للتسجيل الصوتي المحفوظ غير مكتملة.',
+    };
+  }
+
+  if (!isValidUploadedAtValue(meta.uploadedAt)) {
+    return {
+      valid: false,
+      error: 'توقيت رفع التسجيل الصوتي غير صالح.',
+    };
+  }
+
+  const uploadedByRole = meta.uploadedByRole;
+  const uploadedByUid =
+    typeof meta.uploadedByUid === 'string' ? meta.uploadedByUid.trim() : '';
+  if (
+    (uploadedByRole !== 'student' &&
+      uploadedByRole !== 'teacher' &&
+      uploadedByRole !== 'supervisor') ||
+    !uploadedByUid
+  ) {
+    return {
+      valid: false,
+      error: 'بيانات رافع التسجيل الصوتي غير صالحة.',
+    };
+  }
+
+  if (uploadedByRole === 'student' && uploadedByUid !== expectedAuthUid) {
+    return {
+      valid: false,
+      error: 'التسجيل الصوتي المحفوظ مرفوع بحساب طالب آخر.',
+    };
+  }
+
+  return { valid: true };
+}
+

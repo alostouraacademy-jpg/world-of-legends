@@ -1,17 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
+  EyeOff,
   FileText,
+  KeyRound,
   Loader2,
   LogOut,
   RotateCcw,
   Search,
   ShieldCheck,
   Square,
+  UserPlus,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   CLASSROOMS,
@@ -21,6 +27,11 @@ import {
   getStatusLabel,
   toArabicDigits,
 } from '../data/academyData';
+import {
+  apiClient,
+  type CreateStudentRequest,
+  type CreateStudentResponse,
+} from '../services/apiClient';
 import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
@@ -33,6 +44,7 @@ import {
 } from '../services/staffFirestoreService';
 import {
   ClassroomId,
+  Gender,
   StaffAccount,
   StaffSessionReviewEvent,
   StudentRecord,
@@ -56,6 +68,9 @@ interface SupervisorDashboardProps {
     decision: 'approve' | 'return_for_review',
     note?: string
   ) => Promise<void>;
+  onCreateStudent?: (
+    payload: CreateStudentRequest
+  ) => Promise<CreateStudentResponse>;
   onLogout: () => void;
 }
 
@@ -83,6 +98,50 @@ function formatShortTime(iso?: string): string {
 
 const ALL_SUBJECT_IDS: SubjectId[] = ['english', 'noor', 'quran', 'math'];
 
+const CLASSROOM_ID_PREFIX: Record<ClassroomId, number> = {
+  honey: 1000,
+  ocean: 2000,
+  fun: 3000,
+  train: 4000,
+};
+
+function normalizeAsciiDigits(raw: string): string {
+  return raw
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[^0-9]/g, '');
+}
+
+function suggestNextStudentId(
+  classroomId: ClassroomId,
+  students: StudentRecord[]
+): string {
+  const existingIds = new Set(students.map((s) => s.id));
+  const base = CLASSROOM_ID_PREFIX[classroomId];
+  let maxInClass = base;
+  for (const s of students) {
+    if (s.classroomId === classroomId && /^[0-9]{4,8}$/.test(s.id)) {
+      const parsed = Number(s.id);
+      if (parsed >= base && parsed < base + 900 && parsed > maxInClass) {
+        maxInClass = parsed;
+      }
+    }
+  }
+  let candidate = maxInClass + 1;
+  while (existingIds.has(String(candidate))) {
+    candidate += 1;
+  }
+  return String(candidate);
+}
+
+interface OneTimeStudentCredentials {
+  name: string;
+  studentId: string;
+  classroomId: ClassroomId;
+  gender: Gender;
+  oneTimePin: string;
+}
+
 export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   supervisor,
   students,
@@ -91,6 +150,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   syncError,
   sessionReviewEvents,
   onReviewTask,
+  onCreateStudent = (payload) => apiClient.createStudentBySupervisor(payload),
   onLogout,
 }) => {
   const [selectedDay, setSelectedDay] = useState(1);
@@ -119,6 +179,16 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   const [playbackState, setPlaybackState] = useState<CloudPlaybackState>(() =>
     recordingService.getPlaybackState()
   );
+  const [showAddStudentPanel, setShowAddStudentPanel] = useState(false);
+  const [newStudentName, setNewStudentName] = useState('');
+  const [newStudentId, setNewStudentId] = useState('');
+  const [newClassroomId, setNewClassroomId] = useState<ClassroomId>('honey');
+  const [newGender, setNewGender] = useState<Gender>('girl');
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createdCredentials, setCreatedCredentials] =
+    useState<OneTimeStudentCredentials | null>(null);
+  const [copiedCredentials, setCopiedCredentials] = useState(false);
 
   useEffect(() => {
     const unsubscribe = recordingService.subscribePlaybackState((next) => {
@@ -127,6 +197,13 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     return () => {
       unsubscribe();
       recordingService.stopPlayback();
+    };
+  }, []);
+
+  // Ensure one-time PIN is wiped from memory on unmount
+  useEffect(() => {
+    return () => {
+      setCreatedCredentials(null);
     };
   }, []);
 
@@ -324,6 +401,118 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const suggestedStudentId = useMemo(
+    () => suggestNextStudentId(newClassroomId, students),
+    [newClassroomId, students]
+  );
+
+  const openAddStudentPanel = () => {
+    setActiveTab('students');
+    setShowAddStudentPanel(true);
+    setCreateError(null);
+    setCopiedCredentials(false);
+    if (classroomFilter !== 'all') {
+      setNewClassroomId(classroomFilter);
+    }
+  };
+
+  const closeAddStudentPanel = () => {
+    if (createSubmitting) return;
+    setShowAddStudentPanel(false);
+    setCreateError(null);
+    setCreatedCredentials(null);
+    setCopiedCredentials(false);
+  };
+
+  const dismissCreatedCredentials = () => {
+    setCreatedCredentials(null);
+    setCopiedCredentials(false);
+  };
+
+  const handleCopyCredentials = async () => {
+    if (!createdCredentials) return;
+    const text = [
+      'بيانات دخول الطالب - أكاديمية الأسطورة العالمية',
+      `الاسم: ${createdCredentials.name}`,
+      `الفصل: ${CLASSROOMS[createdCredentials.classroomId].name} (${CLASSROOMS[createdCredentials.classroomId].grade})`,
+      `رقم الطالب: ${createdCredentials.studentId}`,
+      `الرمز السري (PIN): ${createdCredentials.oneTimePin}`,
+    ].join('\n');
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        setCopiedCredentials(true);
+        return;
+      }
+    } catch {
+      // Fallback handled cleanly via inline message below
+    }
+    setCreateError(
+      'تعذر النسخ التلقائي من هذا المتصفح، يمكنك تحديد البيانات ونسخها يدويًا قبل إغلاق البطاقة.'
+    );
+  };
+
+  const handleCreateStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (createSubmitting || !syncReady) return;
+
+    const cleanName = newStudentName.replace(/\s+/g, ' ').trim();
+    const cleanId = normalizeAsciiDigits(newStudentId).trim();
+
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      setCreateError('يرجى كتابة اسم الطفل بشكل صحيح (من حرفين إلى ٨٠ حرفًا).');
+      return;
+    }
+
+    if (!/^[0-9]{4,8}$/.test(cleanId)) {
+      setCreateError('رقم الطالب يجب أن يتكوّن من ٤ إلى ٨ أرقام إنجليزية.');
+      return;
+    }
+
+    if (students.some((s) => s.id === cleanId)) {
+      setCreateError('رقم الطالب مستخدم بالفعل في السجل الحالي، اختر رقمًا آخر.');
+      return;
+    }
+
+    setCreateError(null);
+    setActionFeedback(null);
+    setCreatedCredentials(null);
+    setCopiedCredentials(false);
+    setCreateSubmitting(true);
+
+    try {
+      const response = await onCreateStudent({
+        name: cleanName,
+        studentId: cleanId,
+        classroomId: newClassroomId,
+        gender: newGender,
+      });
+
+      setCreatedCredentials({
+        name: response.student.name,
+        studentId: response.student.id,
+        classroomId: response.student.classroomId,
+        gender: response.student.avatar.gender,
+        oneTimePin: response.oneTimePin,
+      });
+      setNewStudentName('');
+      setNewStudentId('');
+      setActionFeedback({
+        type: 'success',
+        message: `تم إنشاء حساب الطالب ${response.student.name} (#${response.student.id}) بنجاح.`,
+      });
+    } catch (err) {
+      setCreateError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إنشاء حساب الطالب الآن. يرجى المحاولة مرة أخرى.'
+      );
+    } finally {
+      setCreateSubmitting(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Header */}
@@ -350,12 +539,21 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={!syncReady}
+            onClick={openAddStudentPanel}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            إضافة طالب
+          </button>
           <button
             type="button"
             disabled={!syncReady || filteredStudents.length === 0}
             onClick={handleExportCsv}
-            className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-4 h-4" />
             تصدير تقرير CSV
@@ -363,7 +561,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-4 h-4" />
             تسجيل الخروج
@@ -458,8 +656,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
               <button
                 type="button"
-                onClick={() => setActiveTab('students')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                onClick={() => {
+                  setActiveTab('students');
+                  dismissCreatedCredentials();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'students'
                     ? 'bg-slate-900 text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -469,8 +670,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('teachers')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                onClick={() => {
+                  setActiveTab('teachers');
+                  dismissCreatedCredentials();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'teachers'
                     ? 'bg-slate-900 text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -480,8 +684,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('reports')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                onClick={() => {
+                  setActiveTab('reports');
+                  dismissCreatedCredentials();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'reports'
                     ? 'bg-slate-900 text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -491,8 +698,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('audit')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                onClick={() => {
+                  setActiveTab('audit');
+                  dismissCreatedCredentials();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'audit'
                     ? 'bg-slate-900 text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -505,6 +715,313 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
             {/* TAB 1: ALL STUDENTS */}
             {activeTab === 'students' && (
               <div className="space-y-4">
+                {/* Mobile-friendly Add Student Section */}
+                {!showAddStudentPanel ? (
+                  <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold text-slate-900 font-display">
+                        إضافة طالب جديد من الجوال
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        أنشئي حساب الطالب واختر الفصل ونوع الشخصية مع توليد رمز سري آمن تلقائيًا دون الحاجة لكمبيوتر.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openAddStudentPanel}
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      فتح نموذج إضافة طالب
+                    </button>
+                  </div>
+                ) : (
+                  <section
+                    aria-label="إضافة طالب جديد"
+                    className="p-4 sm:p-6 rounded-2xl bg-white border-2 border-emerald-200 shadow-sm space-y-5"
+                  >
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                          <UserPlus className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 font-display">
+                            إضافة طالب جديد
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            يُنشئ الحساب آليًا في نظام الدخول وقاعدة البيانات مع رمز سري يُعرض لمرة واحدة فقط.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={createSubmitting}
+                        onClick={closeAddStudentPanel}
+                        aria-label="إغلاق نموذج إضافة طالب"
+                        className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    {createError && (
+                      <div
+                        role="alert"
+                        className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold flex items-start gap-2"
+                      >
+                        <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                        <span>{createError}</span>
+                      </div>
+                    )}
+
+                    {createdCredentials && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-4"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <KeyRound className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                          <div>
+                            <h3 className="text-base font-extrabold text-slate-900">
+                              بطاقة بيانات الدخول (تُعرض لمرة واحدة فقط)
+                            </h3>
+                            <p className="text-xs text-amber-900 font-semibold mt-0.5 leading-relaxed">
+                              تنبيه أمني: انسخي هذه البيانات أو احفظيها الآن. بمجرد إغلاق هذه البطاقة سيُخفى الرمز السري نهائيًا ولا يمكن استعادته.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white p-3.5 rounded-xl border border-amber-200 text-sm">
+                          <div>
+                            <div className="text-xs text-slate-500">اسم الطالب</div>
+                            <div className="font-extrabold text-slate-900 mt-0.5">
+                              {createdCredentials.name}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-slate-500">الفصل</div>
+                            <div className="font-bold text-slate-800 mt-0.5">
+                              {CLASSROOMS[createdCredentials.classroomId].name} (
+                              {CLASSROOMS[createdCredentials.classroomId].grade})
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-slate-500">رقم الطالب</div>
+                            <div
+                              dir="ltr"
+                              className="font-mono-num text-lg font-extrabold text-slate-900 text-right mt-0.5 select-all"
+                            >
+                              {createdCredentials.studentId}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-slate-500">
+                              الرمز السري (PIN)
+                            </div>
+                            <div
+                              dir="ltr"
+                              className="font-mono-num text-2xl font-extrabold text-emerald-700 tracking-widest text-right mt-0.5 select-all"
+                            >
+                              {createdCredentials.oneTimePin}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCredentials()}
+                            className="min-h-[44px] flex-1 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            {copiedCredentials ? (
+                              <>
+                                <Check className="w-4 h-4 text-emerald-400" />
+                                تم نسخ بيانات الدخول
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-4 h-4" />
+                                نسخ بيانات الدخول
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={dismissCreatedCredentials}
+                            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-100 text-slate-800 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <EyeOff className="w-4 h-4" />
+                            تم الحفظ — إخفاء البطاقة
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <form onSubmit={handleCreateStudentSubmit} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label
+                            htmlFor="new-student-name"
+                            className="block text-sm font-bold text-slate-700 mb-1.5"
+                          >
+                            اسم الطفل الثلاثي أو الثنائي
+                          </label>
+                          <input
+                            id="new-student-name"
+                            type="text"
+                            maxLength={80}
+                            autoComplete="off"
+                            value={newStudentName}
+                            onChange={(e) => setNewStudentName(e.target.value)}
+                            placeholder="مثال: زهرة محمد الأحمد"
+                            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            required
+                            disabled={createSubmitting}
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label
+                              htmlFor="new-student-id"
+                              className="block text-sm font-bold text-slate-700"
+                            >
+                              رقم الطالب (٤ إلى ٨ أرقام)
+                            </label>
+                            <button
+                              type="button"
+                              disabled={createSubmitting}
+                              onClick={() => setNewStudentId(suggestedStudentId)}
+                              className="text-xs font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                            >
+                              اقتراح رقم: {suggestedStudentId}
+                            </button>
+                          </div>
+                          <input
+                            id="new-student-id"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={8}
+                            autoComplete="off"
+                            dir="ltr"
+                            value={newStudentId}
+                            onChange={(e) =>
+                              setNewStudentId(
+                                normalizeAsciiDigits(e.target.value).slice(0, 8)
+                              )
+                            }
+                            placeholder={`مثال: ${suggestedStudentId}`}
+                            className="w-full min-h-[48px] px-4 py-2.5 rounded-xl border border-slate-300 text-base font-mono-num text-right text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            required
+                            disabled={createSubmitting}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="block text-sm font-bold text-slate-700 mb-2">
+                          اختيار الفصل
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          {CLASSROOM_LIST.map((cls) => {
+                            const selected = newClassroomId === cls.id;
+                            const liveCount = students.filter(
+                              (st) => st.classroomId === cls.id
+                            ).length;
+                            return (
+                              <button
+                                key={cls.id}
+                                type="button"
+                                disabled={createSubmitting}
+                                aria-pressed={selected}
+                                onClick={() => setNewClassroomId(cls.id)}
+                                className={`min-h-[52px] p-3 rounded-xl border-2 text-right transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'border-emerald-600 bg-emerald-50 text-slate-900'
+                                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-extrabold text-sm">
+                                    {cls.name}
+                                  </span>
+                                  <span className="text-xs font-bold text-slate-500">
+                                    {cls.grade}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-slate-500 mt-1 tabular-nums">
+                                  المعتمد: {toArabicDigits(cls.count)} · المسجل:{' '}
+                                  {toArabicDigits(liveCount)}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="block text-sm font-bold text-slate-700 mb-2">
+                          نوع الشخصية
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 max-w-md">
+                          <button
+                            type="button"
+                            disabled={createSubmitting}
+                            aria-pressed={newGender === 'girl'}
+                            onClick={() => setNewGender('girl')}
+                            className={`min-h-[48px] px-4 py-2.5 rounded-xl border-2 text-sm font-extrabold transition-colors cursor-pointer ${
+                              newGender === 'girl'
+                                ? 'border-pink-500 bg-pink-50 text-pink-900'
+                                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            بنت
+                          </button>
+                          <button
+                            type="button"
+                            disabled={createSubmitting}
+                            aria-pressed={newGender === 'boy'}
+                            onClick={() => setNewGender('boy')}
+                            className={`min-h-[48px] px-4 py-2.5 rounded-xl border-2 text-sm font-extrabold transition-colors cursor-pointer ${
+                              newGender === 'boy'
+                                ? 'border-sky-600 bg-sky-50 text-sky-900'
+                                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            ولد
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <button
+                          type="submit"
+                          disabled={createSubmitting || !syncReady}
+                          className="min-h-[48px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          {createSubmitting ? (
+                            <>
+                              <Loader2 className="w-5 h-5 animate-spin" />
+                              جارٍ إنشاء حساب الطالب...
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="w-5 h-5" />
+                              إنشاء حساب الطالب
+                            </>
+                          )}
+                        </button>
+                        <span className="text-xs text-slate-500">
+                          يتم توليد الرمز السري وتجزئته في الخادم دون حفظه نصيًا.
+                        </span>
+                      </div>
+                    </form>
+                  </section>
+                )}
+
                 <div className="p-4 rounded-2xl bg-white border border-slate-200 flex flex-wrap items-center gap-3">
                   <select
                     value={selectedDay}

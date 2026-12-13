@@ -9,8 +9,8 @@ import {
 } from '../data/audioCatalog';
 
 export const QURAN_AUDIO_SLOTS: Record<string, string | null> = {
-  minshawi_baqarah_285: null,
-  minshawi_baqarah_286: null,
+  minshawi_baqarah_285: '/assets/aistudio/______________eaef6305.m4a',
+  minshawi_baqarah_286: '/assets/aistudio/quran_week2_compressed_7263fd2b.m4a',
 };
 
 export type QuranPlaybackState = 'idle' | 'playing' | 'unavailable' | 'error';
@@ -19,6 +19,7 @@ export interface QuranPlaybackStatus {
   state: QuranPlaybackState;
   slotKey?: string;
   message?: string;
+  loop?: boolean;
 }
 
 export interface ClipPlayOptions {
@@ -44,6 +45,7 @@ type LastPlaybackRecord =
       onVerseIndex?: (idx: number) => void;
       onComplete?: () => void;
       onStatusChange?: (status: QuranPlaybackStatus) => void;
+      loop?: boolean;
     }
   | { kind: 'speech_ar'; text: string }
   | { kind: 'speech_en'; text: string };
@@ -83,7 +85,8 @@ class AcademyAudioService {
   private quranStepTimer: number | null = null;
   private quranFallbackTimer: number | null = null;
   private quranPlaybackToken = 0;
-  private quranStatus: QuranPlaybackStatus = { state: 'idle' };
+  private quranLoop = false;
+  private quranStatus: QuranPlaybackStatus = { state: 'idle', loop: false };
   private quranStatusListeners = new Set<(status: QuranPlaybackStatus) => void>();
 
   // Independent SFX timer and element tracking so rapid chimes never pile up and stopAll stops them cleanly
@@ -339,8 +342,37 @@ class AcademyAudioService {
     return clampVolume(this.masterVolume * this.channelVolumes[channel]);
   }
 
+  public getQuranLoop(): boolean {
+    return this.quranLoop;
+  }
+
+  public setQuranLoop(loop: boolean) {
+    const nextLoop = Boolean(loop);
+    this.quranLoop = nextLoop;
+    if (this.quranHtmlAudio) {
+      this.quranHtmlAudio.loop = nextLoop;
+    }
+    if (this.lastPlayback?.kind === 'quran') {
+      this.lastPlayback = { ...this.lastPlayback, loop: nextLoop };
+    }
+    if (this.quranStatus.state === 'playing') {
+      this.updateQuranStatus({
+        ...this.quranStatus,
+        loop: nextLoop,
+        message: nextLoop
+          ? 'جارٍ تشغيل تلاوة الشيخ محمد صديق المنشاوي (وضع التكرار مفعّل).'
+          : 'جارٍ تشغيل تلاوة الشيخ محمد صديق المنشاوي.',
+      });
+    } else {
+      this.updateQuranStatus({
+        ...this.quranStatus,
+        loop: nextLoop,
+      });
+    }
+  }
+
   public getQuranStatus(): QuranPlaybackStatus {
-    return { ...this.quranStatus };
+    return { ...this.quranStatus, loop: this.quranLoop };
   }
 
   public subscribeQuranStatus(
@@ -393,6 +425,7 @@ class AcademyAudioService {
   private disposeHtmlAudio(audio: HTMLAudioElement | null) {
     if (!audio) return;
     try {
+      audio.loop = false;
       audio.onended = null;
       audio.onerror = null;
       audio.pause();
@@ -427,7 +460,11 @@ class AcademyAudioService {
     }
 
     if (this.quranStatus.state === 'playing') {
-      this.updateQuranStatus({ state: 'idle', slotKey: this.quranStatus.slotKey });
+      this.updateQuranStatus({
+        state: 'idle',
+        slotKey: this.quranStatus.slotKey,
+        loop: this.quranLoop,
+      });
     }
 
     return this.cancelBrowserSpeech();
@@ -474,7 +511,11 @@ class AcademyAudioService {
       this.quranHtmlAudio = null;
     }
     if (this.quranStatus.state !== 'idle') {
-      this.updateQuranStatus({ state: 'idle', slotKey: this.quranStatus.slotKey });
+      this.updateQuranStatus({
+        state: 'idle',
+        slotKey: this.quranStatus.slotKey,
+        loop: this.quranLoop,
+      });
     }
   }
 
@@ -927,9 +968,15 @@ class AcademyAudioService {
     verses: string[],
     onVerseIndex?: (idx: number) => void,
     onComplete?: () => void,
-    onStatusChange?: (status: QuranPlaybackStatus) => void
+    onStatusChange?: (status: QuranPlaybackStatus) => void,
+    options?: { loop?: boolean }
   ): QuranPlaybackStatus {
     this.unlockAudio();
+    if (typeof options?.loop === 'boolean') {
+      this.quranLoop = options.loop;
+    }
+    const shouldLoop = this.quranLoop;
+
     this.lastPlayback = {
       kind: 'quran',
       slotKey,
@@ -937,6 +984,7 @@ class AcademyAudioService {
       onVerseIndex,
       onComplete,
       onStatusChange,
+      loop: shouldLoop,
     };
 
     this.stopForegroundAudio();
@@ -947,6 +995,7 @@ class AcademyAudioService {
         state: 'idle',
         slotKey,
         message: 'الصوت مكتوم حاليًا.',
+        loop: shouldLoop,
       };
       this.updateQuranStatus(mutedStatus, onStatusChange);
       this.quranFallbackTimer = setTimeout(() => {
@@ -970,6 +1019,7 @@ class AcademyAudioService {
         slotKey,
         message:
           'تسجيل تلاوة الشيخ محمد صديق المنشاوي غير متوفر حاليًا لهذا الورد.',
+        loop: shouldLoop,
       };
       this.updateQuranStatus(unavailableStatus, onStatusChange);
 
@@ -990,6 +1040,7 @@ class AcademyAudioService {
         state: 'unavailable',
         slotKey,
         message: 'مشغّل الصوت غير مدعوم في هذا المتصفح لتشغيل التلاوة.',
+        loop: shouldLoop,
       };
       this.updateQuranStatus(errorStatus, onStatusChange);
       this.quranFallbackTimer = setTimeout(() => {
@@ -1001,27 +1052,20 @@ class AcademyAudioService {
       return errorStatus;
     }
 
+    audio.loop = shouldLoop;
     this.quranHtmlAudio = audio;
     const playingStatus: QuranPlaybackStatus = {
       state: 'playing',
       slotKey,
-      message: 'جارٍ تشغيل تلاوة الشيخ محمد صديق المنشاوي.',
+      message: shouldLoop
+        ? 'جارٍ تشغيل تلاوة الشيخ محمد صديق المنشاوي (وضع التكرار مفعّل).'
+        : 'جارٍ تشغيل تلاوة الشيخ محمد صديق المنشاوي.',
+      loop: shouldLoop,
     };
     this.updateQuranStatus(playingStatus, onStatusChange);
     if (verses.length > 0) {
       onVerseIndex?.(0);
     }
-
-    audio.onended = () => {
-      if (this.quranPlaybackToken !== token) return;
-      this.disposeHtmlAudio(audio);
-      if (this.quranHtmlAudio === audio) {
-        this.quranHtmlAudio = null;
-      }
-      this.updateQuranStatus({ state: 'idle', slotKey }, onStatusChange);
-      onVerseIndex?.(-1);
-      onComplete?.();
-    };
 
     const handleQuranLoadOrPlayError = (deferComplete = false) => {
       if (this.quranPlaybackToken !== token) return;
@@ -1034,6 +1078,7 @@ class AcademyAudioService {
           state: 'error',
           slotKey,
           message: 'تعذّر تشغيل ملف تلاوة الشيخ المنشاوي حاليًا.',
+          loop: this.quranLoop,
         },
         onStatusChange
       );
@@ -1048,6 +1093,33 @@ class AcademyAudioService {
         onVerseIndex?.(-1);
         onComplete?.();
       }
+    };
+
+    audio.onended = () => {
+      if (this.quranPlaybackToken !== token) return;
+      // Fallback loop replay in case a browser/WebView dispatches `ended` despite `audio.loop = true`
+      if (this.quranLoop && !this.isMuted && this.quranHtmlAudio === audio) {
+        try {
+          audio.currentTime = 0;
+          const replayPromise = audio.play();
+          if (replayPromise && typeof replayPromise.catch === 'function') {
+            replayPromise.catch(() => handleQuranLoadOrPlayError(false));
+          }
+          return;
+        } catch {
+          // Fall through to normal completion cleanup
+        }
+      }
+      this.disposeHtmlAudio(audio);
+      if (this.quranHtmlAudio === audio) {
+        this.quranHtmlAudio = null;
+      }
+      this.updateQuranStatus(
+        { state: 'idle', slotKey, loop: this.quranLoop },
+        onStatusChange
+      );
+      onVerseIndex?.(-1);
+      onComplete?.();
     };
 
     audio.onerror = () => handleQuranLoadOrPlayError(false);
@@ -1082,7 +1154,8 @@ class AcademyAudioService {
           snapshot.verses,
           snapshot.onVerseIndex,
           snapshot.onComplete,
-          snapshot.onStatusChange
+          snapshot.onStatusChange,
+          { loop: snapshot.loop ?? this.quranLoop }
         );
         return st.state === 'playing';
       }
