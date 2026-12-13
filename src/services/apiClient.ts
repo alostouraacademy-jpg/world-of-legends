@@ -610,6 +610,49 @@ export function createApiClient(deps: ApiClientDeps = {}) {
         },
       });
     },
+
+    createTeacherAccount(payload: {
+      staffId: string;
+      email: string;
+    }): Promise<{ created: boolean; staffId: string; email: string; name: string; temporaryPassword: string }> {
+      return request({
+        path: '/supervisor-teachers',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'create',
+          staffId: payload.staffId,
+          email: payload.email.trim(),
+        },
+      });
+    },
+
+    resetTeacherPassword(payload: {
+      staffId: string;
+    }): Promise<{ reset: boolean; staffId: string; name: string; temporaryPassword: string }> {
+      return request({
+        path: '/supervisor-teachers',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'reset_password',
+          staffId: payload.staffId,
+        },
+      });
+    },
+
+    setTeacherActive(payload: {
+      staffId: string;
+      active: boolean;
+    }): Promise<{ success: boolean; staffId: string; active: boolean }> {
+      return request({
+        path: '/supervisor-teachers',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'set_active',
+          staffId: payload.staffId,
+          active: payload.active,
+        },
+      });
+    },
   };
 }
 

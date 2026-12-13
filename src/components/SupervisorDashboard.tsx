@@ -22,6 +22,7 @@ import {
 import {
   CLASSROOMS,
   CLASSROOM_LIST,
+  STAFF_ACCOUNTS,
   SUBJECTS,
   SUBJECT_LIST,
   getStatusLabel,
@@ -204,8 +205,88 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   useEffect(() => {
     return () => {
       setCreatedCredentials(null);
+      setTempPasswordModal(null);
     };
   }, []);
+
+  const [managingTeacherStaffId, setManagingTeacherStaffId] = useState<string | null>(null);
+  const [newTeacherEmail, setNewTeacherEmail] = useState('');
+  const [teacherActionLoading, setTeacherActionLoading] = useState(false);
+  const [teacherActionError, setTeacherActionError] = useState<string | null>(null);
+  const [tempPasswordModal, setTempPasswordModal] = useState<{
+    staffId: string;
+    name: string;
+    temporaryPassword: string;
+    type: 'create' | 'reset';
+  } | null>(null);
+  const [copiedTempPassword, setCopiedTempPassword] = useState(false);
+
+  const handleCreateTeacherAccount = async (staffId: string) => {
+    const email = newTeacherEmail.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setTeacherActionError('يرجى إدخال بريد إلكتروني صحيح للمعلمة.');
+      return;
+    }
+    setTeacherActionLoading(true);
+    setTeacherActionError(null);
+    try {
+      const res = await apiClient.createTeacherAccount({ staffId, email });
+      setTempPasswordModal({
+        staffId: res.staffId,
+        name: res.name,
+        temporaryPassword: res.temporaryPassword,
+        type: 'create',
+      });
+      setManagingTeacherStaffId(null);
+      setNewTeacherEmail('');
+      setActionFeedback({ type: 'success', message: `تم إنشاء حساب المعلمة ${res.name} بنجاح.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'تعذر إنشاء الحساب.';
+      setTeacherActionError(msg);
+    } finally {
+      setTeacherActionLoading(false);
+    }
+  };
+
+  const handleResetTeacherPassword = async (staffId: string, name: string) => {
+    if (!window.confirm(`هل أنت متأكدة من رغبتك في إعادة تعيين كلمة المرور للمعلمة ${name}؟`)) return;
+    setTeacherActionLoading(true);
+    setTeacherActionError(null);
+    try {
+      const res = await apiClient.resetTeacherPassword({ staffId });
+      setTempPasswordModal({
+        staffId: res.staffId,
+        name: res.name,
+        temporaryPassword: res.temporaryPassword,
+        type: 'reset',
+      });
+      setActionFeedback({ type: 'success', message: `تم إعادة ضبط كلمة المرور للمعلمة ${res.name} بنجاح.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'تعذر إعادة ضبط كلمة المرور.';
+      setActionFeedback({ type: 'error', message: msg });
+    } finally {
+      setTeacherActionLoading(false);
+    }
+  };
+
+  const handleSetTeacherActive = async (staffId: string, name: string, active: boolean) => {
+    const actionLabel = active ? 'تفعيل' : 'تعطيل';
+    if (!window.confirm(`هل أنت متأكدة من رغبتك في ${actionLabel} حساب المعلمة ${name}؟`)) return;
+    setTeacherActionLoading(true);
+    setTeacherActionError(null);
+    try {
+      await apiClient.setTeacherActive({ staffId, active });
+      setActionFeedback({
+        type: 'success',
+        message: active ? `تم تفعيل حساب المعلمة ${name} بنجاح.` : `تم تعطيل حساب المعلمة ${name} بنجاح.`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'تعذر تحديث حالة الحساب.';
+      setActionFeedback({ type: 'error', message: msg });
+    } finally {
+      setTeacherActionLoading(false);
+    }
+  };
 
   const isManualReviewSubject =
     subjectFilter === 'quran' || subjectFilter === 'noor';
@@ -1357,103 +1438,247 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
 
             {/* TAB 2: TEACHERS & PERFORMANCE */}
             {activeTab === 'teachers' && (
-              <div className="space-y-4">
-                {teacherSummaries.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-                    لم يتم العثور على حسابات معلمات في مجموعة{' '}
-                    <span className="font-mono">users</span> في Firestore بعد.
+              <div className="space-y-6">
+                <div className="flex items-center justify-between bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900 font-display">
+                      إدارة الكادر التعليمي (المعلمات المعتمدات)
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      إدارة حسابات المعلمات الـ5 المعتمدات في النظام، إنشاء حسابات المصادقة، إعادة تعيين كلمات المرور، والتعطيل أو التفعيل.
+                    </p>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {teacherSummaries.map(
-                      ({
-                        teacher: t,
-                        assignedStudentCount,
-                        dayApprovedCount,
-                        dayPendingCount,
-                        tenDayCompletionPct,
-                        reviewedNotesCount,
-                      }) => (
-                        <div
-                          key={t.uid}
-                          className="p-5 rounded-2xl bg-white border border-slate-200 space-y-3"
+                </div>
+
+                {/* Temporary Password Modal / Card */}
+                {tempPasswordModal && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                        <div className="flex items-center gap-2 text-emerald-700">
+                          <KeyRound className="w-5 h-5" />
+                          <h3 className="font-bold text-base text-slate-900 font-display">
+                            {tempPasswordModal.type === 'create' ? 'تم إنشاء حساب المعلمة بنجاح' : 'تم إعادة تعيين كلمة المرور'}
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => setTempPasswordModal(null)}
+                          className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                         >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-3 text-xs text-slate-600">
+                        <p>
+                          المعلمة: <strong className="text-slate-900 font-bold">{tempPasswordModal.name}</strong>
+                        </p>
+                        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+                          <span className="block font-bold text-amber-900">كلمة المرور المؤقتة (تظهر مرة واحدة فقط):</span>
+                          <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-amber-300 font-mono text-sm font-bold text-slate-900 select-all">
+                            <span className="truncate ml-2">{tempPasswordModal.temporaryPassword}</span>
+                            <button
+                              onClick={() => {
+                                navigator.clipboard.writeText(tempPasswordModal.temporaryPassword);
+                                setCopiedTempPassword(true);
+                                setTimeout(() => setCopiedTempPassword(false), 3000);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-sans text-xs font-bold hover:bg-emerald-700 transition-colors flex items-center gap-1.5 shrink-0"
+                            >
+                              {copiedTempPassword ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                              {copiedTempPassword ? 'تم النسخ' : 'نسخ'}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-amber-800 bg-amber-50/50 p-3 rounded-xl border border-amber-100 leading-relaxed">
+                          <strong>تنبيه هام:</strong> يرجى إرسال كلمة المرور المؤقتة للمعلمة بطريقة آمنة وتوجيهها لتغييرها عند أول تسجيل دخول للنظام. لن يتم عرض كلمة المرور مرة أخرى ولن يتم تخزينها.
+                        </p>
+                      </div>
+
+                      <div className="pt-2">
+                        <button
+                          onClick={() => setTempPasswordModal(null)}
+                          className="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 transition-colors shadow-sm"
+                        >
+                          إغلاق النافذة
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {STAFF_ACCOUNTS.filter((s) => s.role === 'teacher').map((staff) => {
+                    const tSummary = teacherSummaries.find((ts) => ts.teacher.staffId === staff.id);
+                    const isCreated = Boolean(tSummary);
+                    const isActive = tSummary ? tSummary.teacher.active : false;
+                    const isManaging = managingTeacherStaffId === staff.id;
+
+                    return (
+                      <div
+                        key={staff.id}
+                        className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between"
+                      >
+                        <div className="space-y-3">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="font-bold text-lg text-slate-900 font-display">
-                                {t.name}
-                              </div>
-                              <div className="text-xs text-slate-500 mt-0.5">
-                                {t.title}
-                              </div>
+                              <h3 className="font-extrabold text-lg text-slate-900 font-display">
+                                {staff.name}
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {staff.title}
+                              </p>
                             </div>
                             <span
-                              className={`text-xs font-bold ${
-                                t.active ? 'text-emerald-700' : 'text-rose-700'
+                              className={`text-xs font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+                                !isCreated
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : isActive
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
                               }`}
                             >
-                              {t.active ? 'حساب مفعل' : 'معطل'}
+                              {!isCreated ? 'غير منشأ' : isActive ? 'نشط' : 'معطل'}
                             </span>
                           </div>
 
                           <div className="pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-1">
                             <div>
                               المواد:{' '}
-                              {t.subjects
-                                .map((sub) => SUBJECTS[sub].name)
-                                .join(' · ') || '—'}
+                              {staff.subjects
+                                .map((sub) => SUBJECTS[sub]?.name ?? sub)
+                                .join(' · ')}
                             </div>
                             <div>
                               الفصول:{' '}
-                              {t.classrooms
-                                .map((c) => CLASSROOMS[c].name)
-                                .join(' · ') || '—'}
+                              {staff.classrooms
+                                .map((c) => CLASSROOMS[c]?.name ?? c)
+                                .join(' · ')}
                             </div>
                           </div>
 
-                          <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs tabular-nums">
-                            <div>
-                              <span className="text-slate-500">الطلاب: </span>
-                              <strong className="text-slate-900">
-                                {toArabicDigits(assignedStudentCount)}
-                              </strong>
+                          {isCreated && tSummary && (
+                            <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs tabular-nums text-slate-600">
+                              <div>
+                                <span className="text-slate-400">الطلاب: </span>
+                                <strong className="text-slate-900">
+                                  {toArabicDigits(tSummary.assignedStudentCount)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-slate-400">إنجاز ١٠ أيام: </span>
+                                <strong className="text-emerald-700">
+                                  {toArabicDigits(tSummary.tenDayCompletionPct)}٪
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-slate-400">معتمد اليوم {toArabicDigits(selectedDay)}: </span>
+                                <strong className="text-slate-900">
+                                  {toArabicDigits(tSummary.dayApprovedCount)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-slate-400">بانتظار المراجعة: </span>
+                                <strong className="text-amber-700">
+                                  {toArabicDigits(tSummary.dayPendingCount)}
+                                </strong>
+                              </div>
                             </div>
-                            <div>
-                              <span className="text-slate-500">
-                                إنجاز ١٠ أيام:{' '}
-                              </span>
-                              <strong className="text-emerald-700">
-                                {toArabicDigits(tenDayCompletionPct)}٪
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">
-                                معتمد اليوم {toArabicDigits(selectedDay)}:{' '}
-                              </span>
-                              <strong className="text-slate-900">
-                                {toArabicDigits(dayApprovedCount)}
-                              </strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500">
-                                بانتظار المراجعة:{' '}
-                              </span>
-                              <strong className="text-amber-700">
-                                {toArabicDigits(dayPendingCount)}
-                              </strong>
-                            </div>
-                            <div className="col-span-2 text-slate-500">
-                              الملاحظات المسجلة:{' '}
-                              <strong className="text-slate-800">
-                                {toArabicDigits(reviewedNotesCount)}
-                              </strong>
-                            </div>
-                          </div>
+                          )}
                         </div>
-                      )
-                    )}
-                  </div>
-                )}
+
+                        {/* Action Controls */}
+                        <div className="pt-3 border-t border-slate-100 space-y-2">
+                          {!isCreated ? (
+                            <div>
+                              {isManaging ? (
+                                <div className="space-y-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                                  <label className="block text-xs font-bold text-slate-700">
+                                    البريد الإلكتروني للمعلمة:
+                                  </label>
+                                  <input
+                                    type="email"
+                                    placeholder="teacher@academy.test"
+                                    value={newTeacherEmail}
+                                    onChange={(e) => setNewTeacherEmail(e.target.value)}
+                                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                  />
+                                  {teacherActionError && (
+                                    <p className="text-[11px] text-rose-600 font-medium">{teacherActionError}</p>
+                                  )}
+                                  <div className="flex items-center gap-2 pt-1">
+                                    <button
+                                      disabled={teacherActionLoading}
+                                      onClick={() => handleCreateTeacherAccount(staff.id)}
+                                      className="flex-1 py-2 rounded-xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-sm"
+                                    >
+                                      {teacherActionLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                      تأكيد الإنشاء
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setManagingTeacherStaffId(null);
+                                        setNewTeacherEmail('');
+                                        setTeacherActionError(null);
+                                      }}
+                                      className="px-3 py-2 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs hover:bg-slate-300 transition-colors"
+                                    >
+                                      إلغاء
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setManagingTeacherStaffId(staff.id);
+                                    setNewTeacherEmail('');
+                                    setTeacherActionError(null);
+                                  }}
+                                  className="w-full py-2.5 rounded-2xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-700 transition-colors flex items-center justify-center gap-2 shadow-sm"
+                                >
+                                  <UserPlus className="w-4 h-4" />
+                                  إنشاء حساب
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <button
+                                disabled={teacherActionLoading}
+                                onClick={() => handleResetTeacherPassword(staff.id, staff.name)}
+                                className="w-full py-2 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                              >
+                                <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                                إعادة ضبط كلمة المرور
+                              </button>
+                              <button
+                                disabled={teacherActionLoading}
+                                onClick={() => handleSetTeacherActive(staff.id, staff.name, !isActive)}
+                                className={`w-full py-2 rounded-2xl font-bold text-xs transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 ${
+                                  isActive
+                                    ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+                                }`}
+                              >
+                                {isActive ? (
+                                  <>
+                                    <Square className="w-3.5 h-3.5" />
+                                    تعطيل الحساب
+                                  </>
+                                ) : (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    تفعيل الحساب
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
