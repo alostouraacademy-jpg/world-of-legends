@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   Compass,
+  Eye,
   GraduationCap,
   KeyRound,
   Loader2,
@@ -35,6 +36,7 @@ interface LoginScreenProps {
   externalError?: string | null;
   configError?: string | null;
   onAuthenticated?: (session: AuthenticatedSession) => void;
+  onOpenDesignPreview?: () => void;
   onBootstrapSupervisor?: (
     payload: BootstrapSupervisorRequest
   ) => Promise<BootstrapSupervisorResponse>;
@@ -67,6 +69,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   externalError,
   configError,
   onAuthenticated,
+  onOpenDesignPreview,
   onBootstrapSupervisor = (payload) =>
     apiClient.bootstrapFirstSupervisor(payload),
   sessionService = authSessionService,
@@ -125,7 +128,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (session.role === 'student') {
         audioService.playSuccess();
         audioService.speakArabic(
-          `أهلًا بك يا ${session.student.name} في أكاديمية الأسطورة العالمية`
+          `أَهْلًا وَمَرْحَبًا، يَا ${session.student.name}! فِي أَكَادِيمِيَّةِ الْأُسْطُورَةِ الْعَالَمِيَّةِ.`
         );
       }
       onAuthenticated?.(session);
@@ -480,6 +483,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     {isSubmitting ? 'جارٍ التحقق من الحساب...' : 'دخول المدينة ثلاثية الأبعاد'}
                   </button>
                 </form>
+
+                {onOpenDesignPreview && (
+                  <div className="mt-4 pt-4 border-t border-slate-200 space-y-2">
+                    <button
+                      type="button"
+                      onClick={onOpenDesignPreview}
+                      className="w-full py-2.5 px-4 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4 shrink-0" />
+                      <span>معاينة تجريبية لتصميم واجهة الطالب</span>
+                    </button>
+                    <p className="text-xs text-slate-500 text-center">
+                      وضع معاينة ببيانات وهمية للمراجعة التصميمية على الهاتف دون تسجيل دخول
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 

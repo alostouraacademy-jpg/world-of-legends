@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title">
+  <title>Fan</title>
+  <rect width="240" height="240" rx="32" fill="#ECFEFF" />
+  <rect x="78" y="192" width="84" height="18" rx="9" fill="#0284C7" stroke="#0369A1" stroke-width="4" />
+  <rect x="112" y="150" width="16" height="44" rx="6" fill="#38BDF8" stroke="#0369A1" stroke-width="4" />
+  <circle cx="120" cy="100" r="62" fill="#FFFFFF" stroke="#0284C7" stroke-width="5" />
+  <ellipse cx="120" cy="64" rx="16" ry="28" fill="#38BDF8" stroke="#0369A1" stroke-width="3" />
+  <ellipse cx="88" cy="118" rx="16" ry="28" transform="rotate(-120 88 118)" fill="#38BDF8" stroke="#0369A1" stroke-width="3" />
+  <ellipse cx="152" cy="118" rx="16" ry="28" transform="rotate(120 152 118)" fill="#38BDF8" stroke="#0369A1" stroke-width="3" />
+  <circle cx="120" cy="100" r="14" fill="#0284C7" />
+</svg>

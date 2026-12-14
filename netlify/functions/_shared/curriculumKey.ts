@@ -386,6 +386,1677 @@ export type VerifyManualSubmissionResult =
       submissionMeta: Record<string, unknown>;
     };
 
+export interface VerifyAutoAnswerOptions {
+  classroomId?: string;
+}
+
+interface HoneyServerWordItem {
+  letter: string;
+  lowercase: string;
+  word: string;
+  arabicMeaning: string;
+}
+
+type HoneyServerExerciseSpec =
+  | {
+      id: string;
+      kind: 'match_uppercase_lowercase';
+      matchPairs: readonly { uppercase: string; lowercase: string }[];
+    }
+  | {
+      id: string;
+      kind: 'pick_word_by_letter';
+      targetLetter: string;
+      correctWord: string;
+      allowedWords: readonly string[];
+    }
+  | {
+      id: string;
+      kind: 'distinguish_case';
+      targetLetter: string;
+      expectedCase: 'capital' | 'small';
+      allowedChars: readonly string[];
+      correctChar: string;
+    };
+
+export interface HoneyServerEnglishDayKey {
+  day: number;
+  lessonType: 'new_letter' | 'review';
+  isReviewDay: boolean;
+  targetLetter: string;
+  targetLowercase: string;
+  targetWord: string;
+  arabicMeaning: string;
+  allowedLetters: readonly string[];
+  allowedWords: readonly string[];
+  badgeName: string;
+  exercises: readonly HoneyServerExerciseSpec[];
+}
+
+const HONEY_SERVER_ITEMS: readonly HoneyServerWordItem[] = [
+  { letter: 'A', lowercase: 'a', word: 'Apple', arabicMeaning: 'تفاحة' },
+  { letter: 'B', lowercase: 'b', word: 'Banana', arabicMeaning: 'موزة' },
+  { letter: 'C', lowercase: 'c', word: 'Cat', arabicMeaning: 'قطة' },
+  { letter: 'D', lowercase: 'd', word: 'Dog', arabicMeaning: 'كلب' },
+  { letter: 'E', lowercase: 'e', word: 'Ear', arabicMeaning: 'أذن' },
+  { letter: 'F', lowercase: 'f', word: 'Fan', arabicMeaning: 'مروحة' },
+  { letter: 'G', lowercase: 'g', word: 'Goat', arabicMeaning: 'ماعز' },
+];
+
+function buildHoneyServerEnglishKeys(): Readonly<Record<number, HoneyServerEnglishDayKey>> {
+  const keys: Record<number, HoneyServerEnglishDayKey> = {};
+
+  for (let idx = 0; idx < HONEY_SERVER_ITEMS.length; idx++) {
+    const day = idx + 1;
+    const target = HONEY_SERVER_ITEMS[idx];
+    const scope = HONEY_SERVER_ITEMS.slice(0, idx + 1);
+    const allowedLetters = scope.map((i) => i.letter);
+    const allowedWords = scope.map((i) => i.word);
+    const exercises: HoneyServerExerciseSpec[] = [];
+
+    if (idx === 0) {
+      exercises.push({
+        id: `day${day}_distinguish_case`,
+        kind: 'distinguish_case',
+        targetLetter: target.letter,
+        expectedCase: 'small',
+        allowedChars: [target.letter, target.lowercase],
+        correctChar: target.lowercase,
+      });
+      exercises.push({
+        id: `day${day}_pick_word`,
+        kind: 'pick_word_by_letter',
+        targetLetter: target.letter,
+        correctWord: target.word,
+        allowedWords,
+      });
+    } else {
+      const prev = HONEY_SERVER_ITEMS[idx - 1];
+      const matchWindow = scope.slice(Math.max(0, scope.length - 3));
+      const expectedCase: 'capital' | 'small' = day % 2 === 0 ? 'small' : 'capital';
+      const correctChar = expectedCase === 'small' ? target.lowercase : target.letter;
+
+      exercises.push({
+        id: `day${day}_match_case`,
+        kind: 'match_uppercase_lowercase',
+        matchPairs: matchWindow.map((i) => ({
+          uppercase: i.letter,
+          lowercase: i.lowercase,
+        })),
+      });
+      exercises.push({
+        id: `day${day}_pick_word`,
+        kind: 'pick_word_by_letter',
+        targetLetter: target.letter,
+        correctWord: target.word,
+        allowedWords,
+      });
+      exercises.push({
+        id: `day${day}_distinguish_case`,
+        kind: 'distinguish_case',
+        targetLetter: target.letter,
+        expectedCase,
+        allowedChars: [target.letter, target.lowercase, prev.letter, prev.lowercase],
+        correctChar,
+      });
+    }
+
+    keys[day] = {
+      day,
+      lessonType: 'new_letter',
+      isReviewDay: false,
+      targetLetter: target.letter,
+      targetLowercase: target.lowercase,
+      targetWord: target.word,
+      arabicMeaning: target.arabicMeaning,
+      allowedLetters,
+      allowedWords,
+      badgeName: 'نجم الإنجليزية',
+      exercises,
+    };
+  }
+
+  const reviewSpecs: ReadonlyArray<{
+    day: number;
+    scopeLetters: readonly string[];
+    focusWordLetter: string;
+    caseCheck: { letter: string; expectedCase: 'capital' | 'small' };
+  }> = [
+    {
+      day: 8,
+      scopeLetters: ['A', 'B', 'C', 'D'],
+      focusWordLetter: 'B',
+      caseCheck: { letter: 'D', expectedCase: 'small' },
+    },
+    {
+      day: 9,
+      scopeLetters: ['E', 'F', 'G'],
+      focusWordLetter: 'F',
+      caseCheck: { letter: 'G', expectedCase: 'capital' },
+    },
+    {
+      day: 10,
+      scopeLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+      focusWordLetter: 'G',
+      caseCheck: { letter: 'E', expectedCase: 'small' },
+    },
+  ];
+
+  for (const spec of reviewSpecs) {
+    const scopeSet = new Set(spec.scopeLetters);
+    const scope = HONEY_SERVER_ITEMS.filter((i) => scopeSet.has(i.letter));
+    const focus = scope.find((i) => i.letter === spec.focusWordLetter) ?? scope[0];
+    const caseItem = scope.find((i) => i.letter === spec.caseCheck.letter) ?? scope[0];
+    const priorForCase = scope.filter((i) => i.letter !== caseItem.letter);
+    const prevCaseItem = priorForCase[priorForCase.length - 1];
+    const allowedWords = scope.map((i) => i.word);
+
+    keys[spec.day] = {
+      day: spec.day,
+      lessonType: 'review',
+      isReviewDay: true,
+      targetLetter: focus.letter,
+      targetLowercase: focus.lowercase,
+      targetWord: focus.word,
+      arabicMeaning: focus.arabicMeaning,
+      allowedLetters: scope.map((i) => i.letter),
+      allowedWords,
+      badgeName: 'نجم الإنجليزية',
+      exercises: [
+        {
+          id: `day${spec.day}_match_case`,
+          kind: 'match_uppercase_lowercase',
+          matchPairs: scope.map((i) => ({
+            uppercase: i.letter,
+            lowercase: i.lowercase,
+          })),
+        },
+        {
+          id: `day${spec.day}_pick_word`,
+          kind: 'pick_word_by_letter',
+          targetLetter: focus.letter,
+          correctWord: focus.word,
+          allowedWords,
+        },
+        {
+          id: `day${spec.day}_distinguish_case`,
+          kind: 'distinguish_case',
+          targetLetter: caseItem.letter,
+          expectedCase: spec.caseCheck.expectedCase,
+          allowedChars: prevCaseItem
+            ? [caseItem.letter, caseItem.lowercase, prevCaseItem.letter, prevCaseItem.lowercase]
+            : [caseItem.letter, caseItem.lowercase],
+          correctChar:
+            spec.caseCheck.expectedCase === 'small'
+              ? caseItem.lowercase
+              : caseItem.letter,
+        },
+      ],
+    };
+  }
+
+  return Object.freeze(keys);
+}
+
+const HONEY_SERVER_ENGLISH_KEYS = buildHoneyServerEnglishKeys();
+
+export function getHoneyEnglishServerKey(
+  day: number
+): HoneyServerEnglishDayKey | undefined {
+  return HONEY_SERVER_ENGLISH_KEYS[day];
+}
+
+function verifyHoneyEnglishAnswer(
+  day: number,
+  answerObj: Record<string, unknown>
+): VerifyAutoAnswerResult {
+  const honeyKey = HONEY_SERVER_ENGLISH_KEYS[day];
+  if (!honeyKey) {
+    return { valid: false, error: 'اليوم المطلوب غير موجود في منهج العسل المعتمد.' };
+  }
+
+  // Reject unexpected control/forged keys at top level of answer
+  for (const key of Object.keys(answerObj)) {
+    if (key !== 'letter' && key !== 'mode' && key !== 'exercises') {
+      return { valid: false, error: 'بيانات إجابة اللغة الإنجليزية تحتوي حقولًا غير مسموح بها.' };
+    }
+  }
+
+  // Mode 1: Structured KG1 interactive exercises (matching, word pick, capital/small distinction)
+  if (answerObj.mode !== undefined || answerObj.exercises !== undefined) {
+    if (answerObj.mode !== 'honey_kg1_v1' || !Array.isArray(answerObj.exercises)) {
+      return { valid: false, error: 'صيغة تمارين منهج العسل غير صالحة.' };
+    }
+
+    const submitted = answerObj.exercises as unknown[];
+    if (submitted.length !== honeyKey.exercises.length) {
+      return {
+        valid: false,
+        error: 'يجب إكمال جميع التمارين المطلوبة لدرس اليوم قبل الإرسال.',
+      };
+    }
+
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const rawItem of submitted) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        return { valid: false, error: 'أحد التمارين المرسلة غير صالح.' };
+      }
+      const itemObj = rawItem as Record<string, unknown>;
+      const id = typeof itemObj.id === 'string' ? itemObj.id.trim() : '';
+      if (!id || byId.has(id)) {
+        return { valid: false, error: 'معرف التمرين مفقود أو مكرر.' };
+      }
+      byId.set(id, itemObj);
+    }
+
+    for (const spec of honeyKey.exercises) {
+      const sub = byId.get(spec.id);
+      if (!sub || sub.kind !== spec.kind) {
+        return {
+          valid: false,
+          error: 'التمارين المرسلة لا تطابق هيكل تمارين درس العسل لليوم.',
+        };
+      }
+
+      if (spec.kind === 'match_uppercase_lowercase') {
+        if (!Array.isArray(sub.pairs) || sub.pairs.length !== spec.matchPairs.length) {
+          return {
+            valid: false,
+            error: 'بيانات تمرين توصيل الحروف الكبيرة والصغيرة غير مكتملة.',
+          };
+        }
+
+        const expectedMap = new Map(
+          spec.matchPairs.map((p) => [p.uppercase, p.lowercase])
+        );
+        const allowedSmallSet = new Set(spec.matchPairs.map((p) => p.lowercase));
+        const seenUpper = new Set<string>();
+        const seenLower = new Set<string>();
+        let allMatched = true;
+
+        for (const rawPair of sub.pairs) {
+          if (!rawPair || typeof rawPair !== 'object' || Array.isArray(rawPair)) {
+            return { valid: false, error: 'بيانات زوج التوصيل غير صالحة.' };
+          }
+          const pair = rawPair as Record<string, unknown>;
+          const upper = typeof pair.uppercase === 'string' ? pair.uppercase.trim() : '';
+          const lower = typeof pair.lowercase === 'string' ? pair.lowercase.trim() : '';
+
+          if (!expectedMap.has(upper) || !allowedSmallSet.has(lower)) {
+            return {
+              valid: false,
+              error: 'توصيل الحروف يحتوي حروفًا خارج نطاق درس اليوم.',
+            };
+          }
+          if (seenUpper.has(upper) || seenLower.has(lower)) {
+            return {
+              valid: false,
+              error: 'لا يمكن تكرار الحرف في تمرين التوصيل.',
+            };
+          }
+          seenUpper.add(upper);
+          seenLower.add(lower);
+
+          if (expectedMap.get(upper) !== lower) {
+            allMatched = false;
+          }
+        }
+
+        if (!allMatched) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: honeyKey.badgeName,
+            feedback: 'راجع توصيل الحرف الكبير بالحرف الصغير المناسب له وحاول مرة أخرى.',
+          };
+        }
+      } else if (spec.kind === 'pick_word_by_letter') {
+        const targetLetter =
+          typeof sub.targetLetter === 'string' ? sub.targetLetter.trim() : '';
+        const selectedWord =
+          typeof sub.selectedWord === 'string' ? sub.selectedWord.trim() : '';
+
+        if (targetLetter !== spec.targetLetter) {
+          return {
+            valid: false,
+            error: 'الحرف المستهدف في تمرين الكلمة لا يطابق درس اليوم.',
+          };
+        }
+        if (!spec.allowedWords.includes(selectedWord)) {
+          return {
+            valid: false,
+            error: 'الكلمة المختارة لا تنتمي لقائمة كلمات منهج العسل لهذا اليوم.',
+          };
+        }
+        if (selectedWord !== spec.correctWord) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: honeyKey.badgeName,
+            feedback: `هذه الكلمة هي ${selectedWord}، اختر الكلمة التي تبدأ بحرف ${spec.targetLetter}`,
+          };
+        }
+      } else if (spec.kind === 'distinguish_case') {
+        const targetLetter =
+          typeof sub.targetLetter === 'string' ? sub.targetLetter.trim() : '';
+        const expectedCase = sub.expectedCase;
+        const selectedChar =
+          typeof sub.selectedChar === 'string' ? sub.selectedChar.trim() : '';
+
+        if (
+          targetLetter !== spec.targetLetter ||
+          expectedCase !== spec.expectedCase
+        ) {
+          return {
+            valid: false,
+            error: 'بيانات تمرين التمييز بين الكبير والصغير غير مطابقة للدرس.',
+          };
+        }
+        if (!spec.allowedChars.includes(selectedChar)) {
+          return {
+            valid: false,
+            error: 'الحرف المختار خارج خيارات تمرين التمييز.',
+          };
+        }
+        if (selectedChar !== spec.correctChar) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: honeyKey.badgeName,
+            feedback:
+              spec.expectedCase === 'small'
+                ? `انتبه لحجم الحرف: المطلوب هو الحرف الصغير (${spec.targetLetter.toLowerCase()})`
+                : `انتبه لحجم الحرف: المطلوب هو الحرف الكبير (${spec.targetLetter})`,
+          };
+        }
+      }
+    }
+
+    return {
+      valid: true,
+      correct: true,
+      badgeName: honeyKey.badgeName,
+      feedback: honeyKey.isReviewDay
+        ? `ممتاز يا بطل العسل! أتممت مراجعة اليوم ${day} بنجاح`
+        : `أحسنت! ${honeyKey.targetLetter} / ${honeyKey.targetLowercase} مثل ${honeyKey.targetWord} (${honeyKey.arabicMeaning})`,
+    };
+  }
+
+  // Mode 2: Legacy single-letter payload { letter } scoped strictly to honey KG1 (A-G only)
+  const rawLetter = answerObj.letter;
+  if (typeof rawLetter !== 'string') {
+    return { valid: false, error: 'يجب اختيار بطاقة الحرف الإنجليزي أولًا.' };
+  }
+  const letter = rawLetter.trim().toUpperCase();
+  if (!honeyKey.allowedLetters.includes(letter)) {
+    return {
+      valid: false,
+      error: 'الخيار المرسل لا ينتمي لحروف منهج فصل العسل المعتمدة لهذا اليوم.',
+    };
+  }
+
+  if (letter !== honeyKey.targetLetter) {
+    return {
+      valid: true,
+      correct: false,
+      badgeName: honeyKey.badgeName,
+      feedback: `إجابة غير صحيحة، ابحث عن حرف ${honeyKey.targetLetter}`,
+    };
+  }
+
+  return {
+    valid: true,
+    correct: true,
+    badgeName: honeyKey.badgeName,
+    feedback: honeyKey.isReviewDay
+      ? `ممتاز يا بطل العسل! أتممت مراجعة اليوم ${day} بنجاح`
+      : `أحسنت! ${honeyKey.targetLetter} / ${honeyKey.targetLowercase} مثل ${honeyKey.targetWord} (${honeyKey.arabicMeaning})`,
+  };
+}
+
+type YoungMathServerExerciseSpec =
+  | {
+      id: string;
+      kind: 'count_and_choose';
+      allowedNumbers: readonly number[];
+      correctNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'choose_target_number';
+      allowedNumbers: readonly number[];
+      correctNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'addition_within_5';
+      allowedNumbers: readonly number[];
+      correctSum: number;
+    }
+  | {
+      id: string;
+      kind: 'compare_greater_smaller';
+      greaterPair: readonly [number, number];
+      smallerPair: readonly [number, number];
+      correctGreater: number;
+      correctSmaller: number;
+    }
+  | {
+      id: string;
+      kind: 'ordering_asc_desc';
+      ascendingItems: readonly number[];
+      descendingItems: readonly number[];
+      correctAscending: readonly number[];
+      correctDescending: readonly number[];
+    }
+  | {
+      id: string;
+      kind: 'prev_next_number';
+      prevOptions: readonly number[];
+      nextOptions: readonly number[];
+      correctPrevious: number;
+      correctNext: number;
+    };
+
+export interface YoungMathServerDayKey {
+  day: number;
+  lessonType: 'number_intro' | 'skills_practice';
+  isSkillsPracticeDay: boolean;
+  targetNumber?: number;
+  learnedNumbers: readonly number[];
+  badgeName: string;
+  exercises: readonly YoungMathServerExerciseSpec[];
+}
+
+const YOUNG_MATH_SERVER_KEYS: Readonly<Record<number, YoungMathServerDayKey>> =
+  Object.freeze({
+    1: {
+      day: 1,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumber: 1,
+      learnedNumbers: [1],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day1_count',
+          kind: 'count_and_choose',
+          allowedNumbers: [1],
+          correctNumber: 1,
+        },
+        {
+          id: 'day1_choose',
+          kind: 'choose_target_number',
+          allowedNumbers: [1],
+          correctNumber: 1,
+        },
+      ],
+    },
+    2: {
+      day: 2,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumber: 2,
+      learnedNumbers: [1, 2],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day2_count',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2],
+          correctNumber: 2,
+        },
+        {
+          id: 'day2_choose_prev',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2],
+          correctNumber: 1,
+        },
+        {
+          id: 'day2_count_prev',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2],
+          correctNumber: 1,
+        },
+      ],
+    },
+    3: {
+      day: 3,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumber: 3,
+      learnedNumbers: [1, 2, 3],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day3_count',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2, 3],
+          correctNumber: 3,
+        },
+        {
+          id: 'day3_choose',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2, 3],
+          correctNumber: 3,
+        },
+        {
+          id: 'day3_count_prev',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2, 3],
+          correctNumber: 2,
+        },
+      ],
+    },
+    4: {
+      day: 4,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumber: 4,
+      learnedNumbers: [1, 2, 3, 4],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day4_count',
+          kind: 'count_and_choose',
+          allowedNumbers: [2, 3, 4],
+          correctNumber: 4,
+        },
+        {
+          id: 'day4_choose',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2, 3, 4],
+          correctNumber: 4,
+        },
+        {
+          id: 'day4_count_prev',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 3, 4],
+          correctNumber: 3,
+        },
+      ],
+    },
+    5: {
+      day: 5,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumber: 5,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day5_count',
+          kind: 'count_and_choose',
+          allowedNumbers: [3, 4, 5],
+          correctNumber: 5,
+        },
+        {
+          id: 'day5_choose',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2, 3, 4, 5],
+          correctNumber: 5,
+        },
+        {
+          id: 'day5_count_prev',
+          kind: 'count_and_choose',
+          allowedNumbers: [2, 4, 5],
+          correctNumber: 4,
+        },
+      ],
+    },
+    6: {
+      day: 6,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day6_addition',
+          kind: 'addition_within_5',
+          allowedNumbers: [1, 2, 3],
+          correctSum: 2,
+        },
+        {
+          id: 'day6_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [1, 3],
+          smallerPair: [2, 4],
+          correctGreater: 3,
+          correctSmaller: 2,
+        },
+        {
+          id: 'day6_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [2, 1, 3],
+          descendingItems: [1, 3, 2],
+          correctAscending: [1, 2, 3],
+          correctDescending: [3, 2, 1],
+        },
+        {
+          id: 'day6_prev_next',
+          kind: 'prev_next_number',
+          prevOptions: [1, 2, 3],
+          nextOptions: [1, 2, 3],
+          correctPrevious: 1,
+          correctNext: 3,
+        },
+      ],
+    },
+    7: {
+      day: 7,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day7_addition',
+          kind: 'addition_within_5',
+          allowedNumbers: [2, 3, 4],
+          correctSum: 3,
+        },
+        {
+          id: 'day7_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [2, 5],
+          smallerPair: [1, 4],
+          correctGreater: 5,
+          correctSmaller: 1,
+        },
+        {
+          id: 'day7_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [4, 1, 3],
+          descendingItems: [1, 4, 2],
+          correctAscending: [1, 3, 4],
+          correctDescending: [4, 2, 1],
+        },
+        {
+          id: 'day7_prev_next',
+          kind: 'prev_next_number',
+          prevOptions: [1, 2, 4],
+          nextOptions: [2, 4, 5],
+          correctPrevious: 2,
+          correctNext: 4,
+        },
+      ],
+    },
+    8: {
+      day: 8,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day8_addition',
+          kind: 'addition_within_5',
+          allowedNumbers: [3, 4, 5],
+          correctSum: 4,
+        },
+        {
+          id: 'day8_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [4, 3],
+          smallerPair: [5, 2],
+          correctGreater: 4,
+          correctSmaller: 2,
+        },
+        {
+          id: 'day8_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [5, 2, 3],
+          descendingItems: [2, 5, 3],
+          correctAscending: [2, 3, 5],
+          correctDescending: [5, 3, 2],
+        },
+        {
+          id: 'day8_prev_next',
+          kind: 'prev_next_number',
+          prevOptions: [2, 3, 5],
+          nextOptions: [3, 4, 5],
+          correctPrevious: 3,
+          correctNext: 5,
+        },
+      ],
+    },
+    9: {
+      day: 9,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day9_addition',
+          kind: 'addition_within_5',
+          allowedNumbers: [3, 4, 5],
+          correctSum: 5,
+        },
+        {
+          id: 'day9_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [1, 5],
+          smallerPair: [3, 2],
+          correctGreater: 5,
+          correctSmaller: 2,
+        },
+        {
+          id: 'day9_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [3, 5, 1],
+          descendingItems: [1, 5, 4],
+          correctAscending: [1, 3, 5],
+          correctDescending: [5, 4, 1],
+        },
+        {
+          id: 'day9_prev_next',
+          kind: 'prev_next_number',
+          prevOptions: [3, 4, 5],
+          nextOptions: [1, 2, 3],
+          correctPrevious: 4,
+          correctNext: 2,
+        },
+      ],
+    },
+    10: {
+      day: 10,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'day10_addition',
+          kind: 'addition_within_5',
+          allowedNumbers: [2, 4, 5],
+          correctSum: 5,
+        },
+        {
+          id: 'day10_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [5, 4],
+          smallerPair: [3, 1],
+          correctGreater: 5,
+          correctSmaller: 1,
+        },
+        {
+          id: 'day10_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [4, 1, 5, 2],
+          descendingItems: [2, 5, 1, 4],
+          correctAscending: [1, 2, 4, 5],
+          correctDescending: [5, 4, 2, 1],
+        },
+        {
+          id: 'day10_prev_next',
+          kind: 'prev_next_number',
+          prevOptions: [1, 2, 4],
+          nextOptions: [3, 4, 5],
+          correctPrevious: 2,
+          correctNext: 5,
+        },
+      ],
+    },
+  });
+
+export function getYoungLearnersMathServerKey(
+  day: number
+): YoungMathServerDayKey | undefined {
+  return YOUNG_MATH_SERVER_KEYS[day];
+}
+
+export type KG3MathServerExerciseSpec =
+  | {
+      id: string;
+      kind: 'count_and_choose';
+      allowedNumbers: readonly number[];
+      correctNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'choose_target_number';
+      allowedNumbers: readonly number[];
+      correctNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'addition_within_10';
+      allowedNumbers: readonly number[];
+      correctSum: number;
+    }
+  | {
+      id: string;
+      kind: 'subtraction_within_10';
+      allowedNumbers: readonly number[];
+      correctDifference: number;
+    }
+  | {
+      id: string;
+      kind: 'compare_greater_smaller';
+      greaterPair: readonly [number, number];
+      smallerPair: readonly [number, number];
+      correctGreater: number;
+      correctSmaller: number;
+    }
+  | {
+      id: string;
+      kind: 'ordering_asc_desc';
+      ascendingItems: readonly number[];
+      descendingItems: readonly number[];
+      correctAscending: readonly number[];
+      correctDescending: readonly number[];
+    };
+
+export interface KG3MathServerDayKey {
+  day: number;
+  lessonType: 'number_intro' | 'skills_practice';
+  isSkillsPracticeDay: boolean;
+  targetNumbers?: readonly number[];
+  learnedNumbers: readonly number[];
+  badgeName: string;
+  exercises: readonly KG3MathServerExerciseSpec[];
+}
+
+const KG3_MATH_SERVER_KEYS: Readonly<Record<number, KG3MathServerDayKey>> =
+  Object.freeze({
+    1: {
+      day: 1,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumbers: [1, 2],
+      learnedNumbers: [1, 2],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day1_count_1',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2],
+          correctNumber: 1,
+        },
+        {
+          id: 'kg3_day1_count_2',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2],
+          correctNumber: 2,
+        },
+        {
+          id: 'kg3_day1_choose_target',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2],
+          correctNumber: 2,
+        },
+      ],
+    },
+    2: {
+      day: 2,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumbers: [3, 4],
+      learnedNumbers: [1, 2, 3, 4],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day2_count_3',
+          kind: 'count_and_choose',
+          allowedNumbers: [1, 2, 3, 4],
+          correctNumber: 3,
+        },
+        {
+          id: 'kg3_day2_count_4',
+          kind: 'count_and_choose',
+          allowedNumbers: [2, 3, 4],
+          correctNumber: 4,
+        },
+        {
+          id: 'kg3_day2_choose_target',
+          kind: 'choose_target_number',
+          allowedNumbers: [1, 2, 3, 4],
+          correctNumber: 3,
+        },
+      ],
+    },
+    3: {
+      day: 3,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumbers: [5, 6],
+      learnedNumbers: [1, 2, 3, 4, 5, 6],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day3_count_5',
+          kind: 'count_and_choose',
+          allowedNumbers: [3, 4, 5, 6],
+          correctNumber: 5,
+        },
+        {
+          id: 'kg3_day3_count_6',
+          kind: 'count_and_choose',
+          allowedNumbers: [4, 5, 6],
+          correctNumber: 6,
+        },
+        {
+          id: 'kg3_day3_choose_target',
+          kind: 'choose_target_number',
+          allowedNumbers: [2, 4, 6],
+          correctNumber: 6,
+        },
+      ],
+    },
+    4: {
+      day: 4,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumbers: [7, 8],
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day4_count_7',
+          kind: 'count_and_choose',
+          allowedNumbers: [5, 6, 7, 8],
+          correctNumber: 7,
+        },
+        {
+          id: 'kg3_day4_count_8',
+          kind: 'count_and_choose',
+          allowedNumbers: [6, 7, 8],
+          correctNumber: 8,
+        },
+        {
+          id: 'kg3_day4_choose_target',
+          kind: 'choose_target_number',
+          allowedNumbers: [3, 5, 7, 8],
+          correctNumber: 7,
+        },
+      ],
+    },
+    5: {
+      day: 5,
+      lessonType: 'number_intro',
+      isSkillsPracticeDay: false,
+      targetNumbers: [9, 10],
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day5_count_9',
+          kind: 'count_and_choose',
+          allowedNumbers: [7, 8, 9, 10],
+          correctNumber: 9,
+        },
+        {
+          id: 'kg3_day5_count_10',
+          kind: 'count_and_choose',
+          allowedNumbers: [8, 9, 10],
+          correctNumber: 10,
+        },
+        {
+          id: 'kg3_day5_choose_target',
+          kind: 'choose_target_number',
+          allowedNumbers: [5, 8, 10],
+          correctNumber: 10,
+        },
+      ],
+    },
+    6: {
+      day: 6,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day6_addition',
+          kind: 'addition_within_10',
+          allowedNumbers: [4, 5, 6],
+          correctSum: 5,
+        },
+        {
+          id: 'kg3_day6_subtraction',
+          kind: 'subtraction_within_10',
+          allowedNumbers: [3, 4, 5],
+          correctDifference: 4,
+        },
+        {
+          id: 'kg3_day6_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [4, 8],
+          smallerPair: [3, 7],
+          correctGreater: 8,
+          correctSmaller: 3,
+        },
+        {
+          id: 'kg3_day6_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [2, 5, 9],
+          descendingItems: [9, 5, 2],
+          correctAscending: [2, 5, 9],
+          correctDescending: [9, 5, 2],
+        },
+        {
+          id: 'kg3_day6_counting',
+          kind: 'count_and_choose',
+          allowedNumbers: [3, 5, 7],
+          correctNumber: 5,
+        },
+      ],
+    },
+    7: {
+      day: 7,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day7_addition',
+          kind: 'addition_within_10',
+          allowedNumbers: [6, 7, 8],
+          correctSum: 7,
+        },
+        {
+          id: 'kg3_day7_subtraction',
+          kind: 'subtraction_within_10',
+          allowedNumbers: [4, 5, 6],
+          correctDifference: 5,
+        },
+        {
+          id: 'kg3_day7_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [7, 3],
+          smallerPair: [4, 9],
+          correctGreater: 7,
+          correctSmaller: 4,
+        },
+        {
+          id: 'kg3_day7_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [1, 4, 8],
+          descendingItems: [8, 4, 1],
+          correctAscending: [1, 4, 8],
+          correctDescending: [8, 4, 1],
+        },
+        {
+          id: 'kg3_day7_counting',
+          kind: 'count_and_choose',
+          allowedNumbers: [5, 7, 9],
+          correctNumber: 7,
+        },
+      ],
+    },
+    8: {
+      day: 8,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day8_addition',
+          kind: 'addition_within_10',
+          allowedNumbers: [7, 8, 9],
+          correctSum: 9,
+        },
+        {
+          id: 'kg3_day8_subtraction',
+          kind: 'subtraction_within_10',
+          allowedNumbers: [4, 5, 6],
+          correctDifference: 5,
+        },
+        {
+          id: 'kg3_day8_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [6, 10],
+          smallerPair: [2, 8],
+          correctGreater: 10,
+          correctSmaller: 2,
+        },
+        {
+          id: 'kg3_day8_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [3, 6, 10],
+          descendingItems: [10, 6, 3],
+          correctAscending: [3, 6, 10],
+          correctDescending: [10, 6, 3],
+        },
+        {
+          id: 'kg3_day8_counting',
+          kind: 'count_and_choose',
+          allowedNumbers: [6, 8, 10],
+          correctNumber: 8,
+        },
+      ],
+    },
+    9: {
+      day: 9,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day9_addition',
+          kind: 'addition_within_10',
+          allowedNumbers: [8, 9, 10],
+          correctSum: 9,
+        },
+        {
+          id: 'kg3_day9_subtraction',
+          kind: 'subtraction_within_10',
+          allowedNumbers: [4, 5, 6],
+          correctDifference: 5,
+        },
+        {
+          id: 'kg3_day9_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [9, 5],
+          smallerPair: [1, 7],
+          correctGreater: 9,
+          correctSmaller: 1,
+        },
+        {
+          id: 'kg3_day9_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [2, 7, 10],
+          descendingItems: [10, 7, 2],
+          correctAscending: [2, 7, 10],
+          correctDescending: [10, 7, 2],
+        },
+        {
+          id: 'kg3_day9_counting',
+          kind: 'count_and_choose',
+          allowedNumbers: [7, 9, 10],
+          correctNumber: 9,
+        },
+      ],
+    },
+    10: {
+      day: 10,
+      lessonType: 'skills_practice',
+      isSkillsPracticeDay: true,
+      learnedNumbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      badgeName: 'عبقري الأرقام',
+      exercises: [
+        {
+          id: 'kg3_day10_addition',
+          kind: 'addition_within_10',
+          allowedNumbers: [8, 9, 10],
+          correctSum: 10,
+        },
+        {
+          id: 'kg3_day10_subtraction',
+          kind: 'subtraction_within_10',
+          allowedNumbers: [6, 7, 8],
+          correctDifference: 7,
+        },
+        {
+          id: 'kg3_day10_compare',
+          kind: 'compare_greater_smaller',
+          greaterPair: [8, 4],
+          smallerPair: [3, 9],
+          correctGreater: 8,
+          correctSmaller: 3,
+        },
+        {
+          id: 'kg3_day10_ordering',
+          kind: 'ordering_asc_desc',
+          ascendingItems: [1, 5, 10],
+          descendingItems: [10, 5, 1],
+          correctAscending: [1, 5, 10],
+          correctDescending: [10, 5, 1],
+        },
+        {
+          id: 'kg3_day10_counting',
+          kind: 'count_and_choose',
+          allowedNumbers: [8, 9, 10],
+          correctNumber: 10,
+        },
+      ],
+    },
+  });
+
+export function getKG3MathServerKey(
+  day: number
+): KG3MathServerDayKey | undefined {
+  return KG3_MATH_SERVER_KEYS[day];
+}
+
+
+function isStrictInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && Number.isFinite(value);
+}
+
+function hasOnlyAllowedKeys(
+  obj: Record<string, unknown>,
+  allowed: readonly string[]
+): boolean {
+  const allowedSet = new Set(allowed);
+  return Object.keys(obj).every((k) => allowedSet.has(k));
+}
+
+function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function isPermutationOf(
+  rawArr: unknown,
+  expectedItems: readonly number[]
+): rawArr is number[] {
+  if (!Array.isArray(rawArr) || rawArr.length !== expectedItems.length) {
+    return false;
+  }
+  const seen = new Set<number>();
+  const expectedSet = new Set<number>(expectedItems);
+  for (const val of rawArr) {
+    if (!isStrictInt(val) || !expectedSet.has(val) || seen.has(val)) {
+      return false;
+    }
+    seen.add(val);
+  }
+  return seen.size === expectedSet.size;
+}
+
+function verifyYoungLearnersMathAnswer(
+  day: number,
+  answerObj: Record<string, unknown>
+): VerifyAutoAnswerResult {
+  const mathKey = YOUNG_MATH_SERVER_KEYS[day];
+  if (!mathKey) {
+    return {
+      valid: false,
+      error: 'اليوم المطلوب غير موجود في منهج رياضيات الصغار المعتمد.',
+    };
+  }
+
+  if (!hasOnlyAllowedKeys(answerObj, ['mode', 'exercises'])) {
+    return {
+      valid: false,
+      error: 'بيانات إجابة الرياضيات تحتوي حقولًا غير مسموح بها.',
+    };
+  }
+
+  if (answerObj.mode !== 'young_math_v1' || !Array.isArray(answerObj.exercises)) {
+    return {
+      valid: false,
+      error: 'صيغة إجابة رياضيات الصغار غير صالحة.',
+    };
+  }
+
+  const submitted = answerObj.exercises as unknown[];
+  if (submitted.length !== mathKey.exercises.length) {
+    return {
+      valid: false,
+      error: 'يجب إكمال جميع تمارين درس الرياضيات قبل الإرسال.',
+    };
+  }
+
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const rawItem of submitted) {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      return { valid: false, error: 'أحد تمارين الرياضيات المرسلة غير صالح.' };
+    }
+    const itemObj = rawItem as Record<string, unknown>;
+    const id = typeof itemObj.id === 'string' ? itemObj.id.trim() : '';
+    if (!id || byId.has(id)) {
+      return { valid: false, error: 'معرف تمرين الرياضيات مفقود أو مكرر.' };
+    }
+    byId.set(id, itemObj);
+  }
+
+  const learnedSet = new Set<number>(mathKey.learnedNumbers);
+  let firstWrongFeedback: string | null = null;
+
+  for (const spec of mathKey.exercises) {
+    const sub = byId.get(spec.id);
+    if (!sub || sub.kind !== spec.kind) {
+      return {
+        valid: false,
+        error: 'التمارين المرسلة لا تطابق هيكل درس الرياضيات لهذا اليوم.',
+      };
+    }
+
+    if (spec.kind === 'count_and_choose' || spec.kind === 'choose_target_number') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'selectedNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الرياضيات تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const num = sub.selectedNumber;
+      if (!isStrictInt(num)) {
+        return { valid: false, error: 'يجب اختيار عدد صحيح لإجابة التمرين.' };
+      }
+      if (!learnedSet.has(num) || !spec.allowedNumbers.includes(num)) {
+        return {
+          valid: false,
+          error: 'الرقم المرسل خارج نطاق الأرقام المتعلمة لهذا اليوم.',
+        };
+      }
+      if (num !== spec.correctNumber && !firstWrongFeedback) {
+        firstWrongFeedback =
+          spec.kind === 'count_and_choose'
+            ? 'عدّ العناصر مرة أخرى بعناية ثم اختر الرقم الصحيح.'
+            : `انتبه لشكل الرقم المطلوب (${spec.correctNumber}) وحاول مرة أخرى.`;
+      }
+    } else if (spec.kind === 'addition_within_5') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'selectedNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الجمع تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const num = sub.selectedNumber;
+      if (!isStrictInt(num) || !spec.allowedNumbers.includes(num) || num < 1 || num > 5) {
+        return {
+          valid: false,
+          error: 'ناتج الجمع المرسل خارج النطاق المعتمد لهذا التمرين (١–٥).',
+        };
+      }
+      if (num !== spec.correctSum && !firstWrongFeedback) {
+        firstWrongFeedback = 'أعد عدّ المجموعتين معًا لإيجاد ناتج الجمع الصحيح.';
+      }
+    } else if (spec.kind === 'compare_greater_smaller') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'greaterNumber', 'smallerNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الأكبر والأصغر تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const g = sub.greaterNumber;
+      const s = sub.smallerNumber;
+      if (!isStrictInt(g) || !isStrictInt(s)) {
+        return {
+          valid: false,
+          error: 'يجب اختيار العدد الأكبر والعدد الأصغر كأعداد صحيحة.',
+        };
+      }
+      if (!spec.greaterPair.includes(g) || !spec.smallerPair.includes(s)) {
+        return {
+          valid: false,
+          error: 'الأعداد المختارة في تمرين المقارنة خارج خيارات المسألة.',
+        };
+      }
+      if ((g !== spec.correctGreater || s !== spec.correctSmaller) && !firstWrongFeedback) {
+        firstWrongFeedback = 'راجع اختيار العدد الأكبر والعدد الأصغر وحاول مجددًا.';
+      }
+    } else if (spec.kind === 'ordering_asc_desc') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'ascending', 'descending'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الترتيب تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      if (
+        !isPermutationOf(sub.ascending, spec.ascendingItems) ||
+        !isPermutationOf(sub.descending, spec.descendingItems)
+      ) {
+        return {
+          valid: false,
+          error: 'الأعداد في تمرين الترتيب التصاعدي والتنازلي غير مكتملة أو مكررة أو خارج النطاق.',
+        };
+      }
+      if (
+        (!arraysEqual(sub.ascending, spec.correctAscending) ||
+          !arraysEqual(sub.descending, spec.correctDescending)) &&
+        !firstWrongFeedback
+      ) {
+        firstWrongFeedback =
+          'تحقق من الترتيب التصاعدي (من الأصغر للأكبر) والتنازلي (من الأكبر للأصغر).';
+      }
+    } else if (spec.kind === 'prev_next_number') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'previousNumber', 'nextNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين العدد السابق واللاحق تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const prev = sub.previousNumber;
+      const next = sub.nextNumber;
+      if (!isStrictInt(prev) || !isStrictInt(next)) {
+        return {
+          valid: false,
+          error: 'يجب اختيار العدد السابق والعدد اللاحق كأعداد صحيحة.',
+        };
+      }
+      if (
+        !spec.prevOptions.includes(prev) ||
+        !spec.nextOptions.includes(next) ||
+        prev < 1 ||
+        prev > 5 ||
+        next < 1 ||
+        next > 5
+      ) {
+        return {
+          valid: false,
+          error: 'إجابة العدد السابق أو اللاحق خارج خيارات التمرين (١–٥).',
+        };
+      }
+      if ((prev !== spec.correctPrevious || next !== spec.correctNext) && !firstWrongFeedback) {
+        firstWrongFeedback = 'تأمل خط الأعداد (١ إلى ٥) لاختيار العدد السابق واللاحق الصحيحين.';
+      }
+    }
+  }
+
+  if (firstWrongFeedback) {
+    return {
+      valid: true,
+      correct: false,
+      badgeName: mathKey.badgeName,
+      feedback: firstWrongFeedback,
+    };
+  }
+
+  return {
+    valid: true,
+    correct: true,
+    badgeName: mathKey.badgeName,
+    feedback: mathKey.isSkillsPracticeDay
+      ? `رائع يا بطل الأرقام! أتممت مهارات اليوم ${day} الأربع بنجاح`
+      : `ممتاز يا بطل! أتقنت درس الرقم ${mathKey.targetNumber} بنجاح`,
+  };
+}
+
+function verifyKG3MathAnswer(
+  day: number,
+  answerObj: Record<string, unknown>,
+  classroomId?: string
+): VerifyAutoAnswerResult {
+  if (classroomId !== 'fun' && classroomId !== 'train') {
+    return {
+      valid: false,
+      error: 'منهج رياضيات KG3 مخصص لفصلي مملكة المرح والقطار فقط.',
+    };
+  }
+
+  const mathKey = KG3_MATH_SERVER_KEYS[day];
+  if (!mathKey) {
+    return {
+      valid: false,
+      error: 'اليوم المطلوب غير موجود في منهج رياضيات KG3 المعتمد.',
+    };
+  }
+
+  if (!hasOnlyAllowedKeys(answerObj, ['mode', 'exercises'])) {
+    return {
+      valid: false,
+      error: 'بيانات إجابة الرياضيات تحتوي حقولًا غير مسموح بها.',
+    };
+  }
+
+  if (answerObj.mode !== 'kg3_math_v1' || !Array.isArray(answerObj.exercises)) {
+    return {
+      valid: false,
+      error: 'صيغة إجابة رياضيات KG3 غير صالحة.',
+    };
+  }
+
+  const submitted = answerObj.exercises as unknown[];
+  if (submitted.length !== mathKey.exercises.length) {
+    return {
+      valid: false,
+      error: 'يجب إكمال جميع تمارين درس الرياضيات لهذا اليوم قبل الإرسال.',
+    };
+  }
+
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const rawItem of submitted) {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      return { valid: false, error: 'أحد تمارين الرياضيات المرسلة غير صالح.' };
+    }
+    const itemObj = rawItem as Record<string, unknown>;
+    const id = typeof itemObj.id === 'string' ? itemObj.id.trim() : '';
+    if (!id || byId.has(id)) {
+      return { valid: false, error: 'معرف تمرين الرياضيات مفقود أو مكرر.' };
+    }
+    byId.set(id, itemObj);
+  }
+
+  const learnedSet = new Set<number>(mathKey.learnedNumbers);
+  let firstWrongFeedback: string | null = null;
+
+  for (const spec of mathKey.exercises) {
+    const sub = byId.get(spec.id);
+    if (!sub || sub.kind !== spec.kind) {
+      return {
+        valid: false,
+        error: 'التمارين المرسلة لا تطابق هيكل درس الرياضيات لهذا اليوم.',
+      };
+    }
+
+    if (spec.kind === 'count_and_choose' || spec.kind === 'choose_target_number') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'selectedNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الرياضيات تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const num = sub.selectedNumber;
+      if (!isStrictInt(num)) {
+        return { valid: false, error: 'يجب اختيار عدد صحيح لإجابة التمرين.' };
+      }
+      if (!learnedSet.has(num) || !spec.allowedNumbers.includes(num)) {
+        return {
+          valid: false,
+          error: 'الرقم المرسل خارج نطاق الأرقام المتعلمة لهذا اليوم.',
+        };
+      }
+      if (num !== spec.correctNumber && !firstWrongFeedback) {
+        firstWrongFeedback =
+          spec.kind === 'count_and_choose'
+            ? 'عدّ العناصر مرة أخرى بعناية ثم اختر الرقم الصحيح.'
+            : `انتبه لشكل الرقم المطلوب (${spec.correctNumber}) وحاول مرة أخرى.`;
+      }
+    } else if (spec.kind === 'addition_within_10') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'selectedNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الجمع تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const num = sub.selectedNumber;
+      if (!isStrictInt(num) || !spec.allowedNumbers.includes(num) || num < 1 || num > 10) {
+        return {
+          valid: false,
+          error: 'ناتج الجمع المرسل خارج النطاق المعتمد لهذا التمرين (١–١٠).',
+        };
+      }
+      if (num !== spec.correctSum && !firstWrongFeedback) {
+        firstWrongFeedback = 'أعد جمع المجموعتين معًا لإيجاد ناتج الجمع الصحيح.';
+      }
+    } else if (spec.kind === 'subtraction_within_10') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'selectedNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الطرح تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const num = sub.selectedNumber;
+      if (!isStrictInt(num) || !spec.allowedNumbers.includes(num) || num < 1 || num > 10) {
+        return {
+          valid: false,
+          error: 'ناتج الطرح المرسل خارج النطاق المعتمد لهذا التمرين (١–١٠).',
+        };
+      }
+      if (num !== spec.correctDifference && !firstWrongFeedback) {
+        firstWrongFeedback = 'احسب ناتج الطرح بعناية وحاول مرة أخرى.';
+      }
+    } else if (spec.kind === 'compare_greater_smaller') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'greaterNumber', 'smallerNumber'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الأكبر والأصغر تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      const g = sub.greaterNumber;
+      const s = sub.smallerNumber;
+      if (!isStrictInt(g) || !isStrictInt(s)) {
+        return {
+          valid: false,
+          error: 'يجب اختيار العدد الأكبر والعدد الأصغر كأعداد صحيحة.',
+        };
+      }
+      if (!spec.greaterPair.includes(g) || !spec.smallerPair.includes(s)) {
+        return {
+          valid: false,
+          error: 'الأعداد المختارة في تمرين المقارنة خارج خيارات المسألة.',
+        };
+      }
+      if ((g !== spec.correctGreater || s !== spec.correctSmaller) && !firstWrongFeedback) {
+        firstWrongFeedback = 'راجع اختيار العدد الأكبر والعدد الأصغر وحاول مجددًا.';
+      }
+    } else if (spec.kind === 'ordering_asc_desc') {
+      if (!hasOnlyAllowedKeys(sub, ['id', 'kind', 'ascending', 'descending'])) {
+        return {
+          valid: false,
+          error: 'بيانات تمرين الترتيب تحتوي حقولًا غير مسموح بها.',
+        };
+      }
+      if (
+        !isPermutationOf(sub.ascending, spec.ascendingItems) ||
+        !isPermutationOf(sub.descending, spec.descendingItems)
+      ) {
+        return {
+          valid: false,
+          error: 'الأعداد في تمرين الترتيب التصاعدي والتنازلي غير مكتملة أو مكررة أو خارج النطاق.',
+        };
+      }
+      if (
+        (!arraysEqual(sub.ascending, spec.correctAscending) ||
+          !arraysEqual(sub.descending, spec.correctDescending)) &&
+        !firstWrongFeedback
+      ) {
+        firstWrongFeedback =
+          'تحقق من الترتيب التصاعدي (من الأصغر للأكبر) والتنازلي (من الأكبر للأصغر).';
+      }
+    }
+  }
+
+  if (firstWrongFeedback) {
+    return {
+      valid: true,
+      correct: false,
+      badgeName: mathKey.badgeName,
+      feedback: firstWrongFeedback,
+    };
+  }
+
+  return {
+    valid: true,
+    correct: true,
+    badgeName: mathKey.badgeName,
+    feedback: mathKey.isSkillsPracticeDay
+      ? `رائع يا بطل KG3! أتممت مهارات اليوم ${day} الخمس بنجاح`
+      : `ممتاز يا بطل KG3! أتقنت درس الأرقام لليوم ${day} بنجاح`,
+  };
+}
+
 export function getBadgeNameForSubject(
   subjectId: AutoGradedSubjectId | ManualSubjectId
 ): string {
@@ -396,7 +2067,8 @@ export function getBadgeNameForSubject(
 export function verifyAutoGradedAnswer(
   day: number,
   subjectId: AutoGradedSubjectId,
-  rawAnswer: unknown
+  rawAnswer: unknown,
+  options?: VerifyAutoAnswerOptions
 ): VerifyAutoAnswerResult {
   const dayKey = SERVER_CURRICULUM_KEYS[day];
   if (!dayKey) {
@@ -410,6 +2082,10 @@ export function verifyAutoGradedAnswer(
   const answerObj = rawAnswer as Record<string, unknown>;
 
   if (subjectId === 'english') {
+    if (options?.classroomId === 'honey') {
+      return verifyHoneyEnglishAnswer(day, answerObj);
+    }
+
     const rawLetter = answerObj.letter;
     if (typeof rawLetter !== 'string') {
       return { valid: false, error: 'يجب اختيار بطاقة الحرف الإنجليزي أولًا.' };
@@ -437,7 +2113,22 @@ export function verifyAutoGradedAnswer(
     };
   }
 
-  // Math validation
+  // Math validation: scoped by trusted classroomId
+  if (
+    options?.classroomId === 'honey' ||
+    options?.classroomId === 'ocean'
+  ) {
+    return verifyYoungLearnersMathAnswer(day, answerObj);
+  }
+
+  if (
+    options?.classroomId === 'fun' ||
+    options?.classroomId === 'train'
+  ) {
+    return verifyKG3MathAnswer(day, answerObj, options.classroomId);
+  }
+
+
   const rawNumber = answerObj.number;
   if (
     typeof rawNumber !== 'number' ||

@@ -25,38 +25,50 @@ const FORBIDDEN_CLIENT_FIELDS = [
   'submissionId',
   'taskId',
   'authUid',
+  'approved',
+  'correct',
+  'valid',
 ] as const;
 
-export default async function handler(
-  req: Request,
-  _context: Context
-): Promise<Response> {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: buildCorsHeaders(req),
-    });
-  }
+export interface TasksSubmitDeps {
+  verifyBearerToken?: typeof verifyBearerToken;
+  getAdminDb?: typeof getAdminDb;
+}
 
-  if (req.method !== 'POST') {
-    return jsonResponse(req, 405, {
-      error: 'طريقة الطلب غير مدعومة.',
-    });
-  }
+export function createTasksSubmitHandler(deps: TasksSubmitDeps = {}) {
+  const verifyToken = deps.verifyBearerToken ?? verifyBearerToken;
+  const resolveDb = deps.getAdminDb ?? getAdminDb;
 
-  let decoded;
-  try {
-    decoded = await verifyBearerToken(req);
-  } catch (err) {
-    if (err instanceof AuthGuardError) {
-      return jsonResponse(req, err.status, { error: err.message });
+  return async function handler(
+    req: Request,
+    _context?: Context
+  ): Promise<Response> {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(req),
+      });
     }
-    return jsonResponse(req, 401, { error: 'فشل التحقق من الهوية.' });
-  }
 
-  if (
-    decoded.role !== 'student' ||
-    typeof decoded.studentId !== 'string' ||
+    if (req.method !== 'POST') {
+      return jsonResponse(req, 405, {
+        error: 'طريقة الطلب غير مدعومة.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = await verifyToken(req);
+    } catch (err) {
+      if (err instanceof AuthGuardError) {
+        return jsonResponse(req, err.status, { error: err.message });
+      }
+      return jsonResponse(req, 401, { error: 'فشل التحقق من الهوية.' });
+    }
+
+    if (
+      decoded.role !== 'student' ||
+      typeof decoded.studentId !== 'string' ||
     !/^[0-9]{4,8}$/.test(decoded.studentId) ||
     typeof decoded.classroomId !== 'string' ||
     !VALID_CLASSROOMS.has(decoded.classroomId)
@@ -123,7 +135,7 @@ export default async function handler(
   }
 
   // Verify authoritative active student status in Firestore (Admin SDK bypasses rules)
-  const db = getAdminDb();
+  const db = resolveDb();
   const userSnap = await db.collection('users').doc(uid).get();
   const userData = userSnap.exists ? userSnap.data() : undefined;
   if (
@@ -138,11 +150,12 @@ export default async function handler(
     });
   }
 
-  // Server-side curriculum verification BEFORE any database write
+  // Server-side curriculum verification scoped by trusted session classroomId BEFORE any database write
   const verification = verifyAutoGradedAnswer(
     day,
     subjectId as AutoGradedSubjectId,
-    body.answer
+    body.answer,
+    { classroomId }
   );
 
   if (!verification.valid) {
@@ -277,4 +290,7 @@ export default async function handler(
       error: 'تعذر حفظ نتيجة التسليم، يرجى المحاولة مرة أخرى.',
     });
   }
+  };
 }
+
+export default createTasksSubmitHandler();

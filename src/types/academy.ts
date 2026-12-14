@@ -183,3 +183,305 @@ export interface DayCurriculum {
     options: number[];
   };
 }
+
+export type EnglishLessonType = 'new_letter' | 'review';
+
+export type EnglishExerciseKind =
+  | 'pick_word_by_letter'
+  | 'match_uppercase_lowercase'
+  | 'distinguish_case';
+
+export interface EnglishWordItem {
+  letter: string; // Capital letter (e.g. 'A')
+  lowercase: string; // Small letter (e.g. 'a')
+  word: string; // Approved word (e.g. 'Apple')
+  arabicMeaning: string; // Arabic meaning (e.g. 'تفاحة')
+  imageUrl: string; // Educational image path (local asset or approved URL)
+  imageAlt: string;
+  isTemporaryAsset: boolean;
+  emoji?: string;
+}
+
+export interface EnglishInteractiveExercise {
+  id: string;
+  kind: EnglishExerciseKind;
+  promptAr: string;
+  targetLetter: string;
+  wordOptions?: {
+    letter: string;
+    lowercase: string;
+    word: string;
+    arabicMeaning: string;
+    imageUrl?: string;
+  }[];
+  correctWord?: string;
+  matchPairs?: { uppercase: string; lowercase: string }[];
+  expectedCase?: 'capital' | 'small';
+  caseChoices?: string[];
+  correctChar?: string;
+}
+
+export interface ClassroomEnglishDayLesson {
+  day: number;
+  classroomId: ClassroomId;
+  grade: string;
+  lessonType: EnglishLessonType;
+  isReviewDay: boolean;
+  titleAr: string;
+  subtitleAr: string;
+  targetItem?: EnglishWordItem;
+  previousItems: EnglishWordItem[];
+  activeItems: EnglishWordItem[];
+  writingPractice: {
+    enabled: boolean;
+    uppercaseTargets: string[];
+    lowercaseTargets: string[];
+  };
+  audioKeys: {
+    letterAudioKey: string;
+    wordAudioKey: string;
+  };
+  exercises: EnglishInteractiveExercise[];
+}
+
+export interface EnglishClassroomCurriculum {
+  classroomId: ClassroomId;
+  grade: string;
+  curriculumVersion: string;
+  isCustomClassroomCurriculum: boolean;
+  totalNewLetters: number;
+  totalDays: number;
+  reviewDays: number[];
+  items: EnglishWordItem[];
+  days: Record<number, ClassroomEnglishDayLesson>;
+}
+
+export type HoneyEnglishExerciseSubmission =
+  | {
+      id: string;
+      kind: 'match_uppercase_lowercase';
+      pairs: { uppercase: string; lowercase: string }[];
+    }
+  | {
+      id: string;
+      kind: 'pick_word_by_letter';
+      targetLetter: string;
+      selectedWord: string;
+    }
+  | {
+      id: string;
+      kind: 'distinguish_case';
+      targetLetter: string;
+      expectedCase: 'capital' | 'small';
+      selectedChar: string;
+    };
+
+export interface HoneyEnglishStructuredAnswer {
+  mode: 'honey_kg1_v1';
+  exercises: HoneyEnglishExerciseSubmission[];
+}
+
+export type EnglishAutoAnswerPayload =
+  | { letter: string }
+  | HoneyEnglishStructuredAnswer;
+
+export type YoungMathLessonType = 'number_intro' | 'skills_practice';
+
+export type YoungMathExerciseKind =
+  | 'count_and_choose'
+  | 'choose_target_number'
+  | 'addition_within_5'
+  | 'compare_greater_smaller'
+  | 'ordering_asc_desc'
+  | 'prev_next_number';
+
+export interface MathCountChooseExercise {
+  id: string;
+  kind: 'count_and_choose';
+  promptAr: string;
+  visualCount: number;
+  options: readonly number[];
+  correctNumber: number;
+}
+
+export interface MathChooseTargetNumberExercise {
+  id: string;
+  kind: 'choose_target_number';
+  promptAr: string;
+  targetNumber: number;
+  options: readonly number[];
+  correctNumber: number;
+}
+
+export interface MathAdditionWithin5Exercise {
+  id: string;
+  kind: 'addition_within_5';
+  promptAr: string;
+  leftCount: number;
+  rightCount: number;
+  options: readonly number[];
+  correctSum: number;
+}
+
+export interface MathCompareGreaterSmallerExercise {
+  id: string;
+  kind: 'compare_greater_smaller';
+  promptGreaterAr: string;
+  promptSmallerAr: string;
+  greaterPair: readonly [number, number];
+  smallerPair: readonly [number, number];
+  correctGreater: number;
+  correctSmaller: number;
+}
+
+export interface MathOrderingAscDescExercise {
+  id: string;
+  kind: 'ordering_asc_desc';
+  promptAscAr: string;
+  promptDescAr: string;
+  ascendingItems: readonly number[];
+  descendingItems: readonly number[];
+  correctAscending: readonly number[];
+  correctDescending: readonly number[];
+}
+
+export interface MathPrevNextNumberExercise {
+  id: string;
+  kind: 'prev_next_number';
+  promptPrevAr: string;
+  promptNextAr: string;
+  prevTarget: number;
+  nextTarget: number;
+  prevOptions: readonly number[];
+  nextOptions: readonly number[];
+  correctPrevious: number;
+  correctNext: number;
+}
+
+export type MathInteractiveExercise =
+  | MathCountChooseExercise
+  | MathChooseTargetNumberExercise
+  | MathAdditionWithin5Exercise
+  | MathCompareGreaterSmallerExercise
+  | MathOrderingAscDescExercise
+  | MathPrevNextNumberExercise;
+
+export interface ClassroomMathDayLesson {
+  day: number;
+  classroomId: ClassroomId;
+  grade: string;
+  lessonType: YoungMathLessonType;
+  isSkillsPracticeDay: boolean;
+  titleAr: string;
+  subtitleAr: string;
+  targetNumber?: number;
+  targetArabic?: string;
+  learnedNumbers: readonly number[];
+  visualCount?: number;
+  writingPractice: {
+    enabled: boolean;
+    targetNumber?: number;
+    targetArabic?: string;
+    traceTargets: readonly number[];
+  };
+  skillsCovered: readonly YoungMathExerciseKind[];
+  exercises: readonly MathInteractiveExercise[];
+}
+
+export interface MathClassroomCurriculum {
+  classroomId: ClassroomId;
+  grade: string;
+  curriculumVersion: string;
+  isCustomClassroomCurriculum: boolean;
+  totalDays: number;
+  numberIntroDays: readonly number[];
+  skillsPracticeDays: readonly number[];
+  days: Record<number, ClassroomMathDayLesson>;
+}
+
+export type YoungLearnersMathExerciseSubmission =
+  | {
+      id: string;
+      kind: 'count_and_choose';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'choose_target_number';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'addition_within_5';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'compare_greater_smaller';
+      greaterNumber: number;
+      smallerNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'ordering_asc_desc';
+      ascending: number[];
+      descending: number[];
+    }
+  | {
+      id: string;
+      kind: 'prev_next_number';
+      previousNumber: number;
+      nextNumber: number;
+    };
+
+export interface YoungLearnersMathStructuredAnswer {
+  mode: 'young_math_v1';
+  exercises: YoungLearnersMathExerciseSubmission[];
+}
+
+export type KG3MathExerciseSubmission =
+  | {
+      id: string;
+      kind: 'count_and_choose';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'choose_target_number';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'addition_within_10';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'subtraction_within_10';
+      selectedNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'compare_greater_smaller';
+      greaterNumber: number;
+      smallerNumber: number;
+    }
+  | {
+      id: string;
+      kind: 'ordering_asc_desc';
+      ascending: number[];
+      descending: number[];
+    };
+
+export interface KG3MathStructuredAnswer {
+  mode: 'kg3_math_v1';
+  exercises: KG3MathExerciseSubmission[];
+}
+
+export type MathAutoAnswerPayload =
+  | { number: number }
+  | YoungLearnersMathStructuredAnswer
+  | KG3MathStructuredAnswer;
+
+
+

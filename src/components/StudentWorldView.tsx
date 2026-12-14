@@ -35,6 +35,7 @@ import {
   AvatarConfig,
   BuildingId,
   ClassroomId,
+  EnglishAutoAnswerPayload,
   StudentRecord,
 } from '../types/academy';
 import { BuildingActivityModal } from './BuildingActivityModal';
@@ -56,7 +57,7 @@ interface StudentWorldViewProps {
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: { letter: string } | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number }
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
     subjectId: 'noor' | 'quran',
@@ -175,7 +176,7 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
 
   const handleSubmitAutoAndCelebrate = async (
     subjectId: 'english' | 'math',
-    answer: { letter: string } | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number }
   ): Promise<AutoTaskSubmitResponse> => {
     const response = await onSubmitAutoTask(subjectId, answer);
     if (response.approved) {

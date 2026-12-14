@@ -36,6 +36,7 @@ import {
   AvatarConfig,
   BuildingId,
   ClassroomId,
+  EnglishAutoAnswerPayload,
   StudentRecord,
   type TaskProgress,
 } from '../types/academy';
@@ -142,7 +143,7 @@ interface BuildingActivityModalProps {
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: { letter: string } | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number }
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
     subjectId: 'noor' | 'quran',
@@ -389,15 +390,16 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           curriculum.math.options.includes(3);
 
         if (isComparison) {
-          const symbolLabel = num === 1 ? 'أكبر من' : num === 2 ? 'أصغر من' : 'يساوي';
-          audioService.speakArabic(`ممتاز يا بطل! الرمز الصحيح هو ${symbolLabel}`);
+          const symbolLabel =
+            num === 1 ? 'أَكْبَرُ مِنْ' : num === 2 ? 'أَصْغَرُ مِنْ' : 'يُسَاوِي';
+          audioService.speakArabic(`مُمْتَازٌ! الرَّمْزُ الصَّحِيحُ هُوَ: ${symbolLabel}.`);
         } else {
-          audioService.speakArabic(`أحسنت يا بطل! الإجابة الصحيحة هي ${toArabicDigits(num)}`);
+          audioService.speakArabic(`إِجَابَةٌ صَحِيحَةٌ! رَائِعٌ جِدًّا: ${toArabicDigits(num)}.`);
         }
       } else {
         setMathSolved(false);
-        setMathFeedback(res.feedback || 'حاول مرة أخرى! عدّ النجوم بعناية');
-        audioService.speakArabic('حاول مرة أخرى يا بطل');
+        setMathFeedback(res.feedback || 'حَاوِلْ مَرَّةً أُخْرَى! عُدَّ النُّجُومَ بِعِنَايَةٍ.');
+        audioService.speakArabic('مُحَاوَلَةٌ طَيِّبَةٌ! حَاوِلْ مَرَّةً أُخْرَى.');
       }
     } catch (err) {
       if (!isMountedRef.current) return;
@@ -451,7 +453,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
       setNoorFeedback(`${res.feedback}${starsNote}`);
       audioService.playSuccess();
-      audioService.speakArabic('أحسنت يا بطل! تم إرسال قراءتك إلى المعلمة');
+      audioService.speakArabic(
+        'عَمَلٌ رَائِعٌ! تَمَّ إِرْسَالُ الْقِرَاءَةِ إِلَى الْمُعَلِّمَةِ بِنَجَاحٍ.'
+      );
     } catch (err) {
       if (!isMountedRef.current) return;
       setSubmitError(
@@ -506,7 +510,9 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
       setQuranFeedback(`${res.feedback}${starsNote}`);
       audioService.playSuccess();
-      audioService.speakArabic('بارك الله فيك! تم إرسال التسميع إلى المعلمة سارة الحامد');
+      audioService.speakArabic(
+        'بَارَكَ اللَّهُ فِي هَذَا الْإِنْجَازِ! تَمَّ إِرْسَالُ التَّسْمِيعِ إِلَى الْمُعَلِّمَةِ سَارَةَ الْحَامِدِ.'
+      );
     } catch (err) {
       if (!isMountedRef.current) return;
       setSubmitError(

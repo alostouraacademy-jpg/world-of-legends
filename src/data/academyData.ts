@@ -2,14 +2,33 @@ import {
   AvatarConfig,
   BuildingId,
   BuildingInfo,
+  ClassroomEnglishDayLesson,
   ClassroomId,
   ClassroomInfo,
   DailyTasksMap,
   DayCurriculum,
+  EnglishClassroomCurriculum,
   StaffAccount,
   StudentRecord,
   SubjectId,
 } from '../types/academy';
+import type {
+  ClassroomMathDayLesson,
+  MathClassroomCurriculum,
+} from '../types/academy';
+import {
+  CUSTOM_ENGLISH_CURRICULA,
+  HONEY_KG1_ENGLISH_CURRICULUM,
+  buildLegacyClassroomEnglishCurriculum,
+  createClassroomEnglishCurriculum,
+} from './englishCurriculum';
+import {
+  HONEY_KG1_MATH_CURRICULUM,
+  OCEAN_KG2_MATH_CURRICULUM,
+  getMathCurriculumForClassroom as resolveMathCurriculum,
+  getMathDayLesson as resolveMathDayLesson,
+  registerLegacyMathDaysProvider,
+} from './mathCurriculum';
 
 export const ACADEMY_TAGLINE = 'نتعلم، نكتشف، ننجز... ونصنع أسطورتنا!';
 
@@ -757,3 +776,70 @@ export function toArabicDigits(input: number | string): string {
   const map = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   return String(input).replace(/\d/g, (d) => map[Number(d)]);
 }
+
+const LEGACY_ENGLISH_CURRICULA_CACHE: Partial<
+  Record<ClassroomId, EnglishClassroomCurriculum>
+> = {};
+
+/**
+ * Selects the English curriculum by classroomId:
+ * - 'honey' (KG1) -> independent 7-letter (A-G) + 3-review curriculum
+ * - 'ocean' (KG2), 'fun' (KG3), 'train' (KG3) -> preserved legacy curriculum
+ *   (or future registered custom curricula via CUSTOM_ENGLISH_CURRICULA)
+ */
+export function getEnglishCurriculumForClassroom(
+  classroomId: ClassroomId
+): EnglishClassroomCurriculum {
+  const custom = CUSTOM_ENGLISH_CURRICULA[classroomId];
+  if (custom) {
+    return custom;
+  }
+
+  const cached = LEGACY_ENGLISH_CURRICULA_CACHE[classroomId];
+  if (cached) {
+    return cached;
+  }
+
+  const grade = CLASSROOMS[classroomId]?.grade ?? 'KG1';
+  const built = buildLegacyClassroomEnglishCurriculum(
+    classroomId,
+    grade,
+    TEN_DAY_CURRICULUM
+  );
+  LEGACY_ENGLISH_CURRICULA_CACHE[classroomId] = built;
+  return built;
+}
+
+export function getEnglishDayLesson(
+  classroomId: ClassroomId,
+  day: number
+): ClassroomEnglishDayLesson {
+  const curriculum = getEnglishCurriculumForClassroom(classroomId);
+  const clampedDay = Math.max(1, Math.min(curriculum.totalDays, Math.round(day || 1)));
+  return curriculum.days[clampedDay] ?? curriculum.days[1];
+}
+
+export { HONEY_KG1_ENGLISH_CURRICULUM, createClassroomEnglishCurriculum };
+
+registerLegacyMathDaysProvider(() => TEN_DAY_CURRICULUM);
+
+/**
+ * Selects the Math curriculum by classroomId:
+ * - 'honey' (KG1) & 'ocean' (KG2) -> identical unified young learners math curriculum (Days 1-5 numbers 1..5, Days 6-10 all 4 skills)
+ * - 'fun' (KG3) & 'train' (KG3) -> preserved legacy TEN_DAY_CURRICULUM.math
+ */
+export function getMathCurriculumForClassroom(
+  classroomId: ClassroomId
+): MathClassroomCurriculum {
+  return resolveMathCurriculum(classroomId, TEN_DAY_CURRICULUM);
+}
+
+export function getMathDayLesson(
+  classroomId: ClassroomId,
+  day: number
+): ClassroomMathDayLesson {
+  return resolveMathDayLesson(classroomId, day, TEN_DAY_CURRICULUM);
+}
+
+export { HONEY_KG1_MATH_CURRICULUM, OCEAN_KG2_MATH_CURRICULUM };
+

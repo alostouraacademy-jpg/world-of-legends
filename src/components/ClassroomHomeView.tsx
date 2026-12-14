@@ -1,0 +1,1074 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Award,
+  BookMarked,
+  BookOpen,
+  Calculator,
+  CheckCircle2,
+  ChevronLeft,
+  CircleDashed,
+  ClipboardList,
+  Clock,
+  GraduationCap,
+  Languages,
+  LogOut,
+  Mic,
+  Star,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  ACADEMY_TAGLINE,
+  CLASSROOMS,
+  SUBJECT_LIST,
+  TEN_DAY_CURRICULUM,
+  getEnglishDayLesson,
+  getMathDayLesson,
+  getStaffForAssignment,
+  getStatusLabel,
+  toArabicDigits,
+} from '../data/academyData';
+import { audioService } from '../services/audioService';
+import type {
+  AutoTaskSubmitResponse,
+  ManualTaskSubmitRequest,
+  ManualTaskSubmitResponse,
+  RecordingUploadResponse,
+} from '../services/apiClient';
+import {
+  type PendingLocalRecording,
+  recordingService,
+  type RecordingSubjectId,
+} from '../services/recordingService';
+import type {
+  AvatarConfig,
+  BuildingId,
+  ClassroomId,
+  EnglishAutoAnswerPayload,
+  MathAutoAnswerPayload,
+  StudentRecord,
+  SubjectId,
+  TaskProgress,
+  TaskStatus,
+} from '../types/academy';
+import { BuildingActivityModal } from './BuildingActivityModal';
+import { DailyTasksModal } from './DailyTasksModal';
+import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
+import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
+import { KG3MathLessonView } from './KG3MathLessonView';
+
+type NoorSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'noor' }
+>['submission'];
+type QuranSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'quran' }
+>['submission'];
+
+export interface ClassroomThemeConfig {
+  id: ClassroomId;
+  name: string;
+  grade: string;
+  paletteLabel: string;
+  welcomeGreeting: string;
+  subtitle: string;
+  pageBgClass: string;
+  headerBgClass: string;
+  heroSurfaceClass: string;
+  heroSubtextClass: string;
+  accentButtonClass: string;
+  activeDayClass: string;
+  progressFillClass: string;
+  sectionBorderClass: string;
+  certificateFrameClass: string;
+  artworkLabel: string;
+}
+
+export const CLASSROOM_THEMES: Record<ClassroomId, ClassroomThemeConfig> = {
+  honey: {
+    id: 'honey',
+    name: CLASSROOMS.honey.name,
+    grade: CLASSROOMS.honey.grade,
+    paletteLabel: 'بني وذهبي',
+    welcomeGreeting: 'مرحبًا بك يا بطل العسل الذهبي',
+    subtitle: 'نتعلم كل يوم بمرح بين خلايا النحل والأزهار الذهبية',
+    pageBgClass: 'bg-[#FFFDF7]',
+    headerBgClass: 'bg-[#4E2609] text-amber-50 border-b border-amber-800/70',
+    heroSurfaceClass:
+      'bg-gradient-to-br from-[#5C2D0C] via-[#78350F] to-[#B45309] text-white border border-amber-400/40',
+    heroSubtextClass: 'text-amber-100',
+    accentButtonClass:
+      'bg-amber-400 hover:bg-amber-300 text-[#451A03] border border-amber-200',
+    activeDayClass: 'bg-[#78350F] text-amber-50 border-[#78350F] shadow-sm',
+    progressFillClass: 'bg-amber-500',
+    sectionBorderClass: 'border-amber-200/80',
+    certificateFrameClass:
+      'border-amber-400 bg-gradient-to-br from-amber-50 via-white to-orange-50/40',
+    artworkLabel: 'تصميم خلايا النحل والأزهار لفصل العسل',
+  },
+  ocean: {
+    id: 'ocean',
+    name: CLASSROOMS.ocean.name,
+    grade: CLASSROOMS.ocean.grade,
+    paletteLabel: 'أزرق وتركواز',
+    welcomeGreeting: 'مرحبًا بك في رحلة أبطال المحيط',
+    subtitle: 'نكتشف دروسنا اليومية وسط الأمواج الزرقاء واللآلئ المضيئة',
+    pageBgClass: 'bg-[#F4FBFE]',
+    headerBgClass: 'bg-[#0C4A6E] text-white border-b border-cyan-700/60',
+    heroSurfaceClass:
+      'bg-gradient-to-br from-[#0369A1] via-[#0284C7] to-[#0D9488] text-white border border-cyan-300/40',
+    heroSubtextClass: 'text-cyan-50',
+    accentButtonClass:
+      'bg-teal-300 hover:bg-teal-200 text-slate-950 border border-teal-100',
+    activeDayClass: 'bg-teal-600 text-white border-teal-700 shadow-sm',
+    progressFillClass: 'bg-teal-500',
+    sectionBorderClass: 'border-cyan-200/90',
+    certificateFrameClass:
+      'border-teal-400 bg-gradient-to-br from-cyan-50 via-white to-sky-50',
+    artworkLabel: 'تصميم بحري بالأمواج والمرجان لفصل المحيط',
+  },
+  fun: {
+    id: 'fun',
+    name: CLASSROOMS.fun.name,
+    grade: CLASSROOMS.fun.grade,
+    paletteLabel: 'وردي وأزرق',
+    welcomeGreeting: 'أهلًا بك في مملكة المرح والإبداع',
+    subtitle: 'أنشطة تفاعلية مبهجة وألوان جميلة تصنع يومًا مليئًا بالنجوم',
+    pageBgClass: 'bg-[#FEF6FB]',
+    headerBgClass: 'bg-[#1E3A8A] text-white border-b border-pink-400/50',
+    heroSurfaceClass:
+      'bg-gradient-to-br from-[#DB2777] via-[#C026D3] to-[#2563EB] text-white border border-pink-300/40',
+    heroSubtextClass: 'text-pink-50',
+    accentButtonClass:
+      'bg-white hover:bg-pink-50 text-pink-700 border border-pink-200',
+    activeDayClass: 'bg-pink-600 text-white border-pink-700 shadow-sm',
+    progressFillClass: 'bg-pink-500',
+    sectionBorderClass: 'border-pink-200/90',
+    certificateFrameClass:
+      'border-pink-400 bg-gradient-to-br from-pink-50 via-white to-blue-50',
+    artworkLabel: 'تصميم ألعاب ورسومات مبهجة لفصل مملكة المرح',
+  },
+  train: {
+    id: 'train',
+    name: CLASSROOMS.train.name,
+    grade: CLASSROOMS.train.grade,
+    paletteLabel: 'أزرق وأبيض',
+    welcomeGreeting: 'مرحبًا بك في محطة أبطال القطار',
+    subtitle: 'ننطلق كل يوم من محطة جديدة نحو العلم والتميز والنجوم',
+    pageBgClass: 'bg-[#F5F9FF]',
+    headerBgClass: 'bg-[#1E40AF] text-white border-b border-blue-600',
+    heroSurfaceClass:
+      'bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#0284C7] text-white border border-white/40',
+    heroSubtextClass: 'text-blue-50',
+    accentButtonClass:
+      'bg-white hover:bg-blue-50 text-blue-900 border border-blue-200',
+    activeDayClass: 'bg-blue-700 text-white border-blue-800 shadow-sm',
+    progressFillClass: 'bg-blue-600',
+    sectionBorderClass: 'border-blue-200/90',
+    certificateFrameClass:
+      'border-blue-400 bg-gradient-to-br from-blue-50 via-white to-slate-50',
+    artworkLabel: 'تصميم قطار ومحطة لفصل القطار',
+  },
+};
+
+export function getClassroomThemeConfig(
+  classroomId: ClassroomId
+): ClassroomThemeConfig {
+  return CLASSROOM_THEMES[classroomId] ?? CLASSROOM_THEMES.honey;
+}
+
+export interface ClassroomSubjectButtonSpec {
+  subjectId: SubjectId;
+  buildingId: Exclude<BuildingId, 'castle' | 'heroes_arena'>;
+  label: string;
+  shortHint: string;
+  cardSurfaceClass: string;
+  iconBgClass: string;
+  actionTextClass: string;
+}
+
+export const CLASSROOM_SUBJECT_BUTTONS: ClassroomSubjectButtonSpec[] = [
+  {
+    subjectId: 'english',
+    buildingId: 'languages_tower',
+    label: 'اللغة الإنجليزية',
+    shortHint: 'الحروف والكلمات والنطق',
+    cardSurfaceClass:
+      'bg-white border-sky-200 hover:border-sky-500 hover:bg-sky-50/40',
+    iconBgClass: 'bg-sky-100 text-sky-700',
+    actionTextClass: 'text-sky-700',
+  },
+  {
+    subjectId: 'noor',
+    buildingId: 'reading_house',
+    label: 'نور البيان',
+    shortHint: 'القراءة والمقاطع والتسجيل',
+    cardSurfaceClass:
+      'bg-white border-amber-200 hover:border-amber-500 hover:bg-amber-50/40',
+    iconBgClass: 'bg-amber-100 text-amber-800',
+    actionTextClass: 'text-amber-800',
+  },
+  {
+    subjectId: 'quran',
+    buildingId: 'dome_of_light',
+    label: 'القرآن الكريم',
+    shortHint: 'الاستماع للمنشاوي والتسميع',
+    cardSurfaceClass:
+      'bg-white border-teal-200 hover:border-teal-600 hover:bg-teal-50/40',
+    iconBgClass: 'bg-teal-100 text-teal-800',
+    actionTextClass: 'text-teal-800',
+  },
+  {
+    subjectId: 'math',
+    buildingId: 'numbers_city',
+    label: 'الرياضيات',
+    shortHint: 'العدّ والأرقام والأنشطة',
+    cardSurfaceClass:
+      'bg-white border-violet-200 hover:border-violet-500 hover:bg-violet-50/40',
+    iconBgClass: 'bg-violet-100 text-violet-700',
+    actionTextClass: 'text-violet-700',
+  },
+];
+
+export interface ClassroomHomeViewProps {
+  student: StudentRecord;
+  onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
+  onSelectDay: (day: number) => void | Promise<void>;
+  onSubmitAutoTask: (
+    subjectId: 'english' | 'math',
+    answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
+  ) => Promise<AutoTaskSubmitResponse>;
+  onSubmitManualTask: (
+    subjectId: 'noor' | 'quran',
+    submission: NoorSubmissionPayload | QuranSubmissionPayload
+  ) => Promise<ManualTaskSubmitResponse>;
+  onUploadRecording: (
+    subjectId: RecordingSubjectId,
+    pending: PendingLocalRecording
+  ) => Promise<RecordingUploadResponse>;
+  onLogout: () => void;
+}
+
+const ClassroomArtwork: React.FC<{ classroomId: ClassroomId }> = ({
+  classroomId,
+}) => {
+  if (classroomId === 'honey') {
+    return (
+      <svg
+        viewBox="0 0 260 150"
+        className="w-full max-w-[240px] h-auto shrink-0"
+        aria-hidden="true"
+      >
+        <g opacity="0.22" fill="#FDE047" stroke="#F59E0B" strokeWidth="2">
+          <polygon points="45,25 65,14 85,25 85,48 65,59 45,48" />
+          <polygon points="88,25 108,14 128,25 128,48 108,59 88,48" />
+          <polygon points="66,62 86,51 106,62 106,85 86,96 66,85" />
+          <polygon points="109,62 129,51 149,62 149,85 129,96 109,85" />
+        </g>
+        {/* Golden Flowers */}
+        <g transform="translate(36 104)">
+          <circle cx="0" cy="-10" r="7" fill="#FDE68A" />
+          <circle cx="10" cy="-2" r="7" fill="#FDE68A" />
+          <circle cx="6" cy="9" r="7" fill="#FDE68A" />
+          <circle cx="-6" cy="9" r="7" fill="#FDE68A" />
+          <circle cx="-10" cy="-2" r="7" fill="#FDE68A" />
+          <circle cx="0" cy="0" r="6" fill="#92400E" />
+        </g>
+        <g transform="translate(222 102)">
+          <circle cx="0" cy="-9" r="6" fill="#FBBF24" />
+          <circle cx="9" cy="-2" r="6" fill="#FBBF24" />
+          <circle cx="5" cy="8" r="6" fill="#FBBF24" />
+          <circle cx="-5" cy="8" r="6" fill="#FBBF24" />
+          <circle cx="-9" cy="-2" r="6" fill="#FBBF24" />
+          <circle cx="0" cy="0" r="5" fill="#78350F" />
+        </g>
+        {/* Friendly Bee */}
+        <g transform="translate(178 55)">
+          <ellipse cx="-10" cy="-14" rx="11" ry="8" fill="#FEF3C7" opacity="0.9" />
+          <ellipse cx="6" cy="-14" rx="11" ry="8" fill="#FEF3C7" opacity="0.9" />
+          <ellipse cx="0" cy="4" rx="26" ry="18" fill="#FBBF24" stroke="#451A03" strokeWidth="3" />
+          <rect x="-10" y="-12" width="6" height="32" rx="3" fill="#451A03" />
+          <rect x="4" y="-12" width="6" height="32" rx="3" fill="#451A03" />
+          <circle cx="17" cy="0" r="2.5" fill="#451A03" />
+          <path d="M13 7 Q17 11 21 7" stroke="#451A03" strokeWidth="2" fill="none" strokeLinecap="round" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (classroomId === 'ocean') {
+    return (
+      <svg
+        viewBox="0 0 260 150"
+        className="w-full max-w-[240px] h-auto shrink-0"
+        aria-hidden="true"
+      >
+        <path
+          d="M0 112 Q35 96 70 112 T140 112 T210 112 T260 112 L260 150 L0 150 Z"
+          fill="#5EEAD4"
+          opacity="0.28"
+        />
+        <path
+          d="M0 126 Q40 114 80 126 T160 126 T240 126 L260 126 L260 150 L0 150 Z"
+          fill="#E0F2FE"
+          opacity="0.22"
+        />
+        {/* Coral */}
+        <path
+          d="M36 132 L36 90 M36 108 L22 95 M36 102 L50 88"
+          stroke="#99F6E4"
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
+        {/* Friendly Fish */}
+        <g transform="translate(155 64)">
+          <polygon points="-32,0 -50,-14 -50,14" fill="#5EEAD4" />
+          <ellipse cx="0" cy="0" rx="34" ry="20" fill="#BAE6FD" stroke="#0C4A6E" strokeWidth="2.5" />
+          <circle cx="17" cy="-4" r="3" fill="#0C4A6E" />
+          <path d="M10 6 Q16 10 22 6" stroke="#0C4A6E" strokeWidth="2" fill="none" strokeLinecap="round" />
+        </g>
+        {/* Bubbles */}
+        <circle cx="204" cy="40" r="6" fill="none" stroke="#BAE6FD" strokeWidth="2.5" />
+        <circle cx="216" cy="24" r="4" fill="none" stroke="#99F6E4" strokeWidth="2" />
+        <circle cx="94" cy="46" r="5" fill="none" stroke="#BAE6FD" strokeWidth="2" />
+      </svg>
+    );
+  }
+
+  if (classroomId === 'fun') {
+    return (
+      <svg
+        viewBox="0 0 260 150"
+        className="w-full max-w-[240px] h-auto shrink-0"
+        aria-hidden="true"
+      >
+        {/* Festive Bunting */}
+        <path d="M18 22 Q130 48 242 22" stroke="#FBCFE8" strokeWidth="2.5" fill="none" />
+        <polygon points="44,27 64,29 54,48" fill="#F9A8D4" />
+        <polygon points="88,33 108,35 98,54" fill="#93C5FD" />
+        <polygon points="134,35 154,34 144,54" fill="#FDE68A" />
+        <polygon points="180,32 200,28 190,48" fill="#F9A8D4" />
+        {/* Playful Toy Blocks */}
+        <g transform="translate(46 82)">
+          <rect x="0" y="20" width="38" height="38" rx="8" fill="#DBEAFE" stroke="#1D4ED8" strokeWidth="2.5" />
+          <rect x="44" y="20" width="38" height="38" rx="8" fill="#FCE7F3" stroke="#BE185D" strokeWidth="2.5" />
+          <rect x="22" y="-14" width="38" height="38" rx="8" fill="#FFFFFF" stroke="#2563EB" strokeWidth="2.5" />
+          <text x="41" y="12" textAnchor="middle" fill="#BE185D" fontSize="18" fontWeight="800">★</text>
+        </g>
+        {/* Balloons */}
+        <g transform="translate(194 74)">
+          <line x1="-14" y1="16" x2="-14" y2="54" stroke="#FCE7F3" strokeWidth="2" />
+          <ellipse cx="-14" cy="-2" rx="16" ry="20" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2" />
+          <line x1="18" y1="22" x2="18" y2="58" stroke="#DBEAFE" strokeWidth="2" />
+          <ellipse cx="18" cy="4" rx="15" ry="19" fill="#60A5FA" stroke="#FFFFFF" strokeWidth="2" />
+        </g>
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 260 150"
+      className="w-full max-w-[240px] h-auto shrink-0"
+      aria-hidden="true"
+    >
+      {/* Railway Track */}
+      <line x1="12" y1="126" x2="248" y2="126" stroke="#DBEAFE" strokeWidth="4" strokeLinecap="round" />
+      <g stroke="#93C5FD" strokeWidth="3">
+        <line x1="30" y1="126" x2="30" y2="134" />
+        <line x1="65" y1="126" x2="65" y2="134" />
+        <line x1="100" y1="126" x2="100" y2="134" />
+        <line x1="135" y1="126" x2="135" y2="134" />
+        <line x1="170" y1="126" x2="170" y2="134" />
+        <line x1="205" y1="126" x2="205" y2="134" />
+      </g>
+      {/* Steam Puffs */}
+      <circle cx="192" cy="34" r="10" fill="#FFFFFF" opacity="0.7" />
+      <circle cx="212" cy="24" r="13" fill="#FFFFFF" opacity="0.55" />
+      {/* Train Coach */}
+      <rect x="28" y="64" width="84" height="48" rx="10" fill="#FFFFFF" stroke="#1E40AF" strokeWidth="3" />
+      <rect x="38" y="74" width="24" height="18" rx="4" fill="#BFDBFE" />
+      <rect x="74" y="74" width="24" height="18" rx="4" fill="#BFDBFE" />
+      <line x1="112" y1="98" x2="126" y2="98" stroke="#DBEAFE" strokeWidth="5" />
+      {/* Train Engine */}
+      <rect x="126" y="54" width="92" height="58" rx="12" fill="#FFFFFF" stroke="#1E40AF" strokeWidth="3" />
+      <rect x="132" y="40" width="42" height="22" rx="6" fill="#DBEAFE" stroke="#1E40AF" strokeWidth="2.5" />
+      <rect x="184" y="38" width="16" height="18" rx="4" fill="#93C5FD" stroke="#1E40AF" strokeWidth="2" />
+      <rect x="140" y="62" width="26" height="20" rx="4" fill="#2563EB" />
+      <circle cx="216" cy="84" r="6" fill="#FDE68A" />
+      {/* Wheels */}
+      <circle cx="52" cy="116" r="10" fill="#1E3A8A" stroke="#FFFFFF" strokeWidth="3" />
+      <circle cx="90" cy="116" r="10" fill="#1E3A8A" stroke="#FFFFFF" strokeWidth="3" />
+      <circle cx="148" cy="116" r="11" fill="#1E3A8A" stroke="#FFFFFF" strokeWidth="3" />
+      <circle cx="194" cy="116" r="11" fill="#1E3A8A" stroke="#FFFFFF" strokeWidth="3" />
+    </svg>
+  );
+};
+
+function renderSubjectIcon(subjectId: SubjectId) {
+  switch (subjectId) {
+    case 'english':
+      return <Languages className="w-7 h-7" />;
+    case 'noor':
+      return <BookOpen className="w-7 h-7" />;
+    case 'quran':
+      return <BookMarked className="w-7 h-7" />;
+    case 'math':
+      return <Calculator className="w-7 h-7" />;
+  }
+}
+
+function renderTaskStatusBadge(status: TaskStatus) {
+  if (status === 'auto_approved' || status === 'teacher_approved') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <span>مكتمل ومعتمد</span>
+      </span>
+    );
+  }
+  if (status === 'pending_review') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
+        <Clock className="w-4 h-4 shrink-0" />
+        <span>بانتظار مراجعة المعلمة</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
+      <CircleDashed className="w-4 h-4 shrink-0" />
+      <span>جاهز للبدء</span>
+    </span>
+  );
+}
+
+function getSubjectTodaySummary(
+  dayIndex: number,
+  subjectId: SubjectId,
+  classroomId: ClassroomId
+): string {
+  if (subjectId === 'english' && classroomId === 'honey') {
+    const honeyLesson = getEnglishDayLesson('honey', dayIndex);
+    if (honeyLesson.targetItem) {
+      return `حرف ${honeyLesson.targetItem.letter} / ${honeyLesson.targetItem.lowercase} — ${honeyLesson.targetItem.word} (${honeyLesson.targetItem.arabicMeaning})`;
+    }
+    return honeyLesson.titleAr;
+  }
+
+  if (
+    subjectId === 'math' &&
+    (classroomId === 'honey' || classroomId === 'ocean')
+  ) {
+    return getMathDayLesson(classroomId, dayIndex).titleAr;
+  }
+
+  const curriculum =
+    TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
+  switch (subjectId) {
+    case 'english':
+      return `حرف ${curriculum.english.letter} — ${curriculum.english.word} (${curriculum.english.arabicMeaning})`;
+    case 'noor':
+      return `${curriculum.noor.lessonTitle} · ${curriculum.noor.sampleWord}`;
+    case 'quran':
+      return `${curriculum.quran.surahName} (${curriculum.quran.ayahRange})`;
+    case 'math':
+      return curriculum.math.title;
+  }
+}
+
+function getRecordingStatusSummary(
+  subjectId: SubjectId,
+  task: TaskProgress
+): string | null {
+  if (subjectId !== 'noor' && subjectId !== 'quran') return null;
+  if (task.recording?.hasRecording) {
+    const secs = Math.max(1, Math.round(task.recording.durationSec || 0));
+    return `تم حفظ التسجيل الصوتي (${toArabicDigits(secs)} ث)`;
+  }
+  return subjectId === 'quran'
+    ? 'يتطلب تسجيل تسميع صوتي قبل الإرسال'
+    : 'يمكن إضافة تسجيل قراءة صوتي للمعلمة';
+}
+
+export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
+  student,
+  onUpdateAvatar,
+  onSelectDay,
+  onSubmitAutoTask,
+  onSubmitManualTask,
+  onUploadRecording,
+  onLogout,
+}) => {
+  const [activeBuilding, setActiveBuilding] = useState<BuildingId | null>(null);
+  const [showDailyBoard, setShowDailyBoard] = useState(false);
+  const [isMuted, setIsMuted] = useState<boolean>(() => audioService.getMuted());
+
+  useEffect(() => {
+    setIsMuted(audioService.getMuted());
+  }, []);
+
+  // Automatically resolved from authenticated student's classroomId only — never switchable
+  const theme = getClassroomThemeConfig(student.classroomId);
+  const dayIndex = Math.max(1, Math.min(10, student.currentDay || 1));
+  const curriculum =
+    TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
+  const dayTasks = student.days[dayIndex] || student.days[1];
+
+  const dayCompletedCount = SUBJECT_LIST.filter((subj) => {
+    const status = dayTasks?.[subj.id]?.status;
+    return status === 'auto_approved' || status === 'teacher_approved';
+  }).length;
+
+  const daySubmittedCount = SUBJECT_LIST.filter((subj) => {
+    const status = dayTasks?.[subj.id]?.status;
+    return (
+      status === 'auto_approved' ||
+      status === 'teacher_approved' ||
+      status === 'pending_review'
+    );
+  }).length;
+
+  const totalApprovedCount = Object.values(student.days).reduce(
+    (sum, dayMap) =>
+      sum +
+      Object.values(dayMap).filter(
+        (t) => t.status === 'auto_approved' || t.status === 'teacher_approved'
+      ).length,
+    0
+  );
+
+  const dayProgressPercent = Math.round((dayCompletedCount / 4) * 100);
+
+  const handleToggleMute = () => {
+    const next = !audioService.getMuted();
+    audioService.setMuted(next);
+    setIsMuted(audioService.getMuted());
+  };
+
+  const handleLogoutClick = () => {
+    recordingService.clearSessionResources();
+    audioService.stopAll();
+    onLogout();
+  };
+
+  const handleOpenBuilding = (buildingId: BuildingId) => {
+    if (buildingId === 'castle') return;
+    audioService.playClick();
+    setActiveBuilding(buildingId);
+  };
+
+  return (
+    <div
+      className={`min-h-screen ${theme.pageBgClass} text-slate-900 flex flex-col`}
+      data-classroom-theme={theme.id}
+    >
+      {/* Top Single-Row Compact Header */}
+      <header className={`sticky top-0 z-30 ${theme.headerBgClass} shadow-sm`}>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <GraduationCap className="w-6 h-6 shrink-0" />
+            <span className="text-base sm:text-lg font-extrabold font-display truncate">
+              أكاديمية الأسطورة العالمية
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="hidden sm:flex items-center gap-2 text-sm font-bold tabular-nums pl-2">
+              <Star className="w-4 h-4 text-amber-300 fill-amber-300 shrink-0" />
+              <span>{toArabicDigits(student.stars)} نجمة</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
+              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {isMuted ? (
+                <VolumeX className="w-4 h-4 shrink-0" />
+              ) : (
+                <Volume2 className="w-4 h-4 shrink-0" />
+              )}
+              <span className="hidden md:inline">
+                {isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogoutClick}
+              aria-label="تسجيل الخروج"
+              className="min-h-[44px] px-3.5 rounded-xl bg-white/15 hover:bg-rose-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-8">
+        {/* 1. Classroom Hero Identity Banner (Locked to student.classroomId) */}
+        <section
+          aria-label="الترحيب وهوية الفصل"
+          className={`rounded-3xl p-5 sm:p-8 shadow-md ${theme.heroSurfaceClass}`}
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div
+                className={`flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold ${theme.heroSubtextClass}`}
+              >
+                <span>{theme.name}</span>
+                <span aria-hidden="true">·</span>
+                <span>المرحلة: {theme.grade}</span>
+                <span aria-hidden="true">·</span>
+                <span>اليوم {toArabicDigits(dayIndex)} من ١٠</span>
+              </div>
+
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold font-display leading-snug text-balance">
+                {theme.welcomeGreeting}، {student.name}
+              </h1>
+
+              <p className={`text-sm sm:text-base leading-relaxed ${theme.heroSubtextClass}`}>
+                {theme.subtitle}
+              </p>
+
+              {/* Compact Core Metrics Strip (Unboxed typographic discipline + clear contrast) */}
+              <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm sm:text-base font-bold tabular-nums">
+                <div className="flex items-center gap-2">
+                  <Star className="w-5 h-5 text-amber-300 fill-amber-300 shrink-0" />
+                  <span>{toArabicDigits(student.stars)} نجمة</span>
+                </div>
+                <span aria-hidden="true" className="opacity-50">
+                  |
+                </span>
+                <div>
+                  إنجاز اليوم: {toArabicDigits(dayCompletedCount)} من ٤ واجبات
+                </div>
+                <span aria-hidden="true" className="opacity-50 hidden sm:inline">
+                  |
+                </span>
+                <div>
+                  إجمالي المعتمد: {toArabicDigits(totalApprovedCount)} / ٤٠
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioService.playClick();
+                    setShowDailyBoard(true);
+                  }}
+                  className={`min-h-[48px] px-5 py-2.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-2 shadow-sm transition-transform active:scale-[0.98] cursor-pointer whitespace-nowrap ${theme.accentButtonClass}`}
+                >
+                  <ClipboardList className="w-5 h-5 shrink-0" />
+                  <span>عرض خطة اليوم وواجباتي</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="flex items-center justify-center md:justify-end"
+              title={theme.artworkLabel}
+            >
+              <ClassroomArtwork classroomId={theme.id} />
+            </div>
+          </div>
+
+          {/* Current Day Progress Bar */}
+          <div className="mt-6 pt-4 border-t border-white/20 space-y-2">
+            <div className="flex items-center justify-between text-xs sm:text-sm font-bold">
+              <span>
+                عنوان رحلة اليوم {toArabicDigits(dayIndex)}: {curriculum.themeTitle}
+              </span>
+              <span className="tabular-nums">
+                {toArabicDigits(dayProgressPercent)}٪
+              </span>
+            </div>
+            <div className="w-full h-3 rounded-full bg-black/20 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${theme.progressFillClass}`}
+                style={{ width: `${dayProgressPercent}%` }}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 2. 10-Day Selector Strip */}
+        <section
+          aria-label="اختيار اليوم الدراسي"
+          className={`bg-white rounded-3xl p-4 sm:p-5 border ${theme.sectionBorderClass} shadow-xs space-y-3`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 font-display">
+              الأيام التعليمية (١ – ١٠)
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              اختر اليوم لمتابعة دروسه وواجباته والتسجيلات الصوتية
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {TEN_DAY_CURRICULUM.map((d) => {
+              const isSelected = d.day === dayIndex;
+              const dTasks = student.days[d.day];
+              const doneCount = dTasks
+                ? Object.values(dTasks).filter(
+                    (t) =>
+                      t.status === 'auto_approved' || t.status === 'teacher_approved'
+                  ).length
+                : 0;
+              return (
+                <button
+                  key={d.day}
+                  type="button"
+                  onClick={() => {
+                    audioService.playClick();
+                    void onSelectDay(d.day);
+                  }}
+                  aria-pressed={isSelected}
+                  className={`min-h-[46px] px-4 py-2 rounded-2xl border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                    isSelected
+                      ? theme.activeDayClass
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3. Four Large Subject Buttons */}
+        <section aria-label="المواد التعليمية" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
+                المواد الدراسية — اليوم {toArabicDigits(dayIndex)}
+              </h2>
+              <p className="text-sm text-slate-600 mt-0.5">
+                اضغط على المادة التي تريد البدء بها الآن
+              </p>
+            </div>
+            <div className="text-xs sm:text-sm font-bold text-slate-600 tabular-nums">
+              أُرسل أو أُنجز: {toArabicDigits(daySubmittedCount)} من ٤ مواد
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+            {CLASSROOM_SUBJECT_BUTTONS.map((btn) => {
+              const task = dayTasks?.[btn.subjectId] ?? { status: 'not_started' };
+              const teacher = getStaffForAssignment(
+                student.classroomId,
+                btn.subjectId
+              );
+              const todaySummary = getSubjectTodaySummary(
+                dayIndex,
+                btn.subjectId,
+                student.classroomId
+              );
+
+              return (
+                <button
+                  key={btn.subjectId}
+                  type="button"
+                  data-subject-button={btn.subjectId}
+                  onClick={() => handleOpenBuilding(btn.buildingId)}
+                  className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 ${btn.cardSurfaceClass}`}
+                >
+                  <div className="flex items-start justify-between gap-4 w-full">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${btn.iconBgClass}`}
+                      >
+                        {renderSubjectIcon(btn.subjectId)}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
+                          {btn.label}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                          {todaySummary}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      {renderTaskStatusBadge(task.status)}
+                      <div className="text-xs text-slate-500">
+                        {teacher ? `المعلمة: ${teacher.name}` : 'تقييم واعتماد تلقائي'}
+                      </div>
+                    </div>
+
+                    <span
+                      className={`inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap ${btn.actionTextClass}`}
+                    >
+                      <span>افتح الدرس</span>
+                      <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. Homework & Voice Recordings Section */}
+        <section
+          aria-label="الواجبات والتسجيلات الصوتية"
+          className={`bg-white rounded-3xl p-5 sm:p-6 border ${theme.sectionBorderClass} shadow-xs space-y-4`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display">
+                قسم الواجبات والتسجيلات — اليوم {toArabicDigits(dayIndex)}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                متابعة حالة التسليم والتسجيلات الصوتية وملاحظات المعلمات
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                audioService.playClick();
+                setShowDailyBoard(true);
+              }}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>لوحة الواجبات اليومية</span>
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {CLASSROOM_SUBJECT_BUTTONS.map((btn) => {
+              const task = dayTasks?.[btn.subjectId] ?? { status: 'not_started' };
+              const recordingNote = getRecordingStatusSummary(btn.subjectId, task);
+
+              return (
+                <div
+                  key={btn.subjectId}
+                  className="py-4 first:pt-2 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-bold text-slate-900">
+                      <span>{btn.label}</span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span className="text-xs sm:text-sm font-semibold text-slate-600">
+                        {getStatusLabel(task.status)}
+                      </span>
+                    </div>
+
+                    {recordingNote && (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                        <Mic className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                        <span>{recordingNote}</span>
+                      </div>
+                    )}
+
+                    {task.teacherNote && (
+                      <p className="text-xs sm:text-sm font-bold text-emerald-700">
+                        ملاحظة المعلمة: {task.teacherNote}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenBuilding(btn.buildingId)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {btn.subjectId === 'quran' || btn.subjectId === 'noor'
+                      ? 'فتح الواجب والتسجيل'
+                      : 'فتح التمرين'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 5. Achievements, Badges & Certificate Section */}
+        <section
+          aria-label="الإنجازات والأوسمة والشهادة"
+          className={`bg-white rounded-3xl p-5 sm:p-6 border ${theme.sectionBorderClass} shadow-xs space-y-6`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display flex items-center gap-2">
+                <Award className="w-5 h-5 text-amber-500 shrink-0" />
+                <span>الإنجازات والأوسمة والشهادة</span>
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                حصيلة نجومك وأوسمتك في {theme.name}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleOpenBuilding('heroes_arena')}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              عرض نافذة الأبطال والشهادة
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center">
+              <div className="text-3xl font-extrabold text-amber-700 tabular-nums">
+                {toArabicDigits(student.stars)}
+              </div>
+              <div className="text-sm font-bold text-slate-700 mt-1">
+                مجموع النجوم
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+              <div className="text-3xl font-extrabold text-emerald-700 tabular-nums">
+                {toArabicDigits(totalApprovedCount)}
+              </div>
+              <div className="text-sm font-bold text-slate-700 mt-1">
+                واجبات معتمدة
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 text-center">
+              <div className="text-3xl font-extrabold text-sky-700 tabular-nums">
+                {toArabicDigits(student.badges.length)}
+              </div>
+              <div className="text-sm font-bold text-slate-700 mt-1">
+                الأوسمة المفتوحة
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 mb-2.5">
+              الأوسمة المكتسبة
+            </h3>
+            {student.badges.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                أكمل واجباتك اليومية في المواد الأربع لتحصل على أول وسام!
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {student.badges.map((badge) => (
+                  <div
+                    key={badge}
+                    className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/50 font-bold text-sm text-slate-800 flex items-center gap-2.5"
+                  >
+                    <Star className="w-4 h-4 text-amber-500 fill-amber-400 shrink-0" />
+                    <span>{badge}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Student Certificate Card */}
+          <div
+            className={`p-6 rounded-3xl border-2 text-center space-y-2 ${theme.certificateFrameClass}`}
+          >
+            <div className="text-xs font-bold text-amber-800">
+              شهادة تقدير — أكاديمية الأسطورة العالمية
+            </div>
+            <div className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
+              البطل المتميز: {student.name}
+            </div>
+            <p className="text-sm font-medium text-slate-700">
+              {theme.name} ({theme.grade})
+            </p>
+            <p className="text-xs text-slate-500 pt-1">
+              المشرفة العامة: أ. رقية أحمد · {ACADEMY_TAGLINE}
+            </p>
+          </div>
+        </section>
+      </main>
+
+      {/* Existing Daily Homework Modal — connected with no cross-classroom options */}
+      {showDailyBoard && (
+        <DailyTasksModal
+          student={student}
+          onSelectDay={onSelectDay}
+          onTeleportToBuilding={(bId) => {
+            if (bId !== 'castle') {
+              setActiveBuilding(bId);
+            }
+          }}
+          onClose={() => setShowDailyBoard(false)}
+        />
+      )}
+
+      {/* Dedicated Honey KG1 Interactive English Lesson View */}
+      {activeBuilding === 'languages_tower' && student.classroomId === 'honey' && (
+        <HoneyEnglishLessonView
+          student={student}
+          onSelectDay={onSelectDay}
+          onSubmitAutoTask={onSubmitAutoTask}
+          onClose={() => setActiveBuilding(null)}
+        />
+      )}
+
+      {/* Dedicated Young Learners Math View ('عالم الأرقام') for Honey KG1 & Ocean KG2 only */}
+      {activeBuilding === 'numbers_city' &&
+        (student.classroomId === 'honey' || student.classroomId === 'ocean') && (
+          <YoungLearnersMathLessonView
+            student={student}
+            onSelectDay={onSelectDay}
+            onSubmitAutoTask={onSubmitAutoTask}
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+
+      {/* Dedicated KG3 Math View ('مملكة الأرقام' / 'رحلة قطار الأرقام') for Fun KG3 & Train KG3 */}
+      {activeBuilding === 'numbers_city' &&
+        (student.classroomId === 'fun' || student.classroomId === 'train') && (
+          <KG3MathLessonView
+            student={student}
+            classroomId={student.classroomId}
+            dayIndex={student.currentDay}
+            onSelectDay={onSelectDay}
+            onSubmitAutoTask={onSubmitAutoTask}
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+
+      {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
+      {activeBuilding &&
+        activeBuilding !== 'castle' &&
+        !(activeBuilding === 'languages_tower' && student.classroomId === 'honey') &&
+        !(
+          activeBuilding === 'numbers_city' &&
+          (student.classroomId === 'honey' || student.classroomId === 'ocean')
+        ) &&
+        !(
+          activeBuilding === 'numbers_city' &&
+          (student.classroomId === 'fun' || student.classroomId === 'train')
+        ) && (
+
+          <BuildingActivityModal
+            buildingId={activeBuilding}
+            student={student}
+            onUpdateAvatar={onUpdateAvatar}
+            onSubmitAutoTask={onSubmitAutoTask}
+            onSubmitManualTask={onSubmitManualTask}
+            onUploadRecording={onUploadRecording}
+            onTeleportToDistrict={() => undefined}
+            onTeleportToBuilding={(bId) => {
+              if (bId !== 'castle') {
+                setActiveBuilding(bId);
+              }
+            }}
+            onSelectDay={onSelectDay}
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+    </div>
+  );
+};

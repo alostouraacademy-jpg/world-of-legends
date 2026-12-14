@@ -80,7 +80,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'ترحيب الدخول العام للأكاديمية',
-    scriptText: 'أهلًا بك في أكاديمية الأسطورة العالمية',
+    scriptText: 'أَهْلًا وَمَرْحَبًا، فِي أَكَادِيمِيَّةِ الْأُسْطُورَةِ الْعَالَمِيَّةِ!',
   },
   {
     key: 'guide_welcome_explore',
@@ -101,7 +101,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تعليمات نشاط برج اللغات (الإنجليزية)',
-    scriptText: 'اختر البطاقة الصحيحة التي تبدأ بحرف اليوم',
+    scriptText: 'اِخْتَرِ الْبِطَاقَةَ الصَّحِيحَةَ الَّتِي تَبْدَأُ بِحَرْفِ الْيَوْمِ.',
     buildingId: 'languages_tower',
   },
   {
@@ -112,7 +112,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تعليمات نشاط بيت القراءة (نور البيان)',
-    scriptText: 'اضغط على كل مقطع لسماعه وقراءته بصوت عالٍ ثم أرسل إنجازك لمعلمتك',
+    scriptText: 'اضْغَطْ عَلَى كُلِّ مَقْطَعٍ لِسَمَاعِهِ، وَقِرَاءَتِهِ بِصَوْتٍ عَالٍ، ثُمَّ أَرْسِلِ الْإِنْجَازَ إِلَى الْمُعَلِّمَةِ.',
     buildingId: 'reading_house',
   },
   {
@@ -123,7 +123,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تعليمات نشاط قبة النور (القرآن الكريم)',
-    scriptText: 'استمع لتلاوة الشيخ المنشاوي الهادئة وسجّل تسميعك اليومي',
+    scriptText: 'اسْتَمِعْ لِتِلَاوَةِ الشَّيْخِ الْمِنْشَاوِيِّ الْهَادِئَةِ، وَسَجِّلِ التَّسْمِيعَ الْيَوْمِيَّ.',
     buildingId: 'dome_of_light',
   },
   {
@@ -134,7 +134,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تعليمات نشاط مدينة الأرقام (الحساب)',
-    scriptText: 'عدّ النجوم بعناية ثم اختر الإجابة الصحيحة',
+    scriptText: 'عُدَّ النُّجُومَ بِعِنَايَةٍ، ثُمَّ اخْتَرْ الْإِجَابَةَ الصَّحِيحَةَ.',
     buildingId: 'numbers_city',
   },
   {
@@ -156,7 +156,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تشجيع الإجابة الصحيحة',
-    scriptText: 'أحسنت يا بطل! إجابة رائعة',
+    scriptText: 'إِجَابَةٌ صَحِيحَةٌ! رَائِعٌ جِدًّا!',
   },
   {
     key: 'guide_encourage_try_again',
@@ -166,7 +166,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تشجيع المحاولة مجددًا',
-    scriptText: 'حاول مرة أخرى يا بطل',
+    scriptText: 'مُحَاوَلَةٌ طَيِّبَةٌ! حَاوِلْ مَرَّةً أُخْرَى.',
   },
   {
     key: 'guide_encourage_count_carefully',
@@ -176,7 +176,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'تشجيع العدّ بعناية في الحساب',
-    scriptText: 'حاول مرة أخرى! عدّ النجوم بعناية',
+    scriptText: 'حَاوِلْ مَرَّةً أُخْرَى! عُدَّ النُّجُومَ بِعِنَايَةٍ.',
     buildingId: 'numbers_city',
   },
   {
@@ -187,7 +187,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'رسالة إرسال واجب نور البيان للمعلمة',
-    scriptText: 'أحسنت يا بطل! تم إرسال قراءتك إلى المعلمة',
+    scriptText: 'عَمَلٌ رَائِعٌ! تَمَّ إِرْسَالُ الْقِرَاءَةِ إِلَى الْمُعَلِّمَةِ بِنَجَاحٍ.',
     buildingId: 'reading_house',
   },
   {
@@ -198,7 +198,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'رسالة إرسال تسميع القرآن للمعلمة',
-    scriptText: 'بارك الله فيك! تم إرسال التسميع إلى المعلمة سارة الحامد',
+    scriptText: 'بَارَكَ اللَّهُ فِي هَذَا الْإِنْجَازِ! تَمَّ إِرْسَالُ التَّسْمِيعِ إِلَى الْمُعَلِّمَةِ سَارَةَ الْحَامِدِ.',
     buildingId: 'dome_of_light',
   },
   {
@@ -209,7 +209,7 @@ const GUIDE_CATALOG: AudioCatalogEntry[] = [
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: 'رسالة إتمام واجب اليوم',
-    scriptText: 'ما شاء الله! أنجزت واجب اليوم بنجاح',
+    scriptText: 'مَا شَاءَ اللَّهُ! تَمَّ إِنْجَازُ وَاجِبِ الْيَوْمِ بِنَجَاحٍ.',
   },
 ];
 
@@ -296,7 +296,7 @@ const MATH_NUMBER_ENTRIES: AudioCatalogEntry[] = MATH_NUMBER_VALUES.map(
     availability: 'missing',
     runtimeFallback: 'speech_synthesis_ar',
     label: `نطق نتيجة الحساب (${toArabicDigits(num)})`,
-    scriptText: `أحسنت! الإجابة الصحيحة ${toArabicDigits(num)}`,
+    scriptText: `إِجَابَةٌ صَحِيحَةٌ! رَائِعٌ جِدًّا: ${toArabicDigits(num)}.`,
     buildingId: 'numbers_city',
   })
 );

@@ -1,4 +1,10 @@
-import type { AvatarConfig, ClassroomId, Gender } from '../types/academy';
+import type {
+  AvatarConfig,
+  ClassroomId,
+  EnglishAutoAnswerPayload,
+  Gender,
+  MathAutoAnswerPayload,
+} from '../types/academy';
 import {
   FirebaseClientAuthError,
   FirebaseClientConfigError,
@@ -63,12 +69,12 @@ export type AutoTaskSubmitRequest =
   | {
       day: number;
       subjectId: 'english';
-      answer: { letter: string };
+      answer: EnglishAutoAnswerPayload;
     }
   | {
       day: number;
       subjectId: 'math';
-      answer: { number: number };
+      answer: MathAutoAnswerPayload;
     };
 
 export interface AutoTaskSubmitResponse {
@@ -262,7 +268,7 @@ function defaultArabicErrorMessage(status: number): string {
     case 403:
       return 'ليس لديك صلاحية لتنفيذ هذه العملية.';
     case 404:
-      return 'السجل المطلوب غير موجود.';
+      return 'خدمة الخادم غير متاحة في معاينة Google AI Studio حاليًا. يرجى استخدام الموقع المنشور للدخول.';
     case 409:
       return 'لا يمكن تعديل هذا السجل في حالته الحالية.';
     case 413:

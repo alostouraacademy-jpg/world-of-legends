@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title">
+  <title>Apple</title>
+  <rect width="240" height="240" rx="32" fill="#FFF7ED" />
+  <path d="M120 62 C118 44, 128 32, 140 28" fill="none" stroke="#78350F" stroke-width="8" stroke-linecap="round" />
+  <path d="M124 54 C144 36, 174 40, 174 60 C156 68, 134 66, 124 54 Z" fill="#22C55E" stroke="#15803D" stroke-width="4" />
+  <path d="M120 74 C95 58, 52 72, 52 126 C52 174, 86 208, 110 206 C116 205, 118 200, 120 200 C122 200, 124 205, 130 206 C154 208, 188 174, 188 126 C188 72, 145 58, 120 74 Z" fill="#EF4444" stroke="#B91C1C" stroke-width="5" />
+  <ellipse cx="86" cy="112" rx="12" ry="24" transform="rotate(-18 86 112)" fill="#FCA5A5" opacity="0.6" />
+</svg>

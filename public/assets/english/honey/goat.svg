@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title">
+  <title>Goat</title>
+  <rect width="240" height="240" rx="32" fill="#F0FDF4" />
+  <path d="M90 68 C78 40, 56 38, 48 56 C62 60, 74 70, 82 82 Z" fill="#D6D3D1" stroke="#57534E" stroke-width="4" />
+  <path d="M150 68 C162 40, 184 38, 192 56 C178 60, 166 70, 158 82 Z" fill="#D6D3D1" stroke="#57534E" stroke-width="4" />
+  <ellipse cx="64" cy="98" rx="22" ry="11" transform="rotate(-18 64 98)" fill="#F5F5F4" stroke="#78716C" stroke-width="4" />
+  <ellipse cx="176" cy="98" rx="22" ry="11" transform="rotate(18 176 98)" fill="#F5F5F4" stroke="#78716C" stroke-width="4" />
+  <path d="M74 102 C74 74, 166 74, 166 102 L154 166 C150 184, 90 184, 86 166 Z" fill="#FFFFFF" stroke="#78716C" stroke-width="5" />
+  <polygon points="108,180 132,180 120,208" fill="#E7E5E4" stroke="#78716C" stroke-width="4" stroke-linejoin="round" />
+  <circle cx="98" cy="116" r="7.5" fill="#1E293B" />
+  <circle cx="142" cy="116" r="7.5" fill="#1E293B" />
+  <ellipse cx="120" cy="150" rx="18" ry="12" fill="#FECDD3" />
+  <circle cx="113" cy="148" r="2.5" fill="#9F1239" />
+  <circle cx="127" cy="148" r="2.5" fill="#9F1239" />
+  <path d="M110 162 Q120 170 130 162" fill="none" stroke="#57534E" stroke-width="3.5" stroke-linecap="round" />
+</svg>

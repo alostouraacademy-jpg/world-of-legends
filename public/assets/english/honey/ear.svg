@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title">
+  <title>Ear</title>
+  <rect width="240" height="240" rx="32" fill="#FFFBEB" />
+  <path d="M90 52 C146 40, 178 86, 166 132 C158 164, 146 196, 114 196 C94 196, 84 180, 90 164 C96 146, 86 132, 82 114 C74 82, 74 56, 90 52 Z" fill="#FDBA74" stroke="#C2410C" stroke-width="6" stroke-linejoin="round" />
+  <path d="M104 78 C134 70, 150 96, 140 124 C132 146, 122 152, 114 146" fill="none" stroke="#9A3412" stroke-width="6" stroke-linecap="round" />
+  <path d="M116 112 C128 112, 132 126, 120 134 C112 140, 108 156, 118 168" fill="none" stroke="#9A3412" stroke-width="5" stroke-linecap="round" />
+  <path d="M52 104 C44 114, 44 128, 52 138" fill="none" stroke="#F59E0B" stroke-width="5" stroke-linecap="round" />
+  <path d="M38 92 C26 110, 26 132, 38 150" fill="none" stroke="#FBBF24" stroke-width="5" stroke-linecap="round" />
+</svg>

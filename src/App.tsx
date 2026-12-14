@@ -6,7 +6,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import { LoginScreen } from './components/LoginScreen';
-import { StudentWorldView } from './components/StudentWorldView';
+import { ClassroomHomeView } from './components/ClassroomHomeView';
+import {
+  DESIGN_PREVIEW_QUERY_PARAM,
+  DESIGN_PREVIEW_QUERY_VALUE,
+  hasStudentDesignPreviewQueryFlag,
+  isStudentDesignPreviewAllowed,
+  StudentDesignPreview,
+} from './components/StudentDesignPreview';
 import { SupervisorDashboard } from './components/SupervisorDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { SUBJECTS } from './data/academyData';
@@ -35,6 +42,8 @@ import {
 } from './services/studentFirestoreService';
 import {
   AvatarConfig,
+  EnglishAutoAnswerPayload,
+  MathAutoAnswerPayload,
   StaffSessionReviewEvent,
   StudentRecord,
   SubjectId,
@@ -76,6 +85,42 @@ export default function App() {
   >([]);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const conflictCheckedStudentIdRef = useRef<string | null>(null);
+  const autoSubmitInFlightRef = useRef<
+    Map<string, Promise<AutoTaskSubmitResponse>>
+  >(new Map());
+  const designPreviewAllowed = isStudentDesignPreviewAllowed();
+  const [designPreviewOpen, setDesignPreviewOpen] = useState<boolean>(
+    () => designPreviewAllowed && hasStudentDesignPreviewQueryFlag()
+  );
+
+  const syncDesignPreviewUrl = useCallback((enabled: boolean) => {
+    if (typeof window === 'undefined' || !window.history) return;
+    try {
+      const url = new URL(window.location.href);
+      if (enabled) {
+        url.searchParams.set(
+          DESIGN_PREVIEW_QUERY_PARAM,
+          DESIGN_PREVIEW_QUERY_VALUE
+        );
+      } else {
+        url.searchParams.delete(DESIGN_PREVIEW_QUERY_PARAM);
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history errors safely
+    }
+  }, []);
+
+  const handleOpenDesignPreview = useCallback(() => {
+    if (!isStudentDesignPreviewAllowed()) return;
+    syncDesignPreviewUrl(true);
+    setDesignPreviewOpen(true);
+  }, [syncDesignPreviewUrl]);
+
+  const handleExitDesignPreview = useCallback(() => {
+    syncDesignPreviewUrl(false);
+    setDesignPreviewOpen(false);
+  }, [syncDesignPreviewUrl]);
 
   const resetStaffDashboardState = useCallback(() => {
     setStaffStudents([]);
@@ -341,7 +386,7 @@ export default function App() {
   const handleStudentSubmitAutoTask = useCallback(
     async (
       subjectId: 'english' | 'math',
-      answer: { letter: string } | { number: number }
+      answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
     ): Promise<AutoTaskSubmitResponse> => {
       if (authState.status !== 'authenticated' || authState.session.role !== 'student') {
         throw new Error('يجب تسجيل الدخول بحساب الطالب لإرسال الواجب.');
@@ -352,61 +397,75 @@ export default function App() {
           ? activeStudent
           : authState.session.student;
       const targetDay = currentStudent.currentDay;
+      const flightKey = `${currentStudent.id}:${targetDay}:${subjectId}`;
 
-      try {
-        const payload =
-          subjectId === 'english'
-            ? {
-                day: targetDay,
-                subjectId: 'english' as const,
-                answer: answer as { letter: string },
-              }
-            : {
-                day: targetDay,
-                subjectId: 'math' as const,
-                answer: answer as { number: number },
-              };
+      // Deduplicate concurrent identical submissions (e.g., double-tap) without blocking retries after errors
+      const existingInFlight = autoSubmitInFlightRef.current.get(flightKey);
+      if (existingInFlight) {
+        return existingInFlight;
+      }
 
-        const res = await apiClient.submitAutoGradedTask(payload);
+      const runSubmission = (async (): Promise<AutoTaskSubmitResponse> => {
+        try {
+          const payload =
+            subjectId === 'english'
+              ? {
+                  day: targetDay,
+                  subjectId: 'english' as const,
+                  answer: answer as EnglishAutoAnswerPayload,
+                }
+              : {
+                  day: targetDay,
+                  subjectId: 'math' as const,
+                  answer: answer as MathAutoAnswerPayload,
+                };
 
-        // Apply ONLY authoritative server values while onSnapshot keeps Firestore synchronized
-        if (res.approved) {
-          setActiveStudent((prev) => {
-            if (!prev || prev.id !== currentStudent.id) return prev;
-            const prevDay = prev.days[targetDay];
-            const prevTask = prevDay[subjectId];
-            return {
-              ...prev,
-              stars: typeof res.totalStars === 'number' ? res.totalStars : prev.stars,
-              badges: Array.isArray(res.badges) ? res.badges : prev.badges,
-              days: {
-                ...prev.days,
-                [targetDay]: {
-                  ...prevDay,
-                  [subjectId]: {
-                    ...prevTask,
-                    status: res.status ?? 'auto_approved',
-                    score: res.score,
-                    awardedTier: 2,
-                    updatedAt: new Date().toISOString(),
+          const res = await apiClient.submitAutoGradedTask(payload);
+
+          // Apply ONLY authoritative server values while onSnapshot keeps Firestore synchronized
+          if (res.approved) {
+            setActiveStudent((prev) => {
+              if (!prev || prev.id !== currentStudent.id) return prev;
+              const prevDay = prev.days[targetDay];
+              const prevTask = prevDay[subjectId];
+              return {
+                ...prev,
+                stars: typeof res.totalStars === 'number' ? res.totalStars : prev.stars,
+                badges: Array.isArray(res.badges) ? res.badges : prev.badges,
+                days: {
+                  ...prev.days,
+                  [targetDay]: {
+                    ...prevDay,
+                    [subjectId]: {
+                      ...prevTask,
+                      status: res.status ?? 'auto_approved',
+                      score: res.score,
+                      awardedTier: 2,
+                      updatedAt: new Date().toISOString(),
+                    },
                   },
                 },
-              },
-            };
-          });
-        }
-
-        return res;
-      } catch (err) {
-        if (isApiClientError(err)) {
-          if (err.status === 401) {
-            await forceInvalidSessionLogout(err.message);
-          } else if (err.status === 403) {
-            setStorageWarning(err.message);
+              };
+            });
           }
+
+          return res;
+        } catch (err) {
+          if (isApiClientError(err)) {
+            if (err.status === 401) {
+              await forceInvalidSessionLogout(err.message);
+            } else if (err.status === 403) {
+              setStorageWarning(err.message);
+            }
+          }
+          throw err;
+        } finally {
+          autoSubmitInFlightRef.current.delete(flightKey);
         }
-        throw err;
-      }
+      })();
+
+      autoSubmitInFlightRef.current.set(flightKey, runSubmission);
+      return runSubmission;
     },
     [authState, activeStudent, forceInvalidSessionLogout]
   );
@@ -693,6 +752,10 @@ export default function App() {
     </div>
   ) : null;
 
+  if (designPreviewAllowed && designPreviewOpen) {
+    return <StudentDesignPreview onExitPreview={handleExitDesignPreview} />;
+  }
+
   if (authState.status === 'loading') {
     return (
       <div className="min-h-screen bg-gradient-to-b from-sky-100 via-white to-amber-50 flex items-center justify-center p-6">
@@ -712,6 +775,9 @@ export default function App() {
           configError={authState.status === 'config_error' ? authState.error : null}
           externalError={authState.status === 'unauthenticated' ? authState.error : null}
           onAuthenticated={applyAuthenticatedSession}
+          onOpenDesignPreview={
+            designPreviewAllowed ? handleOpenDesignPreview : undefined
+          }
         />
       </>
     );
@@ -743,7 +809,7 @@ export default function App() {
       <>
         {warningBanner}
         {conflictBanner}
-        <StudentWorldView
+        <ClassroomHomeView
           key={session.uid}
           student={studentToRender}
           onUpdateAvatar={handleStudentUpdateAvatar}
