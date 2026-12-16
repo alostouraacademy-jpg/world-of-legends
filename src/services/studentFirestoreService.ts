@@ -17,6 +17,9 @@ import {
   ClassroomId,
   CloudRecordingSummary,
   DailyTasksMap,
+  SpellingEvaluation,
+  SpellingRecordingAttempt,
+  SpellingReviewHistoryEntry,
   StudentRecord,
   SubjectId,
   SubmissionMetaSummary,
@@ -40,11 +43,14 @@ const VALID_SUBJECTS: ReadonlySet<SubjectId> = new Set([
   'noor',
   'quran',
   'math',
+  'spelling',
 ]);
 
 const VALID_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
   'not_started',
   'pending_review',
+  'needs_practice',
+  're_record_requested',
   'auto_approved',
   'teacher_approved',
 ]);
@@ -204,6 +210,125 @@ function mapSubmissionMetaSummary(
   };
 }
 
+function mapSpellingAttempts(
+  rawAttempts: unknown
+): SpellingRecordingAttempt[] | undefined {
+  if (!Array.isArray(rawAttempts) || rawAttempts.length === 0) {
+    return undefined;
+  }
+  const mapped: SpellingRecordingAttempt[] = [];
+  for (const item of rawAttempts) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const attemptNumber =
+      typeof rec.attemptNumber === 'number' &&
+      Number.isInteger(rec.attemptNumber) &&
+      rec.attemptNumber >= 1
+        ? rec.attemptNumber
+        : mapped.length + 1;
+    const sha256 = typeof rec.sha256 === 'string' ? rec.sha256.trim() : '';
+    const mimeType = typeof rec.mimeType === 'string' ? rec.mimeType.trim() : '';
+    const sizeBytes =
+      typeof rec.sizeBytes === 'number' && Number.isFinite(rec.sizeBytes)
+        ? rec.sizeBytes
+        : 0;
+    const durationSec =
+      typeof rec.durationSec === 'number' && Number.isFinite(rec.durationSec)
+        ? rec.durationSec
+        : 0;
+    if (!sha256 || !mimeType || sizeBytes <= 0 || durationSec <= 0) continue;
+
+    // Never include storagePath or uploadedByUid in client records
+    mapped.push({
+      attemptNumber,
+      bucket:
+        typeof rec.bucket === 'string' && rec.bucket.trim()
+          ? rec.bucket.trim()
+          : 'student-recordings',
+      mimeType,
+      sizeBytes,
+      durationSec,
+      sha256,
+      uploadedAt:
+        formatFirestoreTimestamp(rec.uploadedAt) ?? new Date(0).toISOString(),
+      submittedAt: formatFirestoreTimestamp(rec.submittedAt),
+      evaluation:
+        rec.evaluation === 'mastered' ||
+        rec.evaluation === 'needs_practice' ||
+        rec.evaluation === 're_record'
+          ? rec.evaluation
+          : undefined,
+      teacherNote:
+        typeof rec.teacherNote === 'string' ? rec.teacherNote : undefined,
+      reviewedBy:
+        typeof rec.reviewedBy === 'string' ? rec.reviewedBy : undefined,
+      reviewedByStaffId:
+        typeof rec.reviewedByStaffId === 'string'
+          ? rec.reviewedByStaffId
+          : undefined,
+      reviewedByRole:
+        rec.reviewedByRole === 'teacher' || rec.reviewedByRole === 'supervisor'
+          ? rec.reviewedByRole
+          : undefined,
+      reviewedAt: formatFirestoreTimestamp(rec.reviewedAt),
+    });
+  }
+  return mapped.length > 0 ? mapped : undefined;
+}
+
+function mapSpellingReviewHistory(
+  rawHistory: unknown
+): SpellingReviewHistoryEntry[] | undefined {
+  if (!Array.isArray(rawHistory) || rawHistory.length === 0) {
+    return undefined;
+  }
+  const mapped: SpellingReviewHistoryEntry[] = [];
+  for (const item of rawHistory) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    if (
+      rec.decision !== 'mastered' &&
+      rec.decision !== 'needs_practice' &&
+      rec.decision !== 're_record'
+    ) {
+      continue;
+    }
+    const status: TaskStatus =
+      typeof rec.status === 'string' &&
+      VALID_TASK_STATUSES.has(rec.status as TaskStatus)
+        ? (rec.status as TaskStatus)
+        : rec.decision === 'mastered'
+        ? 'teacher_approved'
+        : rec.decision === 'needs_practice'
+        ? 'needs_practice'
+        : 're_record_requested';
+
+    mapped.push({
+      attemptNumber:
+        typeof rec.attemptNumber === 'number' &&
+        Number.isInteger(rec.attemptNumber) &&
+        rec.attemptNumber >= 1
+          ? rec.attemptNumber
+          : 1,
+      decision: rec.decision,
+      status,
+      teacherNote:
+        typeof rec.teacherNote === 'string' ? rec.teacherNote : '',
+      reviewedBy:
+        typeof rec.reviewedBy === 'string' ? rec.reviewedBy : 'المعلمة',
+      reviewedByStaffId:
+        typeof rec.reviewedByStaffId === 'string'
+          ? rec.reviewedByStaffId
+          : undefined,
+      reviewedByRole:
+        rec.reviewedByRole === 'supervisor' ? 'supervisor' : 'teacher',
+      reviewedAt:
+        formatFirestoreTimestamp(rec.reviewedAt) ?? new Date(0).toISOString(),
+    });
+  }
+  return mapped.length > 0 ? mapped : undefined;
+}
+
 export function mapSubmissionDocToTaskProgress(data: DocumentData): {
   day: number;
   subjectId: SubjectId;
@@ -231,6 +356,14 @@ export function mapSubmissionDocToTaskProgress(data: DocumentData): {
 
   const recording = mapRecordingMetaSummary(data.recordingMeta);
   const submissionMeta = mapSubmissionMetaSummary(data.submissionMeta);
+  const attempts = mapSpellingAttempts(data.attempts);
+  const reviewHistory = mapSpellingReviewHistory(data.reviewHistory);
+  const spellingEvaluation: SpellingEvaluation | undefined =
+    data.spellingEvaluation === 'mastered' ||
+    data.spellingEvaluation === 'needs_practice' ||
+    data.spellingEvaluation === 're_record'
+      ? data.spellingEvaluation
+      : undefined;
 
   const progress: TaskProgress = {
     status,
@@ -251,9 +384,24 @@ export function mapSubmissionDocToTaskProgress(data: DocumentData): {
     reviewedAt: formatFirestoreTimestamp(data.reviewedAt),
     reviewDecision:
       data.reviewDecision === 'approve' ||
-      data.reviewDecision === 'return_for_review'
+      data.reviewDecision === 'return_for_review' ||
+      data.reviewDecision === 'mastered' ||
+      data.reviewDecision === 'needs_practice' ||
+      data.reviewDecision === 're_record'
         ? data.reviewDecision
         : undefined,
+    spellingEvaluation,
+    spellingLocked:
+      typeof data.spellingLocked === 'boolean'
+        ? data.spellingLocked
+        : undefined,
+    lastAttemptNumber:
+      typeof data.lastAttemptNumber === 'number' &&
+      Number.isInteger(data.lastAttemptNumber)
+        ? data.lastAttemptNumber
+        : attempts?.length,
+    attempts,
+    reviewHistory,
     recording,
     submissionMeta,
     score: typeof data.score === 'number' ? data.score : undefined,
@@ -683,7 +831,7 @@ export function createStudentFirestoreService(deps: StudentFirestoreDeps = {}) {
       uid: string;
       studentId: string;
       day: number;
-      subjectId: 'quran' | 'noor';
+      subjectId: 'quran' | 'noor' | 'spelling';
       expectedSha256: string;
     }): Promise<CloudRecordingSummary | null> {
       const { uid, studentId, day, subjectId, expectedSha256 } = params;
@@ -720,6 +868,97 @@ export function createStudentFirestoreService(deps: StudentFirestoreDeps = {}) {
       }
     },
   };
+}
+
+export interface SpellingStudentNotification {
+  day: number;
+  status: TaskStatus;
+  evaluation: SpellingEvaluation;
+  reviewedAt: string;
+  reviewedBy?: string;
+  teacherNote?: string;
+}
+
+const SPELLING_SEEN_PREFIX = 'wol_spelling_review_seen_v1_';
+
+export function loadSeenSpellingReviewsMap(
+  studentId: string
+): Record<number, string> {
+  if (typeof window === 'undefined' || !('localStorage' in window)) {
+    return {};
+  }
+  try {
+    const raw = window.localStorage.getItem(`${SPELLING_SEEN_PREFIX}${studentId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<number, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const dayNum = Number(k);
+      if (Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 10 && typeof v === 'string') {
+        result[dayNum] = v;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function markSpellingReviewSeen(
+  studentId: string,
+  day: number,
+  reviewedAt: string
+): Record<number, string> {
+  const existing = loadSeenSpellingReviewsMap(studentId);
+  if (!reviewedAt || existing[day] === reviewedAt) {
+    return existing;
+  }
+  const next = { ...existing, [day]: reviewedAt };
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      window.localStorage.setItem(
+        `${SPELLING_SEEN_PREFIX}${studentId}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore storage quota issues safely
+    }
+  }
+  return next;
+}
+
+export function getUnseenSpellingNotifications(
+  student: StudentRecord,
+  seenByDay: Record<number, string>
+): SpellingStudentNotification[] {
+  const list: SpellingStudentNotification[] = [];
+  for (let d = 1; d <= 10; d++) {
+    const task = student.days[d]?.spelling;
+    if (!task) continue;
+    const evaluation = task.spellingEvaluation;
+    if (!evaluation) continue;
+    const stamp =
+      task.reviewedAt ||
+      task.updatedAt ||
+      (task.reviewHistory && task.reviewHistory.length > 0
+        ? task.reviewHistory[task.reviewHistory.length - 1]?.reviewedAt
+        : undefined);
+    if (!stamp) continue;
+    if (seenByDay[d] === stamp) continue;
+
+    list.push({
+      day: d,
+      status: task.status,
+      evaluation,
+      reviewedAt: stamp,
+      reviewedBy: task.reviewedBy,
+      teacherNote: task.teacherNote,
+    });
+  }
+  return list.sort((a, b) => b.day - a.day);
 }
 
 export const studentFirestoreService = createStudentFirestoreService();

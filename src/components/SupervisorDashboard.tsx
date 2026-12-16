@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BarChart3,
   Check,
   CheckCircle2,
   Clock,
@@ -8,13 +9,20 @@ import {
   Download,
   EyeOff,
   FileText,
+  Headphones,
+  History,
   KeyRound,
   Loader2,
+  Lock,
   LogOut,
+  MessageSquareText,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
   Square,
+  Unlock,
   UserPlus,
   Volume2,
   X,
@@ -32,20 +40,30 @@ import {
   apiClient,
   type CreateStudentRequest,
   type CreateStudentResponse,
+  type SyncTeacherClaimsResponse,
 } from '../services/apiClient';
 import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
   recordingService,
+  type RecordingSubjectId,
 } from '../services/recordingService';
 import {
   computeClassroomReportSummary,
+  computeSpellingDayStats,
   computeTeacherPerformanceSummary,
   extractSubmissionReviewHistory,
 } from '../services/staffFirestoreService';
 import {
+  DEFAULT_SPELLING_ACCESS_SETTINGS,
+  normalizeSpellingMaxOpenDay,
+} from '../services/spellingSettingsService';
+import {
   ClassroomId,
   Gender,
+  OpenSpellingDayResponse,
+  SpellingAccessSettings,
+  SpellingReviewDecision,
   StaffAccount,
   StaffSessionReviewEvent,
   StudentRecord,
@@ -54,6 +72,11 @@ import {
   TeacherUserSummary,
 } from '../types/academy';
 import { StudentDetailModal } from './StudentDetailModal';
+import { getSpellingEvaluationLabel } from './SpellingLessonView';
+import {
+  VoiceTestingDrawer,
+  isSupervisorVoiceTestingAuthorized,
+} from './VoiceTestingDrawer';
 
 interface SupervisorDashboardProps {
   supervisor: StaffAccount;
@@ -66,13 +89,33 @@ interface SupervisorDashboardProps {
     student: StudentRecord,
     day: number,
     subjectId: SubjectId,
-    decision: 'approve' | 'return_for_review',
+    decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
     note?: string
   ) => Promise<void>;
+  spellingSettings?: SpellingAccessSettings;
+  onOpenSpellingDay?: (day: number) => Promise<OpenSpellingDayResponse>;
   onCreateStudent?: (
     payload: CreateStudentRequest
   ) => Promise<CreateStudentResponse>;
+  onSyncTeacherClaims?: (staffId: string) => Promise<SyncTeacherClaimsResponse>;
   onLogout: () => void;
+}
+
+function getSupervisorDecisionLabel(
+  decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+): string {
+  switch (decision) {
+    case 'approve':
+      return 'اعتماد';
+    case 'return_for_review':
+      return 'إعادة للمراجعة';
+    case 'mastered':
+      return 'متقن';
+    case 'needs_practice':
+      return 'يحتاج تدريبًا';
+    case 're_record':
+      return 'إعادة التسجيل';
+  }
 }
 
 function escapeCsvCell(raw: string | number): string {
@@ -97,7 +140,7 @@ function formatShortTime(iso?: string): string {
   }
 }
 
-const ALL_SUBJECT_IDS: SubjectId[] = ['english', 'noor', 'quran', 'math'];
+const ALL_SUBJECT_IDS: SubjectId[] = ['english', 'noor', 'quran', 'math', 'spelling'];
 
 const CLASSROOM_ID_PREFIX: Record<ClassroomId, number> = {
   honey: 1000,
@@ -150,11 +193,15 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   syncReady,
   syncError,
   sessionReviewEvents,
+  spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
+  onOpenSpellingDay = (day) => apiClient.openSpellingDayBySupervisor({ day }),
   onReviewTask,
   onCreateStudent = (payload) => apiClient.createStudentBySupervisor(payload),
+  onSyncTeacherClaims = (staffId) => apiClient.syncTeacherClaims({ staffId }),
   onLogout,
 }) => {
   const [selectedDay, setSelectedDay] = useState(1);
+  const [spellingStatsDay, setSpellingStatsDay] = useState(1);
   const [classroomFilter, setClassroomFilter] = useState<ClassroomId | 'all'>(
     'all'
   );
@@ -162,8 +209,22 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<
-    'students' | 'teachers' | 'reports' | 'audit'
+    'students' | 'spelling' | 'teachers' | 'reports' | 'audit'
   >('students');
+  const [localSpellingSettings, setLocalSpellingSettings] =
+    useState<SpellingAccessSettings>(spellingSettings);
+  const [pendingConfirmSpellingDay, setPendingConfirmSpellingDay] = useState<
+    number | null
+  >(null);
+  const [spellingOpeningDay, setSpellingOpeningDay] = useState<number | null>(
+    null
+  );
+  const [spellingActionError, setSpellingActionError] = useState<string | null>(
+    null
+  );
+  const [spellingActionSuccess, setSpellingActionSuccess] = useState<
+    string | null
+  >(null);
   const [auditClassroomFilter, setAuditClassroomFilter] = useState<
     ClassroomId | 'all'
   >('all');
@@ -190,6 +251,16 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   const [createdCredentials, setCreatedCredentials] =
     useState<OneTimeStudentCredentials | null>(null);
   const [copiedCredentials, setCopiedCredentials] = useState(false);
+  const [showVoiceDrawer, setShowVoiceDrawer] = useState(false);
+
+  const canAccessVoiceTesting = isSupervisorVoiceTestingAuthorized(supervisor);
+
+  const handleOpenVoiceDrawer = () => {
+    if (!isSupervisorVoiceTestingAuthorized(supervisor)) {
+      return;
+    }
+    setShowVoiceDrawer(true);
+  };
 
   useEffect(() => {
     const unsubscribe = recordingService.subscribePlaybackState((next) => {
@@ -200,6 +271,47 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       recordingService.stopPlayback();
     };
   }, []);
+
+  useEffect(() => {
+    setLocalSpellingSettings(spellingSettings);
+  }, [spellingSettings]);
+
+  const effectiveMaxSpellingDay = normalizeSpellingMaxOpenDay(
+    localSpellingSettings.maxOpenDay
+  );
+  const nextSpellingDayToOpen =
+    effectiveMaxSpellingDay < 10 ? effectiveMaxSpellingDay + 1 : null;
+
+  const handleConfirmOpenSpellingDay = async (dayToOpen: number) => {
+    if (spellingOpeningDay !== null) return;
+    setSpellingActionError(null);
+    setSpellingActionSuccess(null);
+    setSpellingOpeningDay(dayToOpen);
+    try {
+      const res = await onOpenSpellingDay(dayToOpen);
+      setLocalSpellingSettings({
+        maxOpenDay: res.maxOpenDay,
+        openedDays: res.openedDays,
+        updatedAt: res.updatedAt,
+        updatedByName: res.updatedByName,
+      });
+      setPendingConfirmSpellingDay(null);
+      const msg = res.alreadyOpen
+        ? `اليوم ${toArabicDigits(dayToOpen)} من مادة التهجي مفتوح بالفعل لجميع الفصول الأربعة.`
+        : `تم فتح اليوم ${toArabicDigits(res.maxOpenDay)} من مادة التهجي بنجاح لجميع الفصول الأربعة.`;
+      setSpellingActionSuccess(msg);
+      setActionFeedback({ type: 'success', message: msg });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر فتح يوم التهجي في قاعدة البيانات. لم يتم تغيير الحالة الحالية.';
+      setSpellingActionError(msg);
+      setActionFeedback({ type: 'error', message: msg });
+    } finally {
+      setSpellingOpeningDay(null);
+    }
+  };
 
   // Ensure one-time PIN is wiped from memory on unmount
   useEffect(() => {
@@ -288,8 +400,38 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     }
   };
 
+  const [syncingTeacherId, setSyncingTeacherId] = useState<string | null>(null);
+
+  const handleSyncTeacherClaims = async (staffId: string, name: string) => {
+    if (syncingTeacherId || teacherActionLoading) return;
+    setSyncingTeacherId(staffId);
+    setTeacherActionError(null);
+    setActionFeedback(null);
+    try {
+      const res = await onSyncTeacherClaims(staffId);
+      const subjNames = res.subjects
+        .map((s: string) => SUBJECTS[s as SubjectId]?.name ?? s)
+        .join(' · ');
+      setActionFeedback({
+        type: 'success',
+        message: `تمت مزامنة صلاحيات ${res.name} بنجاح (${subjNames}) — الإصدار ${toArabicDigits(res.claimsVersion)}.`,
+      });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : `تعذر مزامنة صلاحيات ${name}.`;
+      setActionFeedback({ type: 'error', message: msg });
+    } finally {
+      setSyncingTeacherId(null);
+    }
+  };
+
+  const isSpellingSubject = subjectFilter === 'spelling';
   const isManualReviewSubject =
-    subjectFilter === 'quran' || subjectFilter === 'noor';
+    subjectFilter === 'quran' ||
+    subjectFilter === 'noor' ||
+    subjectFilter === 'spelling';
 
   const summary = useMemo(() => {
     let totalTasks = 0;
@@ -355,6 +497,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     [teachers, students, selectedDay]
   );
 
+  const spellingDayStats = useMemo(
+    () => computeSpellingDayStats(students, spellingStatsDay),
+    [students, spellingStatsDay]
+  );
+
   const auditHistory = useMemo(
     () =>
       extractSubmissionReviewHistory({
@@ -376,8 +523,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     [students, detailStudentId]
   );
 
-  const handleTogglePlay = async (studentId: string) => {
-    const playKey = `${studentId}_${selectedDay}_${subjectFilter}`;
+  const handleTogglePlay = async (studentId: string, attemptNumber?: number) => {
+    const suffix =
+      typeof attemptNumber === 'number' ? `_att${attemptNumber}` : '';
+    const playKey = `${studentId}_${selectedDay}_${subjectFilter}${suffix}`;
     if (playbackState.status === 'playing' && playbackState.key === playKey) {
       recordingService.stopPlayback();
       return;
@@ -387,7 +536,8 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       await recordingService.playCloudRecording({
         studentId,
         day: selectedDay,
-        subjectId: subjectFilter as 'quran' | 'noor',
+        subjectId: subjectFilter as RecordingSubjectId,
+        attemptNumber,
       });
     } catch {
       // playbackState listener displays error cleanly
@@ -396,7 +546,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
 
   const handleSupervisorDecision = async (
     student: StudentRecord,
-    decision: 'approve' | 'return_for_review'
+    decision: 'approve' | 'return_for_review' | SpellingReviewDecision
   ) => {
     const noteKey = `${student.id}_${selectedDay}_${subjectFilter}`;
     const existingNote =
@@ -419,7 +569,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         message:
           decision === 'approve'
             ? `تم الاعتماد الإشرافي لواجب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
-            : `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`,
+            : decision === 'return_for_review'
+            ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
+            : `تم حفظ التقييم الإشرافي (${getSupervisorDecisionLabel(decision)}) للطالب ${student.name} في التهجي (اليوم ${toArabicDigits(selectedDay)}).`,
       });
     } catch (err) {
       setActionFeedback({
@@ -446,6 +598,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       'نور البيان',
       'القرآن الكريم',
       'الحساب',
+      'التهجي',
     ]
       .map(escapeCsvCell)
       .join(',');
@@ -465,6 +618,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           getStatusLabel(d?.noor?.status || 'not_started'),
           getStatusLabel(d?.quran?.status || 'not_started'),
           getStatusLabel(d?.math?.status || 'not_started'),
+          getStatusLabel(d?.spelling?.status || 'not_started'),
         ]
           .map(escapeCsvCell)
           .join(',')
@@ -621,6 +775,18 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canAccessVoiceTesting && (
+            <button
+              type="button"
+              data-testid="btn-supervisor-voice-testing"
+              onClick={handleOpenVoiceDrawer}
+              title="تجربة والاستماع إلى التسجيلات الصوتية المعتمدة في المنصة (للمشرفة فقط)"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Headphones className="w-4 h-4 text-indigo-700" />
+              <span>اختبار أصوات المنصة (١٤)</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={!syncReady}
@@ -751,6 +917,24 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               </button>
               <button
                 type="button"
+                data-supervisor-tab="spelling"
+                onClick={() => {
+                  setActiveTab('spelling');
+                  dismissCreatedCredentials();
+                }}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+                  activeTab === 'spelling'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Unlock className="w-4 h-4 shrink-0" />
+                <span>
+                  أيام التهجي ({toArabicDigits(effectiveMaxSpellingDay)}/١٠)
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setActiveTab('teachers');
                   dismissCreatedCredentials();
@@ -792,6 +976,325 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 سجل المراجعات والاعتمادات ({toArabicDigits(auditHistory.length)})
               </button>
             </div>
+
+            {/* TAB: SPELLING CENTRAL DAY UNLOCK CONTROL */}
+            {activeTab === 'spelling' && (
+              <section
+                aria-label="التحكم المركزي بأيام مادة التهجي"
+                data-supervisor-spelling-panel="true"
+                className="space-y-5"
+              >
+                <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 text-rose-800 text-xs font-extrabold border border-rose-200">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>إعداد مركزي موحّد للفصول الأربعة</span>
+                      </div>
+                      <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display">
+                        التحكم في فتح أيام مادة التهجي (١ – ١٠)
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
+                        تبدأ جميع أيام التهجي مغلقة. عند فتح أي يوم من هنا يصبح متاحًا فورًا لجميع طلاب الأكاديمية في الفصول الأربعة (العسل KG1، المحيط KG2، مملكة المرح KG3، القطار KG3)، ولا يُفتح أي يوم تلقائيًا ولا يستطيع الطالب أو المعلمة تعديله.
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-[220px] text-center space-y-1">
+                      <div className="text-xs font-bold text-slate-500">
+                        الأيام المفتوحة حاليًا
+                      </div>
+                      <div className="text-3xl font-black text-slate-900 tabular-nums">
+                        {toArabicDigits(effectiveMaxSpellingDay)} / ١٠
+                      </div>
+                      {localSpellingSettings.updatedAt && (
+                        <div className="text-[11px] text-slate-500">
+                          آخر تحديث: {formatShortTime(localSpellingSettings.updatedAt)}
+                          {localSpellingSettings.updatedByName
+                            ? ` · ${localSpellingSettings.updatedByName}`
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {spellingActionError && (
+                    <div
+                      role="alert"
+                      data-spelling-admin-error="true"
+                      className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                      <span>{spellingActionError}</span>
+                    </div>
+                  )}
+
+                  {spellingActionSuccess && (
+                    <div
+                      role="status"
+                      data-spelling-admin-success="true"
+                      className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-start gap-2"
+                    >
+                      <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                      <span>{spellingActionSuccess}</span>
+                    </div>
+                  )}
+
+                  {/* Sequential Action CTA + Inline Confirmation */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    {nextSpellingDayToOpen !== null ? (
+                      <>
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-extrabold text-slate-900">
+                            {effectiveMaxSpellingDay === 0
+                              ? 'الخطوة الحالية: فتح اليوم الأول يدويًا'
+                              : `الخطوة التالية المتاحة: اليوم ${toArabicDigits(nextSpellingDayToOpen)}`}
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            يُشترط فتح الأيام بالترتيب (١ ← ٢ ← ... ← ١٠) ولا يمكن القفز ليوم لاحق قبل فتح اليوم السابق.
+                          </div>
+                        </div>
+
+                        {pendingConfirmSpellingDay === nextSpellingDayToOpen ? (
+                          <div
+                            data-spelling-confirm-box="true"
+                            className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border-2 border-amber-300 shadow-xs"
+                          >
+                            <span className="text-xs font-extrabold text-slate-800 px-1">
+                              تأكيد فتح اليوم {toArabicDigits(nextSpellingDayToOpen)} لجميع الفصول؟
+                            </span>
+                            <button
+                              type="button"
+                              data-spelling-confirm-yes="true"
+                              disabled={spellingOpeningDay !== null}
+                              onClick={() =>
+                                void handleConfirmOpenSpellingDay(
+                                  nextSpellingDayToOpen
+                                )
+                              }
+                              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              {spellingOpeningDay === nextSpellingDayToOpen ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  <span>جارٍ الفتح...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-4 h-4" />
+                                  <span>تأكيد الفتح</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={spellingOpeningDay !== null}
+                              onClick={() => setPendingConfirmSpellingDay(null)}
+                              className="min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            data-spelling-open-next-btn={nextSpellingDayToOpen}
+                            disabled={spellingOpeningDay !== null}
+                            onClick={() => {
+                              setSpellingActionError(null);
+                              setSpellingActionSuccess(null);
+                              setPendingConfirmSpellingDay(nextSpellingDayToOpen);
+                            }}
+                            className="min-h-[46px] px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
+                          >
+                            <Unlock className="w-4 h-4" />
+                            <span>
+                              {effectiveMaxSpellingDay === 0
+                                ? 'فتح اليوم الأول يدويًا'
+                                : `فتح اليوم التالي (اليوم ${toArabicDigits(nextSpellingDayToOpen)})`}
+                            </span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-700">
+                        <CheckCircle2 className="w-5 h-5 shrink-0" />
+                        <span>تم فتح جميع أيام مادة التهجي العشرة لجميع الفصول الأربعة.</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 10 Days Status Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+                    {Array.from({ length: 10 }, (_, idx) => idx + 1).map((dayNum) => {
+                      const isOpen = dayNum <= effectiveMaxSpellingDay;
+                      const isNext = dayNum === nextSpellingDayToOpen;
+                      return (
+                        <div
+                          key={dayNum}
+                          data-supervisor-spelling-day={dayNum}
+                          data-spelling-day-status={isOpen ? 'open' : 'locked'}
+                          className={`p-4 rounded-2xl border-2 flex flex-col justify-between gap-2 ${
+                            isOpen
+                              ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                              : isNext
+                              ? 'bg-amber-50/50 border-amber-300 text-slate-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-sm tabular-nums">
+                              اليوم {toArabicDigits(dayNum)}
+                            </span>
+                            {isOpen ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            ) : (
+                              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-xs font-bold">
+                            {isOpen
+                              ? 'مفتوح للجميع'
+                              : isNext
+                              ? 'مغلق (التالي للفتح)'
+                              : 'مغلق'}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Phase 3 Spelling Statistics Panel (Mutually Exclusive 5 Buckets per Day & Classroom) */}
+                <div
+                  data-supervisor-spelling-stats="true"
+                  className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 space-y-5"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-base sm:text-lg font-extrabold text-slate-900 font-display flex items-center gap-2">
+                        <BarChart3 className="w-5 h-5 text-rose-600 shrink-0" />
+                        <span>
+                          إحصائيات مادة التهجي — اليوم {toArabicDigits(spellingStatsDay)}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        يُصنف كل طالب في حالة حصرية واحدة فقط لليوم المختار (مجموع الحالات الخمس يساوي إجمالي الطلاب).
+                      </p>
+                    </div>
+
+                    <select
+                      value={spellingStatsDay}
+                      onChange={(e) => setSpellingStatsDay(Number(e.target.value))}
+                      aria-label="اختيار يوم إحصائيات التهجي"
+                      className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                    >
+                      {Array.from({ length: 10 }, (_, idx) => idx + 1).map((d) => (
+                        <option key={d} value={d}>
+                          إحصائيات اليوم {toArabicDigits(d)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                      <div className="text-[11px] font-bold text-slate-500">
+                        إجمالي الطلاب
+                      </div>
+                      <div className="text-2xl font-black text-slate-900 mt-1">
+                        {toArabicDigits(spellingDayStats.totalStudents)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                      <div className="text-[11px] font-bold text-amber-800">
+                        بانتظار المراجعة
+                      </div>
+                      <div className="text-2xl font-black text-amber-700 mt-1">
+                        {toArabicDigits(spellingDayStats.pendingReviewCount)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-[11px] font-bold text-emerald-800">
+                        متقن
+                      </div>
+                      <div className="text-2xl font-black text-emerald-700 mt-1">
+                        {toArabicDigits(spellingDayStats.masteredCount)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
+                      <div className="text-[11px] font-bold text-sky-800">
+                        يحتاج تدريبًا
+                      </div>
+                      <div className="text-2xl font-black text-sky-700 mt-1">
+                        {toArabicDigits(spellingDayStats.needsPracticeCount)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200">
+                      <div className="text-[11px] font-bold text-rose-800">
+                        إعادة التسجيل
+                      </div>
+                      <div className="text-2xl font-black text-rose-700 mt-1">
+                        {toArabicDigits(spellingDayStats.reRecordRequestedCount)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-slate-100 border border-slate-200">
+                      <div className="text-[11px] font-bold text-slate-600">
+                        لم يُرسل
+                      </div>
+                      <div className="text-2xl font-black text-slate-700 mt-1">
+                        {toArabicDigits(spellingDayStats.notStartedCount)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-right text-xs tabular-nums">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <tr>
+                          <th className="py-2.5 px-3 font-bold">الفصل</th>
+                          <th className="py-2.5 px-3 font-bold">الطلاب</th>
+                          <th className="py-2.5 px-3 font-bold text-amber-800">بانتظار المراجعة</th>
+                          <th className="py-2.5 px-3 font-bold text-emerald-800">متقن</th>
+                          <th className="py-2.5 px-3 font-bold text-sky-800">يحتاج تدريبًا</th>
+                          <th className="py-2.5 px-3 font-bold text-rose-800">إعادة التسجيل</th>
+                          <th className="py-2.5 px-3 font-bold">لم يُرسل</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {CLASSROOM_LIST.map((cls) => {
+                          const row = spellingDayStats.byClassroom[cls.id];
+                          return (
+                            <tr key={cls.id} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-3 font-bold text-slate-900">
+                                {cls.name} ({cls.grade})
+                              </td>
+                              <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                                {toArabicDigits(row.totalStudents)}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-amber-700">
+                                {toArabicDigits(row.pendingReviewCount)}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-emerald-700">
+                                {toArabicDigits(row.masteredCount)}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-sky-700">
+                                {toArabicDigits(row.needsPracticeCount)}
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-rose-700">
+                                {toArabicDigits(row.reRecordRequestedCount)}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-600">
+                                {toArabicDigits(row.notStartedCount)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* TAB 1: ALL STUDENTS */}
             {activeTab === 'students' && (
@@ -1165,7 +1668,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                   >
                     <option value="all">كل الحالات</option>
                     <option value="pending_review">بانتظار المراجعة</option>
-                    <option value="teacher_approved">معتمد من المعلمة</option>
+                    <option value="teacher_approved">معتمد / متقن</option>
+                    <option value="needs_practice">يحتاج تدريبًا (التهجي)</option>
+                    <option value="re_record_requested">مطلوب إعادة التسجيل (التهجي)</option>
                     <option value="auto_approved">معتمد تلقائيًا</option>
                     <option value="not_started">لم يبدأ</option>
                   </select>
@@ -1182,13 +1687,17 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                   </div>
                 </div>
 
-                {!isManualReviewSubject && (
+                {!isManualReviewSubject ? (
                   <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-medium">
                     مادة <strong>{SUBJECTS[subjectFilter].name}</strong> تُصحح
                     تلقائيًا عبر الخادم ولا تقبل المراجعة أو الاعتماد اليدوي.
-                    للاعتماد الإشرافي، اختر مادة القرآن الكريم أو نور البيان.
+                    للمراجعة الإشرافية، اختر القرآن الكريم أو نور البيان أو التهجي.
                   </div>
-                )}
+                ) : isSpellingSubject ? (
+                  <div className="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200 text-rose-950 text-xs font-medium">
+                    مادة <strong>التهجي</strong> تدعم التقييم الإشرافي الثلاثي (متقن / يحتاج تدريبًا / إعادة التسجيل) مع حفظ جميع المحاولات السابقة ودون احتساب نجوم.
+                  </div>
+                ) : null}
 
                 <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
                   {filteredStudents.length === 0 ? (
@@ -1236,7 +1745,24 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             const returnBusy =
                               submittingKey ===
                               `${s.id}_${selectedDay}_${subjectFilter}_return_for_review`;
-                            const rowBusy = approveBusy || returnBusy;
+                            const masteredBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${subjectFilter}_mastered`;
+                            const needsPracticeBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${subjectFilter}_needs_practice`;
+                            const reRecordBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${subjectFilter}_re_record`;
+                            const rowBusy =
+                              approveBusy ||
+                              returnBusy ||
+                              masteredBusy ||
+                              needsPracticeBusy ||
+                              reRecordBusy;
+                            const spellingAttempts = isSpellingSubject
+                              ? task.attempts ?? []
+                              : [];
 
                             return (
                               <tr key={s.id} className="hover:bg-slate-50">
@@ -1272,6 +1798,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                       task.status === 'teacher_approved' ||
                                       task.status === 'auto_approved'
                                         ? 'text-emerald-700'
+                                        : task.status === 'needs_practice'
+                                        ? 'text-sky-700'
+                                        : task.status === 're_record_requested'
+                                        ? 'text-rose-700'
                                         : task.status === 'pending_review'
                                         ? 'text-amber-700'
                                         : 'text-slate-500'
@@ -1284,9 +1814,24 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                       task.status === 'auto_approved') && (
                                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                     )}
-                                    {getStatusLabel(task.status)}
+                                    {task.status === 'needs_practice' && (
+                                      <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    {task.status === 're_record_requested' && (
+                                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    {isSpellingSubject && task.spellingEvaluation
+                                      ? getSpellingEvaluationLabel(task.spellingEvaluation)
+                                      : getStatusLabel(task.status)}
                                   </span>
+                                  {isSpellingSubject &&
+                                    spellingAttempts.length > 0 && (
+                                      <div className="text-[11px] text-slate-500 tabular-nums">
+                                        المحاولات: {toArabicDigits(spellingAttempts.length)}
+                                      </div>
+                                    )}
                                   {isManualReviewSubject &&
+                                    !isSpellingSubject &&
                                     typeof task.awardedTier === 'number' &&
                                     task.awardedTier > 0 && (
                                       <div className="text-[11px] text-slate-500">
@@ -1308,7 +1853,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-3 px-4 align-top space-y-1.5 min-w-[210px]">
+                                <td className="py-3 px-4 align-top space-y-1.5 min-w-[230px]">
                                   {isManualReviewSubject &&
                                     task.recording?.hasRecording && (
                                       <div className="space-y-1">
@@ -1351,6 +1896,59 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         )}
                                       </div>
                                     )}
+                                  {isSpellingSubject &&
+                                    spellingAttempts.length > 0 && (
+                                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                                        <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                                          <History className="w-3 h-3" />
+                                          <span>سجل المحاولات ({toArabicDigits(spellingAttempts.length)})</span>
+                                        </div>
+                                        {spellingAttempts.map((att) => {
+                                          const attKey = `${s.id}_${selectedDay}_spelling_att${att.attemptNumber}`;
+                                          const attPlaying =
+                                            playbackState.status === 'playing' &&
+                                            playbackState.key === attKey;
+                                          const attLoading =
+                                            playbackState.status === 'loading' &&
+                                            playbackState.key === attKey;
+                                          return (
+                                            <div
+                                              key={att.attemptNumber}
+                                              className="flex items-center justify-between gap-1 text-[11px]"
+                                            >
+                                              <button
+                                                type="button"
+                                                disabled={attLoading}
+                                                onClick={() =>
+                                                  void handleTogglePlay(
+                                                    s.id,
+                                                    att.attemptNumber
+                                                  )
+                                                }
+                                                className="inline-flex items-center gap-1 font-bold text-teal-800 hover:text-teal-950 cursor-pointer"
+                                              >
+                                                {attLoading ? (
+                                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                                ) : attPlaying ? (
+                                                  <Square className="w-3 h-3" />
+                                                ) : (
+                                                  <Volume2 className="w-3 h-3" />
+                                                )}
+                                                <span>
+                                                  محاولة {toArabicDigits(att.attemptNumber)} (
+                                                  {toArabicDigits(Math.round(att.durationSec))}ث)
+                                                </span>
+                                              </button>
+                                              {att.evaluation && (
+                                                <span className="text-slate-500 font-semibold">
+                                                  {getSpellingEvaluationLabel(att.evaluation)}
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   {isManualReviewSubject ? (
                                     <input
                                       type="text"
@@ -1384,6 +1982,53 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                     <span className="text-xs text-slate-400">
                                       لم يرسل الطالب بعد
                                     </span>
+                                  ) : isSpellingSubject ? (
+                                    <div className="flex flex-col items-stretch gap-1 min-w-[130px]">
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleSupervisorDecision(s, 'mastered')
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {masteredBusy && (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        )}
+                                        متقن
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleSupervisorDecision(
+                                            s,
+                                            'needs_practice'
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {needsPracticeBusy && (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        )}
+                                        يحتاج تدريبًا
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleSupervisorDecision(s, 're_record')
+                                        }
+                                        className="px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-800 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {reRecordBusy ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <RefreshCw className="w-3 h-3" />
+                                        )}
+                                        إعادة التسجيل
+                                      </button>
+                                    </div>
                                   ) : (
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <button
@@ -1643,6 +2288,33 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             </div>
                           ) : (
                             <div className="space-y-2">
+                              {tSummary &&
+                                staff.subjects.some(
+                                  (sub) => !tSummary.teacher.subjects.includes(sub)
+                                ) && (
+                                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+                                    تحتاج مزامنة صلاحية التهجي مع الخادم
+                                  </div>
+                                )}
+                              <button
+                                type="button"
+                                data-sync-teacher-claims={staff.id}
+                                disabled={
+                                  teacherActionLoading ||
+                                  syncingTeacherId === staff.id
+                                }
+                                onClick={() =>
+                                  void handleSyncTeacherClaims(staff.id, staff.name)
+                                }
+                                className="w-full py-2 rounded-2xl bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold text-xs hover:bg-indigo-100 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                {syncingTeacherId === staff.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                )}
+                                مزامنة الصلاحيات
+                              </button>
                               <button
                                 disabled={teacherActionLoading}
                                 onClick={() => handleResetTeacherPassword(staff.id, staff.name)}
@@ -1819,20 +2491,25 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             {' · '}
                             <span
                               className={
-                                ev.decision === 'approve'
+                                ev.decision === 'approve' ||
+                                ev.decision === 'mastered'
                                   ? 'text-emerald-700 font-bold'
+                                  : ev.decision === 'needs_practice'
+                                  ? 'text-sky-700 font-bold'
+                                  : ev.decision === 're_record'
+                                  ? 'text-rose-700 font-bold'
                                   : 'text-amber-700 font-bold'
                               }
                             >
-                              {ev.decision === 'approve'
-                                ? 'اعتماد'
-                                : 'إعادة للمراجعة'}
+                              {getSupervisorDecisionLabel(ev.decision)}
                             </span>
                             {ev.teacherNote ? ` · ${ev.teacherNote}` : ''}
                           </div>
                           <div className="text-slate-500 tabular-nums">
                             {ev.reviewedBy} ·{' '}
-                            {ev.starsAwarded > 0
+                            {ev.subjectId === 'spelling'
+                              ? 'تقييم التهجي'
+                              : ev.starsAwarded > 0
                               ? `+${toArabicDigits(ev.starsAwarded)} نجمة اعتماد`
                               : 'دون تكرار نجوم'}
                             {' · '}
@@ -1905,6 +2582,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                   item.status === 'teacher_approved' ||
                                   item.status === 'auto_approved'
                                     ? 'text-emerald-700 font-bold'
+                                    : item.status === 'needs_practice'
+                                    ? 'text-sky-700 font-bold'
+                                    : item.status === 're_record_requested'
+                                    ? 'text-rose-700 font-bold'
                                     : 'text-amber-700 font-bold'
                                 }
                               >
@@ -1944,7 +2625,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             )}
                           </div>
                           <div className="text-xs text-slate-500 tabular-nums shrink-0">
-                            المستوى: {toArabicDigits(item.awardedTier)} / ٢
+                            {item.subjectId === 'spelling'
+                              ? `المحاولات: ${toArabicDigits(item.attemptCount ?? 0)}`
+                              : `المستوى: ${toArabicDigits(item.awardedTier)} / ٢`}
                           </div>
                         </div>
                       ))}
@@ -1963,6 +2646,14 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           visibleSubjects={ALL_SUBJECT_IDS}
           playbackState={playbackState}
           onClose={() => setDetailStudentId(null)}
+        />
+      )}
+
+      {canAccessVoiceTesting && (
+        <VoiceTestingDrawer
+          isOpen={showVoiceDrawer}
+          actor={supervisor}
+          onClose={() => setShowVoiceDrawer(false)}
         />
       )}
     </div>

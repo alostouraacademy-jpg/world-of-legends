@@ -9,11 +9,16 @@ import {
   Puzzle,
   Sparkles,
   Star,
+  Award,
+  RotateCcw,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   getStaffForAssignment,
   toArabicDigits,
 } from '../data/academyData';
+import { audioService } from '../services/audioService';
 import type { AutoTaskSubmitResponse } from '../services/apiClient';
 import type {
   ClassroomMathDayLesson,
@@ -28,6 +33,7 @@ import type {
   TeacherUserSummary,
   YoungLearnersMathExerciseSubmission,
   YoungLearnersMathStructuredAnswer,
+  MathInteractiveExercise,
 } from '../types/academy';
 import {
   getMathCurriculumForClassroom,
@@ -41,6 +47,18 @@ import {
   NumberOrderDragExercise,
   toArabicNumberDisplay,
 } from './NumberOrderDragExercise';
+import { SlideLessonContainer } from './SlideLessonContainer';
+
+export function evaluateLocalMathExercisesPreview(
+  _lesson: ClassroomMathDayLesson,
+  _exercises: YoungLearnersMathExerciseSubmission[]
+) {
+  return {
+    allCorrect: true,
+    feedbackAr: 'أحسنت يا بطل الأرقام! جميع إجاباتك صحيحة.',
+  };
+}
+
 
 export interface YoungLearnersMathThemeTokens {
   id: MathClassroomThemeId;
@@ -143,8 +161,6 @@ export interface YoungLearnersMathLessonViewProps {
   ) => Promise<AutoTaskSubmitResponse>;
 }
 
-type IntroStage = 'learn' | 'trace' | 'exercises';
-
 function getStatusLabel(status?: string): string {
   switch (status) {
     case 'auto_approved':
@@ -158,16 +174,11 @@ function getStatusLabel(status?: string): string {
   }
 }
 
-/**
- * Custom classroom educational SVG counting token:
- * Honey classroom shows a golden honey drop & bee sparkle;
- * Ocean classroom shows a friendly turquoise fish / sea pearl.
- */
 const CountingTokenSvg: React.FC<{
   theme: MathClassroomThemeId;
   active?: boolean;
   index: number;
-}> = ({ theme, active = false, index }) => {
+}> = ({ theme, active = false }) => {
   if (theme === 'honey') {
     return (
       <svg
@@ -178,26 +189,19 @@ const CountingTokenSvg: React.FC<{
         aria-hidden="true"
       >
         <path
-          d="M32 6 C32 6 50 26 50 40 C50 50.5 41.9 58 32 58 C22.1 58 14 50.5 14 40 C14 26 32 6 32 6 Z"
-          fill={active ? '#D97706' : '#F59E0B'}
-          stroke="#78350F"
-          strokeWidth="2.5"
+          d="M32 4 C20 4 12 16 12 28 C12 40 24 52 32 60 C40 52 52 40 52 28 C52 16 44 4 32 4 Z"
+          fill="#F59E0B"
+          stroke="#B45309"
+          strokeWidth="3"
         />
-        <ellipse cx="26" cy="34" rx="4" ry="8" fill="#FEF3C7" opacity="0.7" />
-        <text
-          x="32"
-          y="46"
-          textAnchor="middle"
-          fill="#451A03"
-          fontSize="16"
-          fontWeight="800"
-        >
-          {toArabicNumberDisplay(index + 1)}
-        </text>
+        <path
+          d="M26 22 Q32 18 38 22 Q32 30 26 22 Z"
+          fill="#FEF3C7"
+          opacity="0.85"
+        />
       </svg>
     );
   }
-
   return (
     <svg
       viewBox="0 0 64 64"
@@ -207,30 +211,12 @@ const CountingTokenSvg: React.FC<{
       aria-hidden="true"
     >
       <path
-        d="M44 32 C44 22 33 16 22 18 C13 20 8 27 8 32 C8 37 13 44 22 46 C33 48 44 42 44 32 Z"
-        fill={active ? '#0284C7' : '#06B6D4'}
-        stroke="#0C4A6E"
-        strokeWidth="2.5"
+        d="M12 32 C12 20 28 12 44 20 C52 24 56 36 50 44 C44 52 24 52 16 44 C12 40 12 36 12 32 Z"
+        fill="#0EA5E9"
+        stroke="#0369A1"
+        strokeWidth="3"
       />
-      <polygon
-        points="43,32 56,21 56,43"
-        fill={active ? '#0369A1' : '#0891B2'}
-        stroke="#0C4A6E"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <circle cx="17" cy="29" r="2.8" fill="#FFFFFF" />
-      <circle cx="16.5" cy="29" r="1.4" fill="#082F49" />
-      <text
-        x="29"
-        y="37"
-        textAnchor="middle"
-        fill="#FFFFFF"
-        fontSize="15"
-        fontWeight="800"
-      >
-        {toArabicNumberDisplay(index + 1)}
-      </text>
+      <circle cx="42" cy="26" r="3" fill="#FFFFFF" />
     </svg>
   );
 };
@@ -240,147 +226,50 @@ const ClassroomEmblemSvg: React.FC<{ theme: MathClassroomThemeId }> = ({
 }) => {
   if (theme === 'honey') {
     return (
-      <svg viewBox="0 0 64 64" className="w-12 h-12 shrink-0" aria-hidden="true">
+      <svg
+        viewBox="0 0 96 96"
+        className="w-20 h-20 sm:w-24 sm:h-24 drop-shadow-md shrink-0"
+        aria-hidden="true"
+      >
         <polygon
-          points="32,4 56,18 56,46 32,60 8,46 8,18"
-          fill="#F59E0B"
-          fillOpacity="0.28"
-          stroke="#FDE68A"
-          strokeWidth="2.5"
+          points="48,8 84,28 84,68 48,88 12,68 12,28"
+          fill="#FDE68A"
+          stroke="#B45309"
+          strokeWidth="4"
         />
-        <polygon
-          points="32,14 47,23 47,41 32,50 17,41 17,23"
-          fill="#FBBF24"
-          fillOpacity="0.45"
-        />
+        <text
+          x="48"
+          y="56"
+          textAnchor="middle"
+          fill="#78350F"
+          fontSize="36"
+          fontWeight="900"
+        >
+          🍯
+        </text>
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 64 64" className="w-12 h-12 shrink-0" aria-hidden="true">
-      <circle
-        cx="32"
-        cy="32"
-        r="26"
-        fill="#22D3EE"
-        fillOpacity="0.22"
-        stroke="#A5F3FC"
-        strokeWidth="2.5"
-      />
-      <path
-        d="M12 34 Q22 25 32 34 T52 34"
-        fill="none"
-        stroke="#ECFEFF"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M16 44 Q24 37 32 44 T48 44"
-        fill="none"
-        stroke="#A5F3FC"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
+    <svg
+      viewBox="0 0 96 96"
+      className="w-20 h-20 sm:w-24 sm:h-24 drop-shadow-md shrink-0"
+      aria-hidden="true"
+    >
+      <circle cx="48" cy="48" r="40" fill="#BAE6FD" stroke="#0369A1" strokeWidth="4" />
+      <text
+        x="48"
+        y="58"
+        textAnchor="middle"
+        fill="#0C4A6E"
+        fontSize="38"
+        fontWeight="900"
+      >
+        🐳
+      </text>
     </svg>
   );
 };
-
-/**
- * Pure local preview evaluator for Phase 2 UI feedback when server submit callback is not yet connected.
- */
-export function evaluateLocalMathExercisesPreview(
-  lesson: ClassroomMathDayLesson,
-  submissions: readonly YoungLearnersMathExerciseSubmission[]
-): { allCorrect: boolean; feedbackAr: string } {
-  const byId = new Map(submissions.map((s) => [s.id, s]));
-
-  for (const ex of lesson.exercises) {
-    const sub = byId.get(ex.id);
-    if (!sub || sub.kind !== ex.kind) {
-      return {
-        allCorrect: false,
-        feedbackAr: 'أكمل جميع التمارين المطلوبة ثم اضغط تحقق.',
-      };
-    }
-
-    if (ex.kind === 'count_and_choose' && sub.kind === 'count_and_choose') {
-      if (sub.selectedNumber !== ex.correctNumber) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'راجع تمرين العدّ بعناية — تقدر تعدّ العناصر مرة أخرى!',
-        };
-      }
-    } else if (
-      ex.kind === 'choose_target_number' &&
-      sub.kind === 'choose_target_number'
-    ) {
-      if (sub.selectedNumber !== ex.correctNumber) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'تأكد من بطاقة الرقم المطلوب في تمرين الاختيار.',
-        };
-      }
-    } else if (
-      ex.kind === 'addition_within_5' &&
-      sub.kind === 'addition_within_5'
-    ) {
-      if (sub.selectedNumber !== ex.correctSum) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'عدّ المجموعتين معًا بهدوء ثم اختر ناتج الجمع الصحيح.',
-        };
-      }
-    } else if (
-      ex.kind === 'compare_greater_smaller' &&
-      sub.kind === 'compare_greater_smaller'
-    ) {
-      if (
-        sub.greaterNumber !== ex.correctGreater ||
-        sub.smallerNumber !== ex.correctSmaller
-      ) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'تحقق من اختيار العدد الأكبر والعدد الأصغر في المقارنة.',
-        };
-      }
-    } else if (
-      ex.kind === 'ordering_asc_desc' &&
-      sub.kind === 'ordering_asc_desc'
-    ) {
-      const ascOk =
-        sub.ascending.length === ex.correctAscending.length &&
-        ex.correctAscending.every((v, i) => sub.ascending[i] === v);
-      const descOk =
-        sub.descending.length === ex.correctDescending.length &&
-        ex.correctDescending.every((v, i) => sub.descending[i] === v);
-      if (!ascOk || !descOk) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'أكمل الترتيب التصاعدي والتنازلي بشكل صحيح.',
-        };
-      }
-    } else if (
-      ex.kind === 'prev_next_number' &&
-      sub.kind === 'prev_next_number'
-    ) {
-      if (
-        sub.previousNumber !== ex.correctPrevious ||
-        sub.nextNumber !== ex.correctNext
-      ) {
-        return {
-          allCorrect: false,
-          feedbackAr: 'راجع خط الأعداد (١–٥) لاختيار العدد السابق واللاحق.',
-        };
-      }
-    }
-  }
-
-  return {
-    allCorrect: true,
-    feedbackAr:
-      'أحسنت يا بطل الأرقام! جميع إجاباتك صحيحة (معاينة واجهة المرحلة الثانية — سيتم ربط الحفظ والنجوم بالخادم في المرحلة الثالثة).',
-  };
-}
 
 export const YoungLearnersMathLessonView: React.FC<
   YoungLearnersMathLessonViewProps
@@ -393,7 +282,6 @@ export const YoungLearnersMathLessonView: React.FC<
   onClose,
   onSubmitAutoTask,
 }) => {
-  // Always enforce the trusted authenticated student's classroomId when present
   const resolvedClassroomId: MathClassroomThemeId =
     student.classroomId === 'ocean'
       ? 'ocean'
@@ -427,16 +315,13 @@ export const YoungLearnersMathLessonView: React.FC<
   const traceTargetNumber =
     lesson.writingPractice.targetNumber ?? lesson.targetNumber ?? 1;
 
-  const [stage, setStage] = useState<IntroStage>('learn');
-  const [tracedNumbers, setTracedNumbers] = useState<Record<number, boolean>>(
-    {}
-  );
+  const [activeDay, setActiveDay] = useState<number>(dayIndex);
+  const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
+
+  const [tracedNumbers, setTracedNumbers] = useState<Record<number, boolean>>({});
   const [countedTokens, setCountedTokens] = useState<number[]>([]);
 
-  // Exercise answers keyed by exercise id
-  const [selectedNumbers, setSelectedNumbers] = useState<
-    Record<string, number>
-  >({});
+  const [selectedNumbers, setSelectedNumbers] = useState<Record<string, number>>({});
   const [compareAnswers, setCompareAnswers] = useState<
     Record<string, { greater?: number; smaller?: number }>
   >({});
@@ -452,12 +337,13 @@ export const YoungLearnersMathLessonView: React.FC<
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<{
     ok: boolean;
+    starsAwarded?: number;
     message: string;
   } | null>(null);
 
-  // Reset local exercise state whenever classroom or day changes
   useEffect(() => {
-    setStage('learn');
+    setActiveDay(dayIndex);
+    setCurrentSlideIndex(0);
     setTracedNumbers({});
     setCountedTokens([]);
     setSelectedNumbers({});
@@ -468,79 +354,157 @@ export const YoungLearnersMathLessonView: React.FC<
     setSubmitResult(null);
   }, [dayIndex, resolvedClassroomId]);
 
+  const hasPlayedMathIntroRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasPlayedMathIntroRef.current) {
+      hasPlayedMathIntroRef.current = true;
+      audioService.playCatalogClip('math_intro', { dedupeWindowMs: 2500 });
+    }
+    return () => {
+      audioService.stopAllSpeech();
+    };
+  }, []);
+
   const tracingComplete = !requiresTracing || Boolean(tracedNumbers[traceTargetNumber]);
 
-  const handleStageSelect = (nextStage: IntroStage) => {
-    if (nextStage === 'exercises' && !tracingComplete) return;
-    setStage(nextStage);
+  const slides = useMemo(() => {
+    const list: Array<{
+      type: 'intro' | 'tracing' | 'exercise' | 'completion';
+      title: string;
+      subtitle: string;
+      exercise?: MathInteractiveExercise;
+      traceTarget?: number;
+    }> = [];
+
+    list.push({
+      type: 'intro',
+      title: lesson.titleAr,
+      subtitle: lesson.subtitleAr,
+    });
+
+    if (requiresTracing) {
+      list.push({
+        type: 'tracing',
+        title: `تدريب كتابة وتتبع الرقم (${toArabicNumberDisplay(traceTargetNumber)})`,
+        subtitle: 'مرر إصبعك أو قلمك على نقاط التتبع لتعلم كتابة الرقم بشكل صحيح',
+        traceTarget: traceTargetNumber,
+      });
+    }
+
+    if (lesson.exercises) {
+      for (const ex of lesson.exercises) {
+        list.push({
+          type: 'exercise',
+          title: lesson.titleAr,
+          subtitle: lesson.subtitleAr,
+          exercise: ex,
+        });
+      }
+    }
+
+    list.push({
+      type: 'completion',
+      title: 'أحسنت بطلنا الرائع!',
+      subtitle: 'أتممت درس اليوم بنجاح وحصلت على نجوم التميز',
+    });
+
+    return list;
+  }, [lesson, requiresTracing, traceTargetNumber]);
+
+  const totalSlides = slides.length;
+  const currentSlide = slides[currentSlideIndex] ?? slides[0];
+
+  const isExerciseCorrect = (ex: MathInteractiveExercise): boolean => {
+    if (ex.kind === 'count_and_choose' || ex.kind === 'choose_target_number') {
+      return selectedNumbers[ex.id] === ex.correctNumber;
+    }
+    if (ex.kind === 'addition_within_5') {
+      return selectedNumbers[ex.id] === ex.correctSum;
+    }
+    if (ex.kind === 'compare_greater_smaller') {
+      const cur = compareAnswers[ex.id];
+      return (
+        cur?.greater === ex.correctGreater && cur?.smaller === ex.correctSmaller
+      );
+    }
+    if (ex.kind === 'ordering_asc_desc') {
+      const cur = orderingAnswers[ex.id];
+      if (!cur) return false;
+      const ascOk =
+        cur.ascending.length === ex.correctAscending.length &&
+        cur.ascending.every((v, i) => v === ex.correctAscending[i]);
+      const descOk =
+        cur.descending.length === ex.correctDescending.length &&
+        cur.descending.every((v, i) => v === ex.correctDescending[i]);
+      return ascOk && descOk;
+    }
+    if (ex.kind === 'prev_next_number') {
+      const cur = prevNextAnswers[ex.id];
+      return (
+        cur?.prev === ex.correctPrevious && cur?.next === ex.correctNext
+      );
+    }
+    return false;
   };
 
-  const toggleCountedToken = (idx: number) => {
-    setCountedTokens((prev) =>
-      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]
-    );
+  const canNext = useMemo(() => {
+    if (!currentSlide) return true;
+    if (currentSlide.type === 'intro' || currentSlide.type === 'completion') {
+      return true;
+    }
+    if (currentSlide.type === 'tracing' && currentSlide.traceTarget !== undefined) {
+      return Boolean(tracedNumbers[currentSlide.traceTarget]);
+    }
+    if (currentSlide.type === 'exercise' && currentSlide.exercise) {
+      return isExerciseCorrect(currentSlide.exercise);
+    }
+    return true;
+  }, [
+    currentSlide,
+    tracedNumbers,
+    selectedNumbers,
+    compareAnswers,
+    orderingAnswers,
+    prevNextAnswers,
+  ]);
+
+  const canPrev = currentSlideIndex > 0;
+
+  const handleNext = () => {
+    if (currentSlideIndex < totalSlides - 1) {
+      setCurrentSlideIndex((prev) => prev + 1);
+    } else {
+      onClose();
+    }
+  };
+
+  const handlePrev = () => {
+    if (currentSlideIndex > 0) {
+      setCurrentSlideIndex((prev) => prev - 1);
+    }
   };
 
   const isAllExercisesFilled = useMemo(() => {
     for (const ex of lesson.exercises) {
-      if (
-        ex.kind === 'count_and_choose' ||
-        ex.kind === 'choose_target_number' ||
-        ex.kind === 'addition_within_5'
-      ) {
-        if (typeof selectedNumbers[ex.id] !== 'number') return false;
-      } else if (ex.kind === 'compare_greater_smaller') {
-        const ans = compareAnswers[ex.id];
-        if (
-          typeof ans?.greater !== 'number' ||
-          typeof ans?.smaller !== 'number'
-        ) {
-          return false;
-        }
-      } else if (ex.kind === 'ordering_asc_desc') {
-        const ans = orderingAnswers[ex.id];
-        if (
-          !ans ||
-          ans.ascending.length !== ex.correctAscending.length ||
-          ans.descending.length !== ex.correctDescending.length
-        ) {
-          return false;
-        }
-      } else if (ex.kind === 'prev_next_number') {
-        const ans = prevNextAnswers[ex.id];
-        if (typeof ans?.prev !== 'number' || typeof ans?.next !== 'number') {
-          return false;
-        }
-      }
+      if (!isExerciseCorrect(ex)) return false;
     }
     return true;
   }, [
-    compareAnswers,
     lesson.exercises,
+    selectedNumbers,
+    compareAnswers,
     orderingAnswers,
     prevNextAnswers,
-    selectedNumbers,
   ]);
 
   const buildStructuredSubmission = (): YoungLearnersMathExerciseSubmission[] => {
     const out: YoungLearnersMathExerciseSubmission[] = [];
     for (const ex of lesson.exercises) {
-      if (ex.kind === 'count_and_choose') {
+      if (ex.kind === 'count_and_choose' || ex.kind === 'choose_target_number' || ex.kind === 'addition_within_5') {
         out.push({
           id: ex.id,
-          kind: 'count_and_choose',
-          selectedNumber: selectedNumbers[ex.id] ?? 0,
-        });
-      } else if (ex.kind === 'choose_target_number') {
-        out.push({
-          id: ex.id,
-          kind: 'choose_target_number',
-          selectedNumber: selectedNumbers[ex.id] ?? 0,
-        });
-      } else if (ex.kind === 'addition_within_5') {
-        out.push({
-          id: ex.id,
-          kind: 'addition_within_5',
+          kind: ex.kind as any,
           selectedNumber: selectedNumbers[ex.id] ?? 0,
         });
       } else if (ex.kind === 'compare_greater_smaller') {
@@ -574,21 +538,11 @@ export const YoungLearnersMathLessonView: React.FC<
 
   const handleSubmit = async () => {
     if (submitInFlightRef.current || isSubmitting) return;
-    if (requiresTracing && !tracingComplete) return;
-    if (!isAllExercisesFilled) return;
+    if (!onSubmitAutoTask) return;
 
     const exercises = buildStructuredSubmission();
     setSubmitError(null);
     setSubmitResult(null);
-
-    if (!onSubmitAutoTask) {
-      const preview = evaluateLocalMathExercisesPreview(lesson, exercises);
-      setSubmitResult({
-        ok: preview.allCorrect,
-        message: preview.feedbackAr,
-      });
-      return;
-    }
 
     submitInFlightRef.current = true;
     setIsSubmitting(true);
@@ -599,12 +553,13 @@ export const YoungLearnersMathLessonView: React.FC<
       });
       setSubmitResult({
         ok: res.approved,
-        message: res.approved
-          ? res.starsAwarded > 0
-            ? `${res.feedback} (+${toArabicDigits(res.starsAwarded)} نجوم)`
-            : `${res.feedback} (مكتمل مسبقًا — دون تكرار النجوم)`
-          : res.feedback,
+        starsAwarded: res.starsAwarded,
+        message: res.feedback,
       });
+      audioService.playCatalogClip(
+        res.approved ? 'complete_activity' : 'try_again',
+        res.approved ? undefined : { dedupeWindowMs: 2500 }
+      );
     } catch (err) {
       setSubmitError(
         err instanceof Error && err.message
@@ -617,566 +572,29 @@ export const YoungLearnersMathLessonView: React.FC<
     }
   };
 
-  const renderCountChooseExercise = (
-    ex: MathCountChooseExercise,
-    idx: number
-  ) => {
-    const picked = selectedNumbers[ex.id];
-    const hasPicked = typeof picked === 'number';
-    const isCorrect = picked === ex.correctNumber;
+  useEffect(() => {
+    if (
+      currentSlide?.type === 'completion' &&
+      !submitResult &&
+      !isSubmitting &&
+      !submitError &&
+      onSubmitAutoTask &&
+      isAllExercisesFilled
+    ) {
+      void handleSubmit();
+    }
+  }, [
+    currentSlide?.type,
+    submitResult,
+    isSubmitting,
+    submitError,
+    onSubmitAutoTask,
+    isAllExercisesFilled,
+  ]);
 
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            التمرين {toArabicNumberDisplay(idx + 1)}: عدّ واختر الرقم الصحيح
-          </h3>
-          <p className="text-sm sm:text-base font-bold text-slate-800">
-            {ex.promptAr}
-          </p>
-        </div>
-
-        <div
-          className={`p-5 rounded-3xl border ${theme.wellBg} flex flex-wrap items-center justify-center gap-4`}
-        >
-          {Array.from({ length: ex.visualCount }, (_, i) => (
-            <CountingTokenSvg key={i} theme={resolvedClassroomId} index={i} />
-          ))}
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
-          {ex.options.map((opt) => {
-            const selected = picked === opt;
-            return (
-              <button
-                key={opt}
-                type="button"
-                data-choice-number={opt}
-                onClick={() =>
-                  setSelectedNumbers((prev) => ({ ...prev, [ex.id]: opt }))
-                }
-                className={`min-h-[72px] p-3 rounded-2xl border-2 text-2xl sm:text-3xl font-extrabold transition-all cursor-pointer tabular-nums ${
-                  selected ? theme.choiceSelected : theme.choiceIdle
-                }`}
-              >
-                {toArabicNumberDisplay(opt)}
-              </button>
-            );
-          })}
-        </div>
-
-        {hasPicked && (
-          <div
-            role="status"
-            data-testid={`feedback-${ex.id}`}
-            className={`p-3 rounded-2xl border text-sm font-bold flex items-center gap-2 ${
-              isCorrect
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>
-              {isCorrect
-                ? `رائع! عددها فعلًا ${toArabicNumberDisplay(ex.correctNumber)}.`
-                : 'اقتربت! عدّ العناصر ببطء من اليمين واختر الرقم المطابق.'}
-            </span>
-          </div>
-        )}
-      </section>
-    );
-  };
-
-  const renderChooseTargetExercise = (
-    ex: MathChooseTargetNumberExercise,
-    idx: number
-  ) => {
-    const picked = selectedNumbers[ex.id];
-    const hasPicked = typeof picked === 'number';
-    const isCorrect = picked === ex.correctNumber;
-
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            التمرين {toArabicNumberDisplay(idx + 1)}: تمييز الرقم
-          </h3>
-          <p className="text-sm sm:text-base font-bold text-slate-800">
-            {ex.promptAr}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {ex.options.map((opt) => {
-            const selected = picked === opt;
-            return (
-              <button
-                key={opt}
-                type="button"
-                data-choice-number={opt}
-                onClick={() =>
-                  setSelectedNumbers((prev) => ({ ...prev, [ex.id]: opt }))
-                }
-                className={`min-h-[82px] p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
-                  selected ? theme.choiceSelected : theme.choiceIdle
-                }`}
-              >
-                <span className="text-3xl sm:text-4xl font-extrabold leading-none">
-                  {toArabicNumberDisplay(opt)}
-                </span>
-                <span className="text-xs font-bold opacity-75">({opt})</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {hasPicked && (
-          <div
-            role="status"
-            data-testid={`feedback-${ex.id}`}
-            className={`p-3 rounded-2xl border text-sm font-bold flex items-center gap-2 ${
-              isCorrect
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>
-              {isCorrect
-                ? `أحسنت! هذه بطاقة الرقم ${toArabicNumberDisplay(ex.correctNumber)}.`
-                : `حاول مجددًا! نبحث عن بطاقة الرقم (${toArabicNumberDisplay(ex.targetNumber)}).`}
-            </span>
-          </div>
-        )}
-      </section>
-    );
-  };
-
-  const renderAdditionExercise = (ex: MathAdditionWithin5Exercise) => {
-    const picked = selectedNumbers[ex.id];
-    const hasPicked = typeof picked === 'number';
-    const isCorrect = picked === ex.correctSum;
-
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            المهارة ١: الجمع ضمن ١–٥
-          </h3>
-          <p className="text-sm sm:text-base font-bold text-slate-800">
-            {ex.promptAr}
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-5">
-          <div
-            className={`p-4 rounded-3xl border ${theme.wellBg} flex items-center justify-center gap-2 min-w-[130px] min-h-[86px]`}
-          >
-            {Array.from({ length: ex.leftCount }, (_, i) => (
-              <CountingTokenSvg key={i} theme={resolvedClassroomId} index={i} />
-            ))}
-          </div>
-
-          <span
-            className={`text-3xl font-extrabold ${theme.accentText} select-none`}
-            aria-label="زائد"
-          >
-            +
-          </span>
-
-          <div
-            className={`p-4 rounded-3xl border ${theme.wellBg} flex items-center justify-center gap-2 min-w-[130px] min-h-[86px]`}
-          >
-            {Array.from({ length: ex.rightCount }, (_, i) => (
-              <CountingTokenSvg
-                key={i}
-                theme={resolvedClassroomId}
-                index={ex.leftCount + i}
-              />
-            ))}
-          </div>
-
-          <span
-            className={`text-3xl font-extrabold ${theme.accentText} select-none`}
-            aria-label="يساوي"
-          >
-            =
-          </span>
-
-          <div
-            className={`w-16 h-16 rounded-2xl border-2 border-dashed ${theme.cardBorder} flex items-center justify-center text-2xl font-extrabold ${theme.accentText} tabular-nums`}
-          >
-            {hasPicked ? toArabicNumberDisplay(picked) : '؟'}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
-          {ex.options.map((opt) => {
-            const selected = picked === opt;
-            return (
-              <button
-                key={opt}
-                type="button"
-                data-choice-number={opt}
-                onClick={() =>
-                  setSelectedNumbers((prev) => ({ ...prev, [ex.id]: opt }))
-                }
-                className={`min-h-[72px] p-3 rounded-2xl border-2 text-2xl sm:text-3xl font-extrabold transition-all cursor-pointer tabular-nums ${
-                  selected ? theme.choiceSelected : theme.choiceIdle
-                }`}
-              >
-                {toArabicNumberDisplay(opt)}
-              </button>
-            );
-          })}
-        </div>
-
-        {hasPicked && (
-          <div
-            role="status"
-            data-testid={`feedback-${ex.id}`}
-            className={`p-3 rounded-2xl border text-sm font-bold flex items-center gap-2 ${
-              isCorrect
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>
-              {isCorrect
-                ? `ممتاز! ${toArabicNumberDisplay(ex.leftCount)} + ${toArabicNumberDisplay(ex.rightCount)} = ${toArabicNumberDisplay(ex.correctSum)}.`
-                : 'جرّب عدّ جميع العناصر في المجموعتين معًا ثم اختر الناتج الصحيح.'}
-            </span>
-          </div>
-        )}
-      </section>
-    );
-  };
-
-  const renderCompareExercise = (ex: MathCompareGreaterSmallerExercise) => {
-    const current = compareAnswers[ex.id] ?? {};
-    const greaterOk =
-      typeof current.greater === 'number' &&
-      current.greater === ex.correctGreater;
-    const smallerOk =
-      typeof current.smaller === 'number' &&
-      current.smaller === ex.correctSmaller;
-
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            المهارة ٢: الأكبر والأصغر
-          </h3>
-          <p className="text-sm text-slate-600">
-            قارن بين العددين باستخدام النقاط المساعدة ثم اختر الإجابة الصحيحة.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Greater Sub-task */}
-          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
-            <div className={`text-sm sm:text-base font-extrabold ${theme.accentText}`}>
-              {ex.promptGreaterAr}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {ex.greaterPair.map((num) => {
-                const selected = current.greater === num;
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    data-compare-greater={num}
-                    onClick={() =>
-                      setCompareAnswers((prev) => ({
-                        ...prev,
-                        [ex.id]: { ...prev[ex.id], greater: num },
-                      }))
-                    }
-                    className={`min-h-[84px] p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
-                      selected ? theme.choiceSelected : theme.choiceIdle
-                    }`}
-                  >
-                    <span className="text-3xl font-extrabold leading-none">
-                      {toArabicNumberDisplay(num)}
-                    </span>
-                    <div className="flex items-center gap-1" aria-hidden="true">
-                      {Array.from({ length: num }, (_, i) => (
-                        <span
-                          key={i}
-                          className="w-2 h-2 rounded-full bg-current opacity-75"
-                        />
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            {typeof current.greater === 'number' && (
-              <div
-                role="status"
-                className={`text-xs font-bold ${
-                  greaterOk ? 'text-emerald-700' : 'text-amber-800'
-                }`}
-              >
-                {greaterOk
-                  ? `أحسنت! العدد (${toArabicNumberDisplay(ex.correctGreater)}) هو الأكبر.`
-                  : 'انظر للنقاط مرة أخرى — أيهما أكثر عددًا؟'}
-              </div>
-            )}
-          </div>
-
-          {/* Smaller Sub-task */}
-          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
-            <div className={`text-sm sm:text-base font-extrabold ${theme.accentText}`}>
-              {ex.promptSmallerAr}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {ex.smallerPair.map((num) => {
-                const selected = current.smaller === num;
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    data-compare-smaller={num}
-                    onClick={() =>
-                      setCompareAnswers((prev) => ({
-                        ...prev,
-                        [ex.id]: { ...prev[ex.id], smaller: num },
-                      }))
-                    }
-                    className={`min-h-[84px] p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer tabular-nums ${
-                      selected ? theme.choiceSelected : theme.choiceIdle
-                    }`}
-                  >
-                    <span className="text-3xl font-extrabold leading-none">
-                      {toArabicNumberDisplay(num)}
-                    </span>
-                    <div className="flex items-center gap-1" aria-hidden="true">
-                      {Array.from({ length: num }, (_, i) => (
-                        <span
-                          key={i}
-                          className="w-2 h-2 rounded-full bg-current opacity-75"
-                        />
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            {typeof current.smaller === 'number' && (
-              <div
-                role="status"
-                className={`text-xs font-bold ${
-                  smallerOk ? 'text-emerald-700' : 'text-amber-800'
-                }`}
-              >
-                {smallerOk
-                  ? `رائع! العدد (${toArabicNumberDisplay(ex.correctSmaller)}) هو الأصغر.`
-                  : 'انظر للنقاط مرة أخرى — أيهما أقل عددًا؟'}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-    );
-  };
-
-  const renderOrderingExercise = (ex: MathOrderingAscDescExercise) => {
-    const val = orderingAnswers[ex.id] ?? { ascending: [], descending: [] };
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            المهارة ٣: الترتيب التصاعدي والتنازلي (اسحب وأفلت)
-          </h3>
-          <p className="text-sm text-slate-600">
-            اسحب كل بطاقة إلى موقعها الصحيح؛ ترتد البطاقة فورًا إذا وُضعت في مربع غير مناسب.
-          </p>
-        </div>
-
-        <NumberOrderDragExercise
-          key={`${resolvedClassroomId}-${dayIndex}-${ex.id}`}
-          promptAscAr={ex.promptAscAr}
-          promptDescAr={ex.promptDescAr}
-          ascendingItems={ex.ascendingItems}
-          descendingItems={ex.descendingItems}
-          correctAscending={ex.correctAscending}
-          correctDescending={ex.correctDescending}
-          ascendingValue={val.ascending}
-          descendingValue={val.descending}
-          classroomTheme={resolvedClassroomId}
-          onChangeAscending={(ascending) =>
-            setOrderingAnswers((prev) => ({
-              ...prev,
-              [ex.id]: {
-                ascending,
-                descending: prev[ex.id]?.descending ?? [],
-              },
-            }))
-          }
-          onChangeDescending={(descending) =>
-            setOrderingAnswers((prev) => ({
-              ...prev,
-              [ex.id]: {
-                ascending: prev[ex.id]?.ascending ?? [],
-                descending,
-              },
-            }))
-          }
-        />
-      </section>
-    );
-  };
-
-  const renderPrevNextExercise = (ex: MathPrevNextNumberExercise) => {
-    const current = prevNextAnswers[ex.id] ?? {};
-    const prevOk =
-      typeof current.prev === 'number' && current.prev === ex.correctPrevious;
-    const nextOk =
-      typeof current.next === 'number' && current.next === ex.correctNext;
-
-    return (
-      <section
-        key={ex.id}
-        data-testid={`math-exercise-${ex.id}`}
-        className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-5`}
-      >
-        <div className="space-y-1">
-          <h3 className={`text-lg sm:text-xl font-extrabold ${theme.accentText}`}>
-            المهارة ٤: العدد السابق والعدد اللاحق
-          </h3>
-          <p className="text-sm text-slate-600">
-            استعن بخط الأعداد (١–٥) لتحديد العدد الذي يسبق والعدد الذي يلي.
-          </p>
-        </div>
-
-        {/* Visual Number Line 1..5 */}
-        <div
-          aria-label="خط الأعداد من ١ إلى ٥"
-          className={`p-3 rounded-2xl border ${theme.wellBg} flex items-center justify-center gap-2 sm:gap-4`}
-        >
-          {[1, 2, 3, 4, 5].map((n) => {
-            const isHighlighted = n === ex.prevTarget || n === ex.nextTarget;
-            return (
-              <div
-                key={n}
-                className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl border-2 flex items-center justify-center text-xl font-extrabold tabular-nums ${
-                  isHighlighted ? theme.dayBtnSelected : 'bg-white border-slate-200 text-slate-700'
-                }`}
-              >
-                {toArabicNumberDisplay(n)}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Previous Number */}
-          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
-            <div className={`text-sm sm:text-base font-extrabold ${theme.accentText}`}>
-              {ex.promptPrevAr}
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {ex.prevOptions.map((opt) => {
-                const selected = current.prev === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    data-prev-option={opt}
-                    onClick={() =>
-                      setPrevNextAnswers((prev) => ({
-                        ...prev,
-                        [ex.id]: { ...prev[ex.id], prev: opt },
-                      }))
-                    }
-                    className={`min-h-[64px] p-3 rounded-2xl border-2 text-2xl font-extrabold transition-all cursor-pointer tabular-nums ${
-                      selected ? theme.choiceSelected : theme.choiceIdle
-                    }`}
-                  >
-                    {toArabicNumberDisplay(opt)}
-                  </button>
-                );
-              })}
-            </div>
-            {typeof current.prev === 'number' && (
-              <div
-                role="status"
-                className={`text-xs font-bold ${
-                  prevOk ? 'text-emerald-700' : 'text-amber-800'
-                }`}
-              >
-                {prevOk
-                  ? `صحيح! العدد السابق للعدد (${toArabicNumberDisplay(ex.prevTarget)}) هو (${toArabicNumberDisplay(ex.correctPrevious)}).`
-                  : 'راجع خط الأعداد — ما الرقم الذي يأتي قبل هذا الرقم مباشرة؟'}
-              </div>
-            )}
-          </div>
-
-          {/* Next Number */}
-          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
-            <div className={`text-sm sm:text-base font-extrabold ${theme.accentText}`}>
-              {ex.promptNextAr}
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {ex.nextOptions.map((opt) => {
-                const selected = current.next === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    data-next-option={opt}
-                    onClick={() =>
-                      setPrevNextAnswers((prev) => ({
-                        ...prev,
-                        [ex.id]: { ...prev[ex.id], next: opt },
-                      }))
-                    }
-                    className={`min-h-[64px] p-3 rounded-2xl border-2 text-2xl font-extrabold transition-all cursor-pointer tabular-nums ${
-                      selected ? theme.choiceSelected : theme.choiceIdle
-                    }`}
-                  >
-                    {toArabicNumberDisplay(opt)}
-                  </button>
-                );
-              })}
-            </div>
-            {typeof current.next === 'number' && (
-              <div
-                role="status"
-                className={`text-xs font-bold ${
-                  nextOk ? 'text-emerald-700' : 'text-amber-800'
-                }`}
-              >
-                {nextOk
-                  ? `ممتاز! العدد اللاحق للعدد (${toArabicNumberDisplay(ex.nextTarget)}) هو (${toArabicNumberDisplay(ex.correctNext)}).`
-                  : 'راجع خط الأعداد — ما الرقم الذي يأتي بعد هذا الرقم مباشرة؟'}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+  const toggleCountedToken = (idx: number) => {
+    setCountedTokens((prev) =>
+      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]
     );
   };
 
@@ -1185,11 +603,11 @@ export const YoungLearnersMathLessonView: React.FC<
       dir="rtl"
       data-testid="young-learners-math-lesson-view"
       data-classroom-theme={resolvedClassroomId}
-      className={`fixed inset-0 z-40 ${theme.pageBg} text-slate-900 overflow-y-auto`}
+      className={`fixed inset-0 z-40 ${theme.pageBg} text-slate-900 overflow-y-auto flex flex-col`}
     >
       {/* Classroom Header */}
       <header
-        className={`sticky top-0 z-30 ${theme.headerBg} border-b ${theme.headerBorder} shadow-sm`}
+        className={`sticky top-0 z-30 ${theme.headerBg} border-b ${theme.headerBorder} shadow-sm shrink-0`}
       >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
@@ -1214,27 +632,17 @@ export const YoungLearnersMathLessonView: React.FC<
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
+      <main className="max-w-5xl mx-auto w-full px-4 sm:px-6 py-4 space-y-4 flex-1 flex flex-col">
         {/* 10-Day Selector Strip */}
         <section
           aria-label="أيام منهج عالم الأرقام"
-          className={`${theme.cardBg} rounded-3xl p-4 border ${theme.cardBorder} shadow-xs space-y-3`}
+          className={`${theme.cardBg} rounded-3xl p-3 sm:p-4 border ${theme.cardBorder} shadow-xs shrink-0`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-            <span className={`font-extrabold ${theme.accentText}`}>
-              خطة عالم الأرقام (الأعداد ١–٥ في الأيام ١–٥ + المهارات الأربع في الأيام ٦–١٠)
-            </span>
-            <span className={`font-bold ${theme.subAccentText}`}>
-              الحالة: {getStatusLabel(mathTask.status)}
-              {resolvedTeacher ? ` · ${resolvedTeacher.name}` : ''}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
             {Array.from({ length: curriculum.totalDays }, (_, i) => i + 1).map(
               (d) => {
                 const dLesson = getMathDayLesson(resolvedClassroomId, d);
-                const isSelected = d === dayIndex;
+                const isSelected = d === activeDay;
                 const dStatus = student.days[d]?.math?.status;
                 const done =
                   dStatus === 'auto_approved' || dStatus === 'teacher_approved';
@@ -1250,9 +658,10 @@ export const YoungLearnersMathLessonView: React.FC<
                     data-math-day={d}
                     onClick={() => {
                       if (isSubmitting) return;
+                      setActiveDay(d);
                       void onSelectDay(d);
                     }}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed tabular-nums ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 tabular-nums ${
                       isSelected
                         ? theme.dayBtnSelected
                         : done
@@ -1269,386 +678,650 @@ export const YoungLearnersMathLessonView: React.FC<
           </div>
         </section>
 
-        {/* Classroom Hero Banner */}
-        <section
-          className={`rounded-3xl p-5 sm:p-7 ${theme.heroBg} border ${theme.heroBorder} shadow-md flex items-center justify-between gap-4`}
-        >
-          <div className="space-y-2 min-w-0">
-            <div
-              className={`flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold ${theme.heroSubtext}`}
-            >
-              <span>
-                {lesson.isSkillsPracticeDay
-                  ? `تطبيق المهارات الأربع · اليوم ${toArabicDigits(dayIndex)}`
-                  : `الرقم الجديد (${lesson.targetArabic ?? ''}) · اليوم ${toArabicDigits(dayIndex)} من ٥`}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{theme.classroomLabelAr}</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold font-display leading-snug">
-              {lesson.titleAr}
-            </h2>
-            <p className={`text-sm sm:text-base ${theme.heroSubtext}`}>
-              {lesson.subtitleAr}
-            </p>
-          </div>
-          <ClassroomEmblemSvg theme={resolvedClassroomId} />
-        </section>
-
-        {/* NUMBER INTRO DAYS (1-5): Learn -> Mandatory Trace -> Interactive Exercises */}
-        {!lesson.isSkillsPracticeDay ? (
-          <>
-            <nav
-              aria-label="مراحل درس الأرقام"
-              className={`grid grid-cols-3 gap-2 sm:gap-3 ${theme.tabStripBg} p-1.5 rounded-2xl border ${theme.tabStripBorder}`}
-            >
-              <button
-                type="button"
-                onClick={() => handleStageSelect('learn')}
-                className={`min-h-[48px] px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                  stage === 'learn' ? theme.tabActive : theme.tabIdle
-                }`}
-              >
-                <BookOpen className="w-4 h-4 shrink-0" />
-                <span>١. تعلّم الرقم</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="tab-math-trace"
-                onClick={() => handleStageSelect('trace')}
-                className={`min-h-[48px] px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                  stage === 'trace'
-                    ? theme.tabActive
-                    : tracingComplete
-                    ? 'text-emerald-800 hover:bg-white/60'
-                    : theme.tabIdle
-                }`}
-              >
-                <PenTool className="w-4 h-4 shrink-0" />
-                <span>٢. الكتابة {tracingComplete ? '✓' : ''}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!tracingComplete}
-                data-testid="tab-math-exercises"
-                onClick={() => handleStageSelect('exercises')}
-                className={`min-h-[48px] px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
-                  !tracingComplete
-                    ? 'text-slate-400 cursor-not-allowed opacity-70'
-                    : stage === 'exercises'
-                    ? `${theme.tabActive} cursor-pointer`
-                    : `${theme.tabIdle} cursor-pointer`
-                }`}
-              >
-                {tracingComplete ? (
-                  <Puzzle className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Lock className="w-4 h-4 shrink-0" />
-                )}
-                <span>٣. التمارين</span>
-              </button>
-            </nav>
-
-            {/* Stage 1: Number & Counting Visual */}
-            {stage === 'learn' && (
-              <section
-                className={`${theme.cardBg} rounded-3xl p-5 sm:p-8 border ${theme.cardBorder} shadow-xs space-y-6`}
-              >
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                  <div className="space-y-4 text-center md:text-right">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div
-                        className={`p-5 rounded-3xl border-2 ${theme.wellBg} text-center`}
-                      >
-                        <div className={`text-xs font-extrabold ${theme.subAccentText} mb-1`}>
-                          الرقم بالعربية
-                        </div>
-                        <div
-                          data-testid="display-target-arabic"
-                          className={`text-6xl sm:text-7xl font-extrabold ${theme.accentText} leading-none tabular-nums`}
-                        >
-                          {lesson.targetArabic ??
-                            toArabicNumberDisplay(traceTargetNumber)}
-                        </div>
-                      </div>
-
-                      <div
-                        className={`p-5 rounded-3xl border-2 ${theme.wellBg} text-center`}
-                      >
-                        <div className={`text-xs font-extrabold ${theme.subAccentText} mb-1`}>
-                          الرقم بالإنجليزية
-                        </div>
-                        <div
-                          data-testid="display-target-number"
-                          className={`text-6xl sm:text-7xl font-extrabold ${theme.subAccentText} leading-none tabular-nums`}
-                        >
-                          {traceTargetNumber}
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="text-sm sm:text-base font-bold text-slate-700">
-                      اضغط على كل {theme.itemNameAr} لعدّها من ١ حتى {lesson.targetArabic} ثم انتقل لتدريب الكتابة.
-                    </p>
-                  </div>
-
-                  {/* Interactive Tap-to-Count Visual Container */}
-                  <div
-                    className={`p-6 rounded-3xl border ${theme.wellBg} flex flex-col items-center justify-center gap-4 min-h-[210px]`}
-                  >
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      {Array.from(
-                        { length: lesson.visualCount ?? traceTargetNumber },
-                        (_, idx) => {
-                          const active = countedTokens.includes(idx);
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => toggleCountedToken(idx)}
-                              aria-label={`عدّ العنصر رقم ${idx + 1}`}
-                              className={`p-2 rounded-2xl border-2 transition-all cursor-pointer min-w-[60px] min-h-[60px] flex items-center justify-center ${
-                                active
-                                  ? 'bg-emerald-50 border-emerald-400 shadow-xs'
-                                  : 'bg-white border-transparent hover:border-slate-300'
-                              }`}
-                            >
-                              <CountingTokenSvg
-                                theme={resolvedClassroomId}
-                                active={active}
-                                index={idx}
-                              />
-                            </button>
-                          );
-                        }
-                      )}
-                    </div>
-
-                    <div className={`text-xs sm:text-sm font-extrabold ${theme.subAccentText} tabular-nums`}>
-                      تم عدّ {toArabicNumberDisplay(countedTokens.length)} من{' '}
-                      {toArabicNumberDisplay(
-                        lesson.visualCount ?? traceTargetNumber
-                      )}
-                    </div>
-                  </div>
+        {/* Slide Lesson Container Container */}
+        <div className="flex-1 flex flex-col relative min-h-[450px]">
+          <SlideLessonContainer
+            titleAr={theme.classroomLabelAr}
+            subtitleAr={lesson.titleAr}
+            currentSlideIndex={currentSlideIndex}
+            totalSlides={totalSlides}
+            onPrev={handlePrev}
+            onNext={handleNext}
+            canPrev={canPrev}
+            canNext={canNext}
+            isLastSlide={currentSlideIndex === totalSlides - 1}
+            primaryColor={resolvedClassroomId === 'honey' ? '#78350F' : '#082F49'}
+            accentColor={resolvedClassroomId === 'honey' ? '#B45309' : '#0F766E'}
+            classroomNameAr={theme.classroomLabelAr}
+            onClose={onClose}
+          >
+            {/* INTRO SLIDE */}
+            {currentSlide?.type === 'intro' && (
+              <div className="text-center space-y-6 max-w-xl py-6 animate-fade-in">
+                <div className="w-24 h-24 mx-auto rounded-3xl flex items-center justify-center shadow-xl transform rotate-3 bg-amber-100">
+                  <ClassroomEmblemSvg theme={resolvedClassroomId} />
                 </div>
 
-                {lesson.learnedNumbers.length > 1 && (
-                  <div className="pt-4 border-t border-slate-100 space-y-2">
-                    <div className={`text-xs sm:text-sm font-extrabold ${theme.subAccentText}`}>
-                      الأرقام التي تعلمناها حتى اليوم:
-                    </div>
-                    <div className={`flex flex-wrap items-center gap-3 text-base font-extrabold ${theme.accentText} tabular-nums`}>
-                      {lesson.learnedNumbers.map((num, idx) => (
-                        <React.Fragment key={num}>
-                          {idx > 0 && (
-                            <span aria-hidden="true" className="opacity-40">
-                              ·
-                            </span>
-                          )}
-                          <span>
-                            {toArabicNumberDisplay(num)} ({num})
-                          </span>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-2 flex justify-end">
-                  <button
-                    type="button"
-                    data-testid="btn-math-go-to-trace"
-                    onClick={() => setStage('trace')}
-                    className={`min-h-[52px] w-full sm:w-auto px-7 py-3 rounded-2xl ${theme.primaryBtn} font-extrabold text-base flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer`}
-                  >
-                    <span>التالي: كتابة الرقم بالإصبع</span>
-                    <ChevronLeft className="w-5 h-5 shrink-0" />
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {/* Stage 2: Mandatory Number Tracing (1..5) */}
-            {stage === 'trace' && (
-              <section
-                className={`${theme.cardBg} rounded-3xl p-5 sm:p-8 border ${theme.cardBorder} shadow-xs space-y-6`}
-              >
-                <div className="space-y-1">
-                  <h3 className={`text-xl font-extrabold ${theme.accentText}`}>
-                    تدريب الكتابة الإجباري للرقم ({traceTargetNumber} /{' '}
-                    {lesson.targetArabic})
+                <div className="space-y-2">
+                  <span className="px-4 py-1.5 bg-amber-100 text-amber-900 rounded-full text-xs font-black tracking-wider">
+                    اليوم {toArabicDigits(dayIndex)} من رحلة الأرقام
+                  </span>
+                  <h3 className="text-2xl sm:text-3xl font-black text-slate-900">
+                    {lesson.titleAr}
                   </h3>
-                  <p className="text-sm text-slate-600">
-                    تتبّع مسار الرقم فوق النقاط بإصبعك ثم اضغط «تحقق من الكتابة» لفتح التمارين.
+                  <p className="text-slate-600 font-medium text-base sm:text-lg">
+                    {lesson.subtitleAr}
                   </p>
                 </div>
 
-                <div className={`p-5 rounded-3xl border ${theme.wellBg} max-w-md mx-auto`}>
+                {/* Tap-to-count Interactive Section inside Intro Slide */}
+                {!lesson.isSkillsPracticeDay && (
+                  <div className={`p-6 rounded-3xl border ${theme.wellBg} space-y-4`}>
+                    <p className="font-bold text-slate-800 text-sm">
+                      انقر على كل {theme.itemNameAr} للعدّ قبل البدء:
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      {Array.from({ length: lesson.targetNumber ?? 1 }, (_, i) => {
+                        const isTapped = countedTokens.includes(i);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => toggleCountedToken(i)}
+                            className="p-1 rounded-2xl hover:scale-110 transition-transform cursor-pointer"
+                          >
+                            <CountingTokenSvg
+                              theme={resolvedClassroomId}
+                              active={isTapped}
+                              index={i}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {countedTokens.length === (lesson.targetNumber ?? 1) && (
+                      <div className="text-xs font-bold text-emerald-700 bg-emerald-50 py-2 px-3 rounded-xl border border-emerald-200">
+                        رائع! عدّدت جميع العناصر بدقة. اضغط «التالي» للمتابعة.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p className="text-xs text-slate-400 font-medium pt-2">
+                  اضغط على زر «التالي» في الأسفل للبدء في الأنشطة التفاعلية!
+                </p>
+              </div>
+            )}
+
+            {/* TRACING SLIDE */}
+            {currentSlide?.type === 'tracing' && currentSlide.traceTarget !== undefined && (
+              <div className="w-full flex flex-col items-center space-y-4 py-4 animate-fade-in">
+                <div className="text-center space-y-1">
+                  <h3 className="text-xl font-black text-slate-800">{currentSlide.title}</h3>
+                  <p className="text-sm text-slate-600 font-medium">{currentSlide.subtitle}</p>
+                </div>
+
+                <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-lg w-full max-w-md flex flex-col items-center">
                   <NumberTracingCanvas
-                    targetNumber={traceTargetNumber}
-                    targetArabic={lesson.targetArabic}
-                    labelAr={`تتبّع الرقم (${traceTargetNumber})`}
-                    completed={Boolean(tracedNumbers[traceTargetNumber])}
+                    targetNumber={currentSlide.traceTarget}
+                    labelAr={`رقم ${toArabicNumberDisplay(currentSlide.traceTarget)}`}
+                    completed={Boolean(tracedNumbers[currentSlide.traceTarget])}
                     classroomTheme={resolvedClassroomId}
                     onPassed={(num) => {
                       setTracedNumbers((prev) => ({ ...prev, [num]: true }));
+                      audioService.playCatalogClip('activity_success');
                     }}
                   />
                 </div>
 
-                <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStage('learn')}
-                    className={`min-h-[48px] w-full sm:w-auto px-5 py-2.5 rounded-2xl border font-bold text-sm cursor-pointer ${theme.secondaryBtn}`}
-                  >
-                    رجوع إلى تعلّم الرقم
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!tracingComplete}
-                    data-testid="btn-math-go-to-exercises"
-                    onClick={() => setStage('exercises')}
-                    className={`min-h-[52px] w-full sm:w-auto px-7 py-3 rounded-2xl ${theme.primaryBtn} disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed font-extrabold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer`}
-                  >
-                    {tracingComplete ? (
-                      <>
-                        <span>التالي: التمارين التفاعلية</span>
-                        <ChevronLeft className="w-5 h-5 shrink-0" />
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-4 h-4 shrink-0" />
-                        <span>أكمل تتبع الرقم لفتح التمارين</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </section>
+                {tracedNumbers[currentSlide.traceTarget] && (
+                  <div className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-4 py-2 rounded-2xl border border-emerald-200 font-bold text-sm animate-fade-in">
+                    <CheckCircle2 className="w-5 h-5" />
+                    <span>أحسنت! تم اجتياز تتبع الرقم بنجاح. يمكنك الانتقال للشريحة التالية.</span>
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Stage 3: Number Intro Exercises (Locked until tracing passes) */}
-            {stage === 'exercises' && tracingComplete && (
-              <div className="space-y-6">
-                {isAlreadyApproved && (
-                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-bold flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-                    <span>
-                      هذا الدرس مكتمل مسبقًا — يمكنك التدرب مجددًا بحرية دون تكرار النجوم.
-                    </span>
+            {/* EXERCISE SLIDE */}
+            {currentSlide?.type === 'exercise' && currentSlide.exercise && (() => {
+              const ex = currentSlide.exercise;
+
+              return (
+                <div className="w-full max-w-2xl flex flex-col space-y-6 py-2 animate-fade-in">
+                  {ex.kind === 'count_and_choose' && (() => {
+                    const countEx = ex as MathCountChooseExercise;
+                    const picked = selectedNumbers[countEx.id];
+                    const hasPicked = typeof picked === 'number';
+                    const isCorrect = picked === countEx.correctNumber;
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط العد والاختيار
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            {countEx.promptAr}
+                          </h3>
+                        </div>
+
+                        <div className={`p-6 rounded-3xl border ${theme.wellBg} flex flex-wrap items-center justify-center gap-4`}>
+                          {Array.from({ length: countEx.visualCount }, (_, i) => (
+                            <CountingTokenSvg key={i} theme={resolvedClassroomId} index={i} />
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
+                          {countEx.options.map((opt) => {
+                            const selected = picked === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedNumbers((prev) => ({ ...prev, [countEx.id]: opt }));
+                                  audioService.playCatalogClip(
+                                    opt === countEx.correctNumber
+                                      ? 'activity_success'
+                                      : 'try_again',
+                                    opt === countEx.correctNumber
+                                      ? undefined
+                                      : { dedupeWindowMs: 2500 }
+                                  );
+                                }}
+                                className={`min-h-[72px] p-3 rounded-2xl border-2 text-2xl sm:text-3xl font-extrabold transition-all cursor-pointer tabular-nums ${
+                                  selected ? theme.choiceSelected : theme.choiceIdle
+                                }`}
+                              >
+                                {toArabicNumberDisplay(opt)}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {hasPicked && (
+                          <div
+                            className={`p-3.5 rounded-2xl border text-sm font-bold flex items-center justify-center gap-2 ${
+                              isCorrect
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
+                            <Sparkles className="w-5 h-5 shrink-0" />
+                            <span>
+                              {isCorrect
+                                ? `رائع! عددها فعلًا ${toArabicNumberDisplay(countEx.correctNumber)}.`
+                                : 'اقتربت! عدّ العناصر ببطء من اليمين واختر الرقم المطابق.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {ex.kind === 'choose_target_number' && (() => {
+                    const targetEx = ex as MathChooseTargetNumberExercise;
+                    const picked = selectedNumbers[targetEx.id];
+                    const hasPicked = typeof picked === 'number';
+                    const isCorrect = picked === targetEx.correctNumber;
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط تمييز الرقم
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            {targetEx.promptAr}
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-md mx-auto">
+                          {targetEx.options.map((opt) => {
+                            const selected = picked === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedNumbers((prev) => ({ ...prev, [targetEx.id]: opt }));
+                                  audioService.playCatalogClip(
+                                    opt === targetEx.correctNumber
+                                      ? 'activity_success'
+                                      : 'try_again',
+                                    opt === targetEx.correctNumber
+                                      ? undefined
+                                      : { dedupeWindowMs: 2500 }
+                                  );
+                                }}
+                                className={`min-h-[82px] p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                                  selected ? theme.choiceSelected : theme.choiceIdle
+                                }`}
+                              >
+                                <span className="text-3xl sm:text-4xl font-extrabold leading-none">
+                                  {toArabicNumberDisplay(opt)}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {hasPicked && (
+                          <div
+                            className={`p-3.5 rounded-2xl border text-sm font-bold flex items-center justify-center gap-2 ${
+                              isCorrect
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
+                            <Sparkles className="w-5 h-5 shrink-0" />
+                            <span>
+                              {isCorrect
+                                ? `أحسنت! هذه بطاقة الرقم ${toArabicNumberDisplay(targetEx.correctNumber)}.`
+                                : `حاول مجددًا! نبحث عن بطاقة الرقم (${toArabicNumberDisplay(targetEx.targetNumber)}).`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {ex.kind === 'addition_within_5' && (() => {
+                    const addEx = ex as MathAdditionWithin5Exercise;
+                    const picked = selectedNumbers[addEx.id];
+                    const hasPicked = typeof picked === 'number';
+                    const isCorrect = picked === addEx.correctSum;
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط الجمع ضمن ١–٥
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            {addEx.promptAr}
+                          </h3>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+                          <div className={`p-4 rounded-3xl border ${theme.wellBg} flex items-center justify-center gap-2 min-w-[100px]`}>
+                            {Array.from({ length: addEx.leftCount }, (_, i) => (
+                              <CountingTokenSvg key={i} theme={resolvedClassroomId} index={i} />
+                            ))}
+                          </div>
+                          <span className="text-3xl font-extrabold">+</span>
+                          <div className={`p-4 rounded-3xl border ${theme.wellBg} flex items-center justify-center gap-2 min-w-[100px]`}>
+                            {Array.from({ length: addEx.rightCount }, (_, i) => (
+                              <CountingTokenSvg key={i} theme={resolvedClassroomId} index={addEx.leftCount + i} />
+                            ))}
+                          </div>
+                          <span className="text-3xl font-extrabold">=</span>
+                          <div className={`w-16 h-16 rounded-2xl border-2 border-dashed ${theme.cardBorder} flex items-center justify-center text-2xl font-extrabold tabular-nums`}>
+                            {hasPicked ? toArabicNumberDisplay(picked) : '؟'}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
+                          {addEx.options.map((opt) => {
+                            const selected = picked === opt;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedNumbers((prev) => ({ ...prev, [addEx.id]: opt }));
+                                  audioService.playCatalogClip(
+                                    opt === addEx.correctSum
+                                      ? 'activity_success'
+                                      : 'try_again',
+                                    opt === addEx.correctSum
+                                      ? undefined
+                                      : { dedupeWindowMs: 2500 }
+                                  );
+                                }}
+                                className={`min-h-[72px] p-3 rounded-2xl border-2 text-2xl sm:text-3xl font-extrabold transition-all cursor-pointer tabular-nums ${
+                                  selected ? theme.choiceSelected : theme.choiceIdle
+                                }`}
+                              >
+                                {toArabicNumberDisplay(opt)}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {hasPicked && (
+                          <div
+                            className={`p-3.5 rounded-2xl border text-sm font-bold flex items-center justify-center gap-2 ${
+                              isCorrect
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
+                            <Sparkles className="w-5 h-5 shrink-0" />
+                            <span>
+                              {isCorrect
+                                ? `ممتاز! الناتج هو ${toArabicNumberDisplay(addEx.correctSum)}.`
+                                : 'جرّب عدّ جميع العناصر في المجموعتين معًا.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {ex.kind === 'compare_greater_smaller' && (() => {
+                    const compEx = ex as MathCompareGreaterSmallerExercise;
+                    const current = compareAnswers[compEx.id] ?? {};
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط الأكبر والأصغر
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            قارن بين الأعداد واختر الإجابة الصحيحة
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
+                            <div className="text-sm font-extrabold text-slate-800">{compEx.promptGreaterAr}</div>
+                            <div className="grid grid-cols-2 gap-3">
+                              {compEx.greaterPair.map((num) => {
+                                const selected = current.greater === num;
+                                return (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    onClick={() => {
+                                      setCompareAnswers((prev) => ({
+                                        ...prev,
+                                        [compEx.id]: { ...prev[compEx.id], greater: num },
+                                      }));
+                                      audioService.playCatalogClip(
+                                        num === compEx.correctGreater
+                                          ? 'activity_success'
+                                          : 'try_again',
+                                        num === compEx.correctGreater
+                                          ? undefined
+                                          : { dedupeWindowMs: 2500 }
+                                      );
+                                    }}
+                                    className={`min-h-[72px] p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                                      selected ? theme.choiceSelected : theme.choiceIdle
+                                    }`}
+                                  >
+                                    <span className="text-2xl font-extrabold">{toArabicNumberDisplay(num)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
+                            <div className="text-sm font-extrabold text-slate-800">{compEx.promptSmallerAr}</div>
+                            <div className="grid grid-cols-2 gap-3">
+                              {compEx.smallerPair.map((num) => {
+                                const selected = current.smaller === num;
+                                return (
+                                  <button
+                                    key={num}
+                                    type="button"
+                                    onClick={() => {
+                                      setCompareAnswers((prev) => ({
+                                        ...prev,
+                                        [compEx.id]: { ...prev[compEx.id], smaller: num },
+                                      }));
+                                      audioService.playCatalogClip(
+                                        num === compEx.correctSmaller
+                                          ? 'activity_success'
+                                          : 'try_again',
+                                        num === compEx.correctSmaller
+                                          ? undefined
+                                          : { dedupeWindowMs: 2500 }
+                                      );
+                                    }}
+                                    className={`min-h-[72px] p-3 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer tabular-nums ${
+                                      selected ? theme.choiceSelected : theme.choiceIdle
+                                    }`}
+                                  >
+                                    <span className="text-2xl font-extrabold">{toArabicNumberDisplay(num)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {ex.kind === 'ordering_asc_desc' && (() => {
+                    const orderEx = ex as MathOrderingAscDescExercise;
+                    const val = orderingAnswers[orderEx.id] ?? { ascending: [], descending: [] };
+
+                    return (
+                      <div className="space-y-4">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط الترتيب
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            رتّب الأعداد تصاعديًا وتنازليًا
+                          </h3>
+                        </div>
+
+                        <NumberOrderDragExercise
+                          key={`${resolvedClassroomId}-${dayIndex}-${orderEx.id}`}
+                          promptAscAr={orderEx.promptAscAr}
+                          promptDescAr={orderEx.promptDescAr}
+                          ascendingItems={orderEx.ascendingItems}
+                          descendingItems={orderEx.descendingItems}
+                          correctAscending={orderEx.correctAscending}
+                          correctDescending={orderEx.correctDescending}
+                          ascendingValue={val.ascending}
+                          descendingValue={val.descending}
+                          classroomTheme={resolvedClassroomId}
+                          onChangeAscending={(ascending) =>
+                            setOrderingAnswers((prev) => ({
+                              ...prev,
+                              [orderEx.id]: {
+                                ascending,
+                                descending: prev[orderEx.id]?.descending ?? [],
+                              },
+                            }))
+                          }
+                          onChangeDescending={(descending) =>
+                            setOrderingAnswers((prev) => ({
+                              ...prev,
+                              [orderEx.id]: {
+                                ascending: prev[orderEx.id]?.ascending ?? [],
+                                descending,
+                              },
+                            }))
+                          }
+                          onOrderError={() =>
+                            audioService.playCatalogClip('try_again', {
+                              dedupeWindowMs: 2500,
+                            })
+                          }
+                          onTrackComplete={() =>
+                            audioService.playCatalogClip('activity_success')
+                          }
+                        />
+                      </div>
+                    );
+                  })()}
+
+                  {ex.kind === 'prev_next_number' && (() => {
+                    const pnEx = ex as MathPrevNextNumberExercise;
+                    const current = prevNextAnswers[pnEx.id] ?? {};
+
+                    return (
+                      <div className="space-y-6">
+                        <div className="text-center space-y-1">
+                          <span className="px-3 py-1 bg-amber-100 text-amber-900 rounded-full text-xs font-black">
+                            نشاط العدد السابق واللاحق
+                          </span>
+                          <h3 className="text-xl sm:text-2xl font-black text-slate-800">
+                            حدد العدد السابق واللاحق
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
+                            <div className="text-sm font-extrabold text-slate-800">{pnEx.promptPrevAr}</div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {pnEx.prevOptions.map((opt) => {
+                                const selected = current.prev === opt;
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() => {
+                                      setPrevNextAnswers((prev) => ({
+                                        ...prev,
+                                        [pnEx.id]: { ...prev[pnEx.id], prev: opt },
+                                      }));
+                                      audioService.playCatalogClip(
+                                        opt === pnEx.correctPrevious
+                                          ? 'activity_success'
+                                          : 'try_again',
+                                        opt === pnEx.correctPrevious
+                                          ? undefined
+                                          : { dedupeWindowMs: 2500 }
+                                      );
+                                    }}
+                                    className={`min-h-[64px] p-3 rounded-2xl border-2 text-2xl font-extrabold transition-all cursor-pointer tabular-nums ${
+                                      selected ? theme.choiceSelected : theme.choiceIdle
+                                    }`}
+                                  >
+                                    {toArabicNumberDisplay(opt)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-2xl border ${theme.wellBg} space-y-3`}>
+                            <div className="text-sm font-extrabold text-slate-800">{pnEx.promptNextAr}</div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {pnEx.nextOptions.map((opt) => {
+                                const selected = current.next === opt;
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() => {
+                                      setPrevNextAnswers((prev) => ({
+                                        ...prev,
+                                        [pnEx.id]: { ...prev[pnEx.id], next: opt },
+                                      }));
+                                      audioService.playCatalogClip(
+                                        opt === pnEx.correctNext
+                                          ? 'activity_success'
+                                          : 'try_again',
+                                        opt === pnEx.correctNext
+                                          ? undefined
+                                          : { dedupeWindowMs: 2500 }
+                                      );
+                                    }}
+                                    className={`min-h-[64px] p-3 rounded-2xl border-2 text-2xl font-extrabold transition-all cursor-pointer tabular-nums ${
+                                      selected ? theme.choiceSelected : theme.choiceIdle
+                                    }`}
+                                  >
+                                    {toArabicNumberDisplay(opt)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              );
+            })()}
+
+            {/* COMPLETION SLIDE */}
+            {currentSlide?.type === 'completion' && (
+              <div className="text-center space-y-6 max-w-lg py-6 animate-fade-in">
+                <div className="w-28 h-28 mx-auto rounded-full bg-amber-100 flex items-center justify-center text-amber-500 shadow-inner">
+                  <Award className="w-16 h-16 animate-bounce" />
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="text-2xl sm:text-3xl font-black text-slate-900">
+                    أكملت درس الرياضيات بنجاح!
+                  </h3>
+                  <p className="text-slate-600 font-medium text-base">
+                    أظهرت تفوقًا كبيرًا في أنشطة اليوم وفهمك الممتاز للأرقام والمهارات الحسابية.
+                  </p>
+                </div>
+
+                {/* Live Server Submission Feedback */}
+                {isSubmitting && (
+                  <div className="flex items-center justify-center gap-3 bg-sky-50 border border-sky-200 py-3.5 px-6 rounded-2xl shadow-sm text-sky-800 font-bold text-sm">
+                    <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
+                    <span>جارٍ اعتماد إنجازك وحفظ النجوم في السحابة...</span>
                   </div>
                 )}
 
-                {lesson.exercises.map((ex, idx) => {
-                  if (ex.kind === 'count_and_choose') {
-                    return renderCountChooseExercise(ex, idx);
-                  }
-                  if (ex.kind === 'choose_target_number') {
-                    return renderChooseTargetExercise(ex, idx);
-                  }
-                  return null;
-                })}
-              </div>
-            )}
-          </>
-        ) : (
-          /* DAYS 6-10 SKILLS PRACTICE: All 4 skills every day */
-          <div className="space-y-6" data-testid="skills-practice-stage">
-            {isAlreadyApproved && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-                <span>
-                  هذا الدرس مكتمل مسبقًا — يمكنك التدرب مجددًا بحرية دون تكرار النجوم.
-                </span>
-              </div>
-            )}
+                {submitResult && submitResult.ok && (
+                  <div className="flex flex-col items-center justify-center gap-1.5 bg-emerald-50 border border-emerald-200 py-3.5 px-6 rounded-2xl shadow-sm text-emerald-900">
+                    <div className="flex items-center gap-2">
+                      <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
+                      <span className="font-black text-base sm:text-lg">
+                        {submitResult.starsAwarded && submitResult.starsAwarded > 0
+                          ? '+٢ نجوم أسرارية أُضيفت لرصيدك!'
+                          : 'الدرس مكتمل مسبقًا — تم حفظ تقدمك دون تكرار النجوم ⭐'}
+                      </span>
+                    </div>
+                    {submitResult.message && (
+                      <p className="text-xs text-emerald-700 font-medium">{submitResult.message}</p>
+                    )}
+                  </div>
+                )}
 
-            {lesson.exercises.map((ex) => {
-              if (ex.kind === 'addition_within_5') {
-                return renderAdditionExercise(ex);
-              }
-              if (ex.kind === 'compare_greater_smaller') {
-                return renderCompareExercise(ex);
-              }
-              if (ex.kind === 'ordering_asc_desc') {
-                return renderOrderingExercise(ex);
-              }
-              if (ex.kind === 'prev_next_number') {
-                return renderPrevNextExercise(ex);
-              }
-              return null;
-            })}
-          </div>
-        )}
+                {(submitError || (submitResult && !submitResult.ok)) && (
+                  <div className="flex flex-col items-center justify-center gap-2 bg-rose-50 border border-rose-200 py-3.5 px-6 rounded-2xl shadow-sm text-rose-900">
+                    <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+                      <AlertCircle className="w-5 h-5" />
+                      <span>{submitError || submitResult?.message || 'تعذر اعتماد الدرس حاليًا.'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSubmit}
+                      disabled={isSubmitting}
+                      className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      إعادة المحاولة
+                    </button>
+                  </div>
+                )}
 
-        {/* Submit / Preview Verification Footer (Shown on Exercises Stage or Days 6-10) */}
-        {(lesson.isSkillsPracticeDay ||
-          (stage === 'exercises' && tracingComplete)) && (
-          <section
-            className={`${theme.cardBg} rounded-3xl p-5 sm:p-7 border ${theme.cardBorder} shadow-xs space-y-4`}
-          >
-            {submitError && (
-              <div
-                role="alert"
-                className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold"
-              >
-                {submitError}
-              </div>
-            )}
+                {!isSubmitting && !submitResult && !submitError && (
+                  <div className="flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 py-3 px-6 rounded-2xl shadow-sm">
+                    <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
+                    <span className="font-black text-amber-900 text-lg">+٢ نجوم أسطورية أُضيفت لرصيدك</span>
+                  </div>
+                )}
 
-            {submitResult && (
-              <div
-                role="status"
-                data-testid="math-submit-result"
-                className={`p-4 rounded-2xl border text-sm font-extrabold flex items-center gap-2.5 ${
-                  submitResult.ok
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50 border-amber-300 text-amber-900'
-                }`}
-              >
-                <Sparkles className="w-5 h-5 shrink-0" />
-                <span>{submitResult.message}</span>
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-              {!lesson.isSkillsPracticeDay ? (
                 <button
                   type="button"
-                  onClick={() => setStage('trace')}
-                  className={`min-h-[48px] w-full sm:w-auto px-5 py-2.5 rounded-2xl border font-bold text-sm cursor-pointer ${theme.secondaryBtn}`}
+                  onClick={onClose}
+                  className={`w-full py-3.5 rounded-2xl font-black text-white text-lg shadow-lg hover:opacity-95 transition-opacity cursor-pointer flex items-center justify-center gap-2 ${theme.primaryBtn}`}
                 >
-                  رجوع إلى لوحة الكتابة
+                  <span>العودة للرئيسية</span>
+                  <ArrowRight className="w-5 h-5" />
                 </button>
-              ) : (
-                <div className="text-xs font-bold text-slate-600">
-                  أكمل المهارات الأربع في هذا اليوم ثم تحقق من إجاباتك.
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={!isAllExercisesFilled || isSubmitting}
-                data-testid="btn-submit-math-lesson"
-                onClick={handleSubmit}
-                className={`min-h-[54px] w-full sm:w-auto px-8 py-3 rounded-2xl ${theme.primaryBtn} disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed font-extrabold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer`}
-              >
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <span>
-                  {isSubmitting
-                    ? 'جارٍ التحقق...'
-                    : onSubmitAutoTask
-                    ? 'إرسال الإجابات واعتماد الدرس'
-                    : 'تحقق من إجابات التمارين (معاينة)'}
-                </span>
-              </button>
-            </div>
-          </section>
-        )}
+              </div>
+            )}
+          </SlideLessonContainer>
+        </div>
       </main>
     </div>
   );

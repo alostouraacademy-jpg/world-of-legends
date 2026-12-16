@@ -12,6 +12,7 @@ import {
   verifyAutoGradedAnswer,
   type AutoGradedSubjectId,
 } from './_shared/curriculumKey';
+import { assertSpellingDayOpen } from './_shared/spellingAccess';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -128,7 +129,7 @@ export function createTasksSubmitHandler(deps: TasksSubmitDeps = {}) {
   }
 
   const subjectId = body.subjectId;
-  if (subjectId !== 'english' && subjectId !== 'math') {
+  if (subjectId !== 'english' && subjectId !== 'math' && subjectId !== 'spelling') {
     return jsonResponse(req, 400, {
       error: 'المادة غير مدعومة في مسار التحقق التلقائي.',
     });
@@ -147,6 +148,22 @@ export function createTasksSubmitHandler(deps: TasksSubmitDeps = {}) {
   ) {
     return jsonResponse(req, 403, {
       error: 'حساب الطالب غير مفعل أو غير مطابق لسجل الصلاحيات.',
+    });
+  }
+
+  if (subjectId === 'spelling') {
+    try {
+      await assertSpellingDayOpen(db, day);
+    } catch (err) {
+      if (err instanceof AuthGuardError) {
+        return jsonResponse(req, err.status, { error: err.message });
+      }
+      return jsonResponse(req, 403, {
+        error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
+      });
+    }
+    return jsonResponse(req, 400, {
+      error: 'مهام التهجي التفاعلية غير مفعلة في هذه المرحلة.',
     });
   }
 

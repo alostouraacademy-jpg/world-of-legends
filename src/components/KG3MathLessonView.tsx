@@ -9,9 +9,10 @@ import {
   Loader2,
   AlertCircle,
 } from 'lucide-react';
+import { audioService } from '../services/audioService';
+import type { AutoTaskSubmitResponse } from '../services/apiClient';
 import type {
   StudentRecord,
-  AutoTaskSubmitResponse,
   KG3MathStructuredAnswer,
   KG3MathExerciseSubmission,
   MathAutoAnswerPayload,
@@ -71,6 +72,18 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submitInFlightRef = useRef(false);
+
+  const hasPlayedMathIntroRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasPlayedMathIntroRef.current) {
+      hasPlayedMathIntroRef.current = true;
+      audioService.playCatalogClip('math_intro', { dedupeWindowMs: 2500 });
+    }
+    return () => {
+      audioService.stopAllSpeech();
+    };
+  }, []);
 
   const handleSelectDayTab = (day: number) => {
     setActiveDay(day);
@@ -140,6 +153,10 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
       ...prev,
       [exerciseId]: isCorrect ? 'correct' : 'incorrect',
     }));
+    audioService.playCatalogClip(
+      isCorrect ? 'activity_success' : 'try_again',
+      isCorrect ? undefined : { dedupeWindowMs: 2500 }
+    );
   };
 
   const canNext = useMemo(() => {
@@ -245,6 +262,10 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
         starsAwarded: res.starsAwarded,
         message: res.feedback,
       });
+      audioService.playCatalogClip(
+        res.approved ? 'complete_activity' : 'try_again',
+        res.approved ? undefined : { dedupeWindowMs: 2500 }
+      );
     } catch (err: any) {
       setSubmitError(err?.message || 'حدث خطأ أثناء إرسال إجابات الدرس.');
     } finally {
@@ -361,6 +382,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
                 classroomTheme={classroomId}
                 onPassed={(num) => {
                   setPassedTracings((prev) => ({ ...prev, [num]: true }));
+                  audioService.playCatalogClip('activity_success');
                 }}
               />
             </div>
@@ -455,6 +477,10 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
                                 ...prev,
                                 [ex.id]: bothCorrect ? 'correct' : 'incorrect',
                               }));
+                              audioService.playCatalogClip(
+                                n === ex.correctGreater ? 'activity_success' : 'try_again',
+                                n === ex.correctGreater ? undefined : { dedupeWindowMs: 2500 }
+                              );
                             }}
                             className={`flex-1 py-3 rounded-xl font-black text-xl transition-all cursor-pointer ${
                               isSelected
@@ -488,6 +514,10 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
                                 ...prev,
                                 [ex.id]: bothCorrect ? 'correct' : 'incorrect',
                               }));
+                              audioService.playCatalogClip(
+                                n === ex.correctSmaller ? 'activity_success' : 'try_again',
+                                n === ex.correctSmaller ? undefined : { dedupeWindowMs: 2500 }
+                              );
                             }}
                             className={`flex-1 py-3 rounded-xl font-black text-xl transition-all cursor-pointer ${
                               isSelected

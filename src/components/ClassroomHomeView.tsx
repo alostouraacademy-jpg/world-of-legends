@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  Bell,
   BookMarked,
   BookOpen,
   Calculator,
@@ -11,8 +12,11 @@ import {
   Clock,
   GraduationCap,
   Languages,
+  Lock,
   LogOut,
+  MessageSquareText,
   Mic,
+  RefreshCw,
   Star,
   Volume2,
   VolumeX,
@@ -46,16 +50,24 @@ import type {
   ClassroomId,
   EnglishAutoAnswerPayload,
   MathAutoAnswerPayload,
+  SpellingAccessSettings,
   StudentRecord,
   SubjectId,
   TaskProgress,
   TaskStatus,
 } from '../types/academy';
+import { DEFAULT_SPELLING_ACCESS_SETTINGS } from '../services/spellingSettingsService';
 import { BuildingActivityModal } from './BuildingActivityModal';
 import { DailyTasksModal } from './DailyTasksModal';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
+import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
+import { getSpellingDayLesson } from '../data/spellingCurriculum';
+import {
+  getUnseenSpellingNotifications,
+  loadSeenSpellingReviewsMap,
+} from '../services/studentFirestoreService';
 
 type NoorSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
@@ -65,6 +77,17 @@ type QuranSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
   { subjectId: 'quran' }
 >['submission'];
+type SpellingSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'spelling' }
+>['submission'];
+
+const CORE_SUBJECT_IDS: ReadonlyArray<'english' | 'noor' | 'quran' | 'math'> = [
+  'english',
+  'noor',
+  'quran',
+  'math',
+];
 
 export interface ClassroomThemeConfig {
   id: ClassroomId;
@@ -233,6 +256,7 @@ export const CLASSROOM_SUBJECT_BUTTONS: ClassroomSubjectButtonSpec[] = [
 
 export interface ClassroomHomeViewProps {
   student: StudentRecord;
+  spellingSettings?: SpellingAccessSettings;
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
@@ -240,8 +264,12 @@ export interface ClassroomHomeViewProps {
     answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
-    subjectId: 'noor' | 'quran',
-    submission: NoorSubmissionPayload | QuranSubmissionPayload
+    subjectId: 'noor' | 'quran' | 'spelling',
+    submission:
+      | NoorSubmissionPayload
+      | QuranSubmissionPayload
+      | SpellingSubmissionPayload,
+    dayOverride?: number
   ) => Promise<ManualTaskSubmitResponse>;
   onUploadRecording: (
     subjectId: RecordingSubjectId,
@@ -416,6 +444,10 @@ function renderSubjectIcon(subjectId: SubjectId) {
       return <BookMarked className="w-7 h-7" />;
     case 'math':
       return <Calculator className="w-7 h-7" />;
+    case 'spelling':
+      return <BookOpen className="w-7 h-7" />;
+    default:
+      return <BookOpen className="w-7 h-7" />;
   }
 }
 
@@ -425,6 +457,22 @@ function renderTaskStatusBadge(status: TaskStatus) {
       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
         <span>مكتمل ومعتمد</span>
+      </span>
+    );
+  }
+  if (status === 'needs_practice') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700">
+        <MessageSquareText className="w-4 h-4 shrink-0" />
+        <span>يحتاج تدريبًا</span>
+      </span>
+    );
+  }
+  if (status === 're_record_requested') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700">
+        <RefreshCw className="w-4 h-4 shrink-0" />
+        <span>مطلوب إعادة التسجيل</span>
       </span>
     );
   }
@@ -475,6 +523,13 @@ function getSubjectTodaySummary(
       return `${curriculum.quran.surahName} (${curriculum.quran.ayahRange})`;
     case 'math':
       return curriculum.math.title;
+    case 'spelling':
+      return (
+        getSpellingDayLesson(classroomId, dayIndex)?.titleAr ??
+        `درس التهجي — اليوم ${toArabicDigits(dayIndex)}`
+      );
+    default:
+      return 'درس تعليمي تفاعلي';
   }
 }
 
@@ -494,6 +549,7 @@ function getRecordingStatusSummary(
 
 export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   student,
+  spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
   onUpdateAvatar,
   onSelectDay,
   onSubmitAutoTask,
@@ -502,12 +558,23 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   onLogout,
 }) => {
   const [activeBuilding, setActiveBuilding] = useState<BuildingId | null>(null);
+  const [showSpellingLesson, setShowSpellingLesson] = useState(false);
+  const [spellingInitialDay, setSpellingInitialDay] = useState<number | undefined>(
+    undefined
+  );
   const [showDailyBoard, setShowDailyBoard] = useState(false);
   const [isMuted, setIsMuted] = useState<boolean>(() => audioService.getMuted());
+  const [seenSpellingReviews, setSeenSpellingReviews] = useState<
+    Record<number, string>
+  >(() => loadSeenSpellingReviewsMap(student.id));
 
   useEffect(() => {
     setIsMuted(audioService.getMuted());
   }, []);
+
+  useEffect(() => {
+    setSeenSpellingReviews(loadSeenSpellingReviewsMap(student.id));
+  }, [student.id]);
 
   // Automatically resolved from authenticated student's classroomId only — never switchable
   const theme = getClassroomThemeConfig(student.classroomId);
@@ -516,13 +583,19 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   const dayTasks = student.days[dayIndex] || student.days[1];
 
-  const dayCompletedCount = SUBJECT_LIST.filter((subj) => {
-    const status = dayTasks?.[subj.id]?.status;
+  const unseenSpellingNotifications = getUnseenSpellingNotifications(
+    student,
+    seenSpellingReviews
+  );
+
+  // Keep 4-core-subject progress counters strictly separate from Spelling
+  const dayCompletedCount = CORE_SUBJECT_IDS.filter((subjId) => {
+    const status = dayTasks?.[subjId]?.status;
     return status === 'auto_approved' || status === 'teacher_approved';
   }).length;
 
-  const daySubmittedCount = SUBJECT_LIST.filter((subj) => {
-    const status = dayTasks?.[subj.id]?.status;
+  const daySubmittedCount = CORE_SUBJECT_IDS.filter((subjId) => {
+    const status = dayTasks?.[subjId]?.status;
     return (
       status === 'auto_approved' ||
       status === 'teacher_approved' ||
@@ -533,13 +606,156 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const totalApprovedCount = Object.values(student.days).reduce(
     (sum, dayMap) =>
       sum +
-      Object.values(dayMap).filter(
-        (t) => t.status === 'auto_approved' || t.status === 'teacher_approved'
-      ).length,
+      CORE_SUBJECT_IDS.filter((subjId) => {
+        const st = dayMap[subjId]?.status;
+        return st === 'auto_approved' || st === 'teacher_approved';
+      }).length,
     0
   );
 
   const dayProgressPercent = Math.round((dayCompletedCount / 4) * 100);
+  const prevDayCompletedRef = useRef<number>(dayCompletedCount);
+  const prevDayIndexRef = useRef<number>(dayIndex);
+  const prevStudentIdRef = useRef<string>(student.id);
+  const playedSessionWelcomeForStudentRef = useRef<string | null>(null);
+  const hasPlayedReadinessRef = useRef<string | null>(null);
+  const prevBadgesCountRef = useRef<number>(student.badges.length);
+  const prevBadgesStudentRef = useRef<string>(student.id);
+  const prevManualStatusesRef = useRef<{
+    studentId: string;
+    day: number;
+    noor: TaskStatus;
+    quran: TaskStatus;
+  }>({
+    studentId: student.id,
+    day: dayIndex,
+    noor: dayTasks?.noor?.status ?? 'not_started',
+    quran: dayTasks?.quran?.status ?? 'not_started',
+  });
+  const pendingHomeApprovalRef = useRef<boolean>(false);
+  const announcedSpellingApprovalKeysRef = useRef<Set<string>>(new Set());
+
+  const isHomeScreenVisible =
+    !activeBuilding && !showSpellingLesson && !showDailyBoard;
+
+  // 1. Automatic classroom welcome once per student session (sequential after academy_welcome)
+  useEffect(() => {
+    if (playedSessionWelcomeForStudentRef.current === student.id) return;
+    if (!isHomeScreenVisible) return;
+    playedSessionWelcomeForStudentRef.current = student.id;
+    audioService.playCatalogClip('classroom_welcome', {
+      dedupeWindowMs: 2500,
+    });
+  }, [student.id, isHomeScreenVisible]);
+
+  // 2. Complete lesson celebration when all 4 daily core tasks become approved
+  useEffect(() => {
+    if (
+      prevStudentIdRef.current !== student.id ||
+      prevDayIndexRef.current !== dayIndex
+    ) {
+      prevStudentIdRef.current = student.id;
+      prevDayIndexRef.current = dayIndex;
+      prevDayCompletedRef.current = dayCompletedCount;
+      return;
+    }
+    if (prevDayCompletedRef.current < 4 && dayCompletedCount === 4) {
+      audioService.playCatalogClip('complete_lesson');
+    }
+    prevDayCompletedRef.current = dayCompletedCount;
+  }, [student.id, dayCompletedCount, dayIndex]);
+
+  // 3. Milestone-only legend_progress when student earns a new badge
+  useEffect(() => {
+    if (prevBadgesStudentRef.current !== student.id) {
+      prevBadgesStudentRef.current = student.id;
+      prevBadgesCountRef.current = student.badges.length;
+      return;
+    }
+    if (
+      student.badges.length > prevBadgesCountRef.current &&
+      isHomeScreenVisible
+    ) {
+      audioService.playCatalogClip('legend_progress', {
+        dedupeWindowMs: 3000,
+      });
+    }
+    prevBadgesCountRef.current = student.badges.length;
+  }, [student.id, student.badges.length, isHomeScreenVisible]);
+
+  // 4. Visible-only teacher_approval (never fires in background while modals/lessons are open)
+  useEffect(() => {
+    const currNoorStatus = dayTasks?.noor?.status ?? 'not_started';
+    const currQuranStatus = dayTasks?.quran?.status ?? 'not_started';
+    const prev = prevManualStatusesRef.current;
+
+    if (prev.studentId !== student.id || prev.day !== dayIndex) {
+      prevManualStatusesRef.current = {
+        studentId: student.id,
+        day: dayIndex,
+        noor: currNoorStatus,
+        quran: currQuranStatus,
+      };
+      pendingHomeApprovalRef.current = false;
+    } else {
+      const noorNewlyApproved =
+        prev.noor !== 'teacher_approved' && currNoorStatus === 'teacher_approved';
+      const quranNewlyApproved =
+        prev.quran !== 'teacher_approved' && currQuranStatus === 'teacher_approved';
+      if (noorNewlyApproved || quranNewlyApproved) {
+        pendingHomeApprovalRef.current = true;
+      }
+      prevManualStatusesRef.current = {
+        studentId: student.id,
+        day: dayIndex,
+        noor: currNoorStatus,
+        quran: currQuranStatus,
+      };
+    }
+
+    if (!isHomeScreenVisible) return;
+
+    const unseenMastered = unseenSpellingNotifications.find(
+      (n) => n.evaluation === 'mastered'
+    );
+    const unseenKey = unseenMastered
+      ? `${student.id}:spelling:${unseenMastered.day}:${unseenMastered.reviewedAt}`
+      : null;
+
+    if (unseenKey && !announcedSpellingApprovalKeysRef.current.has(unseenKey)) {
+      announcedSpellingApprovalKeysRef.current.add(unseenKey);
+      pendingHomeApprovalRef.current = false;
+      audioService.playCatalogClip('teacher_approval', {
+        dedupeWindowMs: 3000,
+      });
+      return;
+    }
+
+    if (pendingHomeApprovalRef.current) {
+      pendingHomeApprovalRef.current = false;
+      audioService.playCatalogClip('teacher_approval', {
+        dedupeWindowMs: 3000,
+      });
+    }
+  }, [
+    student.id,
+    dayIndex,
+    dayTasks?.noor?.status,
+    dayTasks?.quran?.status,
+    unseenSpellingNotifications,
+    isHomeScreenVisible,
+  ]);
+
+  const handleOpenDailyBoard = () => {
+    audioService.playClick();
+    if (hasPlayedReadinessRef.current !== student.id) {
+      hasPlayedReadinessRef.current = student.id;
+      audioService.playCatalogClip('readiness_check', {
+        dedupeWindowMs: 3000,
+      });
+    }
+    setShowDailyBoard(true);
+  };
 
   const handleToggleMute = () => {
     const next = !audioService.getMuted();
@@ -658,10 +874,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    audioService.playClick();
-                    setShowDailyBoard(true);
-                  }}
+                  onClick={handleOpenDailyBoard}
                   className={`min-h-[48px] px-5 py-2.5 rounded-2xl font-extrabold text-sm sm:text-base flex items-center gap-2 shadow-sm transition-transform active:scale-[0.98] cursor-pointer whitespace-nowrap ${theme.accentButtonClass}`}
                 >
                   <ClipboardList className="w-5 h-5 shrink-0" />
@@ -680,13 +893,15 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
           {/* Current Day Progress Bar */}
           <div className="mt-6 pt-4 border-t border-white/20 space-y-2">
-            <div className="flex items-center justify-between text-xs sm:text-sm font-bold">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold">
               <span>
                 عنوان رحلة اليوم {toArabicDigits(dayIndex)}: {curriculum.themeTitle}
               </span>
-              <span className="tabular-nums">
-                {toArabicDigits(dayProgressPercent)}٪
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums">
+                  {toArabicDigits(dayProgressPercent)}٪
+                </span>
+              </div>
             </div>
             <div className="w-full h-3 rounded-full bg-black/20 overflow-hidden">
               <div
@@ -716,10 +931,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               const isSelected = d.day === dayIndex;
               const dTasks = student.days[d.day];
               const doneCount = dTasks
-                ? Object.values(dTasks).filter(
-                    (t) =>
-                      t.status === 'auto_approved' || t.status === 'teacher_approved'
-                  ).length
+                ? CORE_SUBJECT_IDS.filter((subjId) => {
+                    const st = dTasks[subjId]?.status;
+                    return st === 'auto_approved' || st === 'teacher_approved';
+                  }).length
                 : 0;
               return (
                 <button
@@ -816,6 +1031,140 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                 </button>
               );
             })}
+
+            {/* Unseen Spelling Review Notification Banner */}
+            {unseenSpellingNotifications.length > 0 && (
+              <div
+                data-spelling-unseen-notifications="true"
+                className="sm:col-span-2 p-4 sm:p-5 rounded-3xl border-2 border-rose-300 bg-rose-50/90 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-rose-950">
+                    <Bell className="w-5 h-5 text-rose-600 shrink-0" />
+                    <span>
+                      لديك تقييم جديد من معلمة التهجي (
+                      {toArabicDigits(unseenSpellingNotifications.length)})
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {unseenSpellingNotifications.map((notif) => (
+                    <button
+                      key={notif.day}
+                      type="button"
+                      onClick={() => {
+                        audioService.playClick();
+                        setSpellingInitialDay(notif.day);
+                        setShowSpellingLesson(true);
+                      }}
+                      className="text-right p-3.5 rounded-2xl bg-white border border-rose-200 hover:border-rose-400 transition-colors cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+                        <span>
+                          اليوم {toArabicDigits(notif.day)} —{' '}
+                          {getSpellingEvaluationLabel(notif.evaluation)}
+                        </span>
+                        <span className="text-rose-700">عرض الآن</span>
+                      </div>
+                      {notif.teacherNote && (
+                        <p className="text-xs text-slate-600 line-clamp-2">
+                          ملاحظة المعلمة: {notif.teacherNote}
+                        </p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Unified Spelling Curriculum Card (All 4 Classrooms — Classroom-Themed) */}
+            {(() => {
+              const effectiveSpellingDay =
+                spellingSettings.maxOpenDay > 0
+                  ? Math.min(dayIndex, spellingSettings.maxOpenDay)
+                  : null;
+              const spellingTask =
+                effectiveSpellingDay !== null
+                  ? student.days[effectiveSpellingDay]?.spelling
+                  : undefined;
+
+              return (
+                <button
+                  type="button"
+                  data-subject-button="spelling"
+                  onClick={() => {
+                    audioService.playClick();
+                    setSpellingInitialDay(effectiveSpellingDay ?? undefined);
+                    setShowSpellingLesson(true);
+                  }}
+                  className="group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 bg-white border-rose-200 hover:border-rose-500 hover:bg-rose-50/40 transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 sm:col-span-2"
+                >
+                  <div className="flex items-start justify-between gap-4 w-full">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 bg-rose-100 text-rose-700">
+                        {renderSubjectIcon('spelling')}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
+                          التهجي
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                          {effectiveSpellingDay !== null
+                            ? getSubjectTodaySummary(
+                                effectiveSpellingDay,
+                                'spelling',
+                                student.classroomId
+                              )
+                            : 'جميع أيام التهجي مغلقة حاليًا بانتظار فتح اليوم الأول من المشرفة'}
+                        </p>
+                        {spellingTask?.teacherNote && (
+                          <p className="text-xs font-bold text-rose-800 pt-0.5">
+                            ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay!)}):{' '}
+                            {spellingTask.teacherNote}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                        {spellingSettings.maxOpenDay > 0 ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>
+                              متاح حتى اليوم {toArabicDigits(spellingSettings.maxOpenDay)} من ١٠ ({theme.name})
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                            <span>مغلق حاليًا لجميع الفصول ({theme.name})</span>
+                          </>
+                        )}
+                      </span>
+                      {spellingTask && spellingTask.status !== 'not_started' ? (
+                        <div>{renderTaskStatusBadge(spellingTask.status)}</div>
+                      ) : (
+                        <div className="text-xs text-slate-500">
+                          منهج التهجي الموحد للأيام العشرة — يُفتح تدريجيًا من المشرفة العامة
+                        </div>
+                      )}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap text-rose-700">
+                      <span>
+                        {spellingSettings.maxOpenDay > 0
+                          ? 'افتح الدرس والتسجيل الصوتي'
+                          : 'عرض حالة الأيام'}
+                      </span>
+                      <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                    </span>
+                  </div>
+                </button>
+              );
+            })()}
           </div>
         </section>
 
@@ -835,10 +1184,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => {
-                audioService.playClick();
-                setShowDailyBoard(true);
-              }}
+              onClick={handleOpenDailyBoard}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
             >
               <ClipboardList className="w-4 h-4 shrink-0" />
@@ -881,15 +1227,17 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenBuilding(btn.buildingId)}
-                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {btn.subjectId === 'quran' || btn.subjectId === 'noor'
-                      ? 'فتح الواجب والتسجيل'
-                      : 'فتح التمرين'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBuilding(btn.buildingId)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {btn.subjectId === 'quran' || btn.subjectId === 'noor'
+                        ? 'فتح الواجب والتسجيل'
+                        : 'فتح التمرين'}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -912,13 +1260,15 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleOpenBuilding('heroes_arena')}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap shrink-0"
-            >
-              عرض نافذة الأبطال والشهادة
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenBuilding('heroes_arena')}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+              >
+                عرض نافذة الأبطال والشهادة
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1038,6 +1388,24 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
             onClose={() => setActiveBuilding(null)}
           />
         )}
+
+      {showSpellingLesson && (
+        <SpellingLessonView
+          student={student}
+          initialDay={spellingInitialDay}
+          spellingSettings={spellingSettings}
+          onSelectDay={onSelectDay}
+          onUploadRecording={onUploadRecording}
+          onSubmitManualTask={onSubmitManualTask}
+          onMarkNotificationSeen={(day, reviewedAt) =>
+            setSeenSpellingReviews((prev) => ({ ...prev, [day]: reviewedAt }))
+          }
+          onClose={() => {
+            setShowSpellingLesson(false);
+            setSpellingInitialDay(undefined);
+          }}
+        />
+      )}
 
       {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
       {activeBuilding &&

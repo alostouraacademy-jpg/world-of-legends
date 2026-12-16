@@ -62,10 +62,11 @@ const VALID_SUBJECTS: ReadonlySet<SubjectId> = new Set([
   'noor',
   'quran',
   'math',
+  'spelling',
 ]);
 
 const ALL_CLASSROOMS: ClassroomId[] = ['honey', 'ocean', 'fun', 'train'];
-const ALL_SUBJECTS: SubjectId[] = ['english', 'noor', 'quran', 'math'];
+const ALL_SUBJECTS: SubjectId[] = ['english', 'noor', 'quran', 'math', 'spelling'];
 const LEGACY_SESSION_STORAGE_KEY = 'wol_academy_session_v1';
 
 const DEFAULT_AVATAR: AvatarConfig = {
@@ -84,6 +85,7 @@ export function createEmptyDaysMap(): Record<number, DailyTasksMap> {
       noor: { status: 'not_started' },
       quran: { status: 'not_started' },
       math: { status: 'not_started' },
+      spelling: { status: 'not_started' },
     };
   }
   return days;

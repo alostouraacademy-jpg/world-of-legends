@@ -247,15 +247,52 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const totalApprovedForMilestone = Object.values(student.days).reduce(
+    (sum, d) =>
+      sum +
+      Object.values(d).filter(
+        (t) => t.status === 'auto_approved' || t.status === 'teacher_approved'
+      ).length,
+    0
+  );
+  const announcedApprovalInModalRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
-    audioService.speakArabic(`مرحبًا بك في ${building.name}`);
+    if (building.id === 'languages_tower') {
+      audioService.enqueueCatalogSequence(['english_intro', 'english_explore'], {
+        dedupeWindowMs: 2500,
+      });
+    } else if (building.id === 'dome_of_light') {
+      audioService.playCatalogClip('quran_intro', { dedupeWindowMs: 2500 });
+      if (dayTasks.quran.status === 'teacher_approved') {
+        const approvalKey = `${student.id}:${dayIndex}:quran:${dayTasks.quran.reviewedAt ?? 'approved'}`;
+        if (!announcedApprovalInModalRef.current.has(approvalKey)) {
+          announcedApprovalInModalRef.current.add(approvalKey);
+          audioService.playCatalogClip('teacher_approval', { dedupeWindowMs: 3000 });
+        }
+      }
+    } else if (building.id === 'reading_house') {
+      if (dayTasks.noor.status === 'teacher_approved') {
+        const approvalKey = `${student.id}:${dayIndex}:noor:${dayTasks.noor.reviewedAt ?? 'approved'}`;
+        if (!announcedApprovalInModalRef.current.has(approvalKey)) {
+          announcedApprovalInModalRef.current.add(approvalKey);
+          audioService.playCatalogClip('teacher_approval', { dedupeWindowMs: 3000 });
+        }
+      }
+    } else if (building.id === 'numbers_city') {
+      audioService.playCatalogClip('math_intro', { dedupeWindowMs: 2500 });
+    } else if (building.id === 'heroes_arena') {
+      if (student.badges.length > 0 || totalApprovedForMilestone > 0) {
+        audioService.playCatalogClip('legend_progress', { dedupeWindowMs: 2500 });
+      }
+    }
     return () => {
       recordingService.stopPlayback();
       audioService.stopQuran();
       audioService.stopAllSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [building.name]);
+  }, [building.id]);
 
   useEffect(() => {
     audioService.stopQuran();
@@ -343,13 +380,14 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
             : ' (مكتمل مسبقًا)';
         setEnglishFeedback(`${res.feedback}${starsSuffix}`);
         audioService.playCelebration();
+        audioService.playCatalogClip('activity_success');
       } else {
         setEnglishSolved(false);
         setEnglishFeedback(
           res.feedback ||
             `هذه الكلمة هي ${word}، ابحث عن حرف ${curriculum.english.letter}`
         );
-        audioService.playClick();
+        audioService.playCatalogClip('try_again');
       }
     } catch (err) {
       if (!isMountedRef.current) return;
@@ -382,24 +420,11 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
             : ' (مكتمل مسبقًا)';
         setMathFeedback(`${res.feedback}${starsSuffix}`);
         audioService.playCelebration();
-
-        const isComparison =
-          (curriculum.math.question.includes('الرمز') || curriculum.math.title.includes('المقارنة')) &&
-          curriculum.math.options.includes(1) &&
-          curriculum.math.options.includes(2) &&
-          curriculum.math.options.includes(3);
-
-        if (isComparison) {
-          const symbolLabel =
-            num === 1 ? 'أَكْبَرُ مِنْ' : num === 2 ? 'أَصْغَرُ مِنْ' : 'يُسَاوِي';
-          audioService.speakArabic(`مُمْتَازٌ! الرَّمْزُ الصَّحِيحُ هُوَ: ${symbolLabel}.`);
-        } else {
-          audioService.speakArabic(`إِجَابَةٌ صَحِيحَةٌ! رَائِعٌ جِدًّا: ${toArabicDigits(num)}.`);
-        }
+        audioService.playCatalogClip('activity_success');
       } else {
         setMathSolved(false);
         setMathFeedback(res.feedback || 'حَاوِلْ مَرَّةً أُخْرَى! عُدَّ النُّجُومَ بِعِنَايَةٍ.');
-        audioService.speakArabic('مُحَاوَلَةٌ طَيِّبَةٌ! حَاوِلْ مَرَّةً أُخْرَى.');
+        audioService.playCatalogClip('try_again');
       }
     } catch (err) {
       if (!isMountedRef.current) return;
@@ -453,9 +478,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
       setNoorFeedback(`${res.feedback}${starsNote}`);
       audioService.playSuccess();
-      audioService.speakArabic(
-        'عَمَلٌ رَائِعٌ! تَمَّ إِرْسَالُ الْقِرَاءَةِ إِلَى الْمُعَلِّمَةِ بِنَجَاحٍ.'
-      );
+      audioService.playCatalogClip('submit_homework');
     } catch (err) {
       if (!isMountedRef.current) return;
       setSubmitError(
@@ -510,9 +533,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
           : ' (تم تحديث التسليم · بانتظار اعتماد المعلمة)';
       setQuranFeedback(`${res.feedback}${starsNote}`);
       audioService.playSuccess();
-      audioService.speakArabic(
-        'بَارَكَ اللَّهُ فِي هَذَا الْإِنْجَازِ! تَمَّ إِرْسَالُ التَّسْمِيعِ إِلَى الْمُعَلِّمَةِ سَارَةَ الْحَامِدِ.'
-      );
+      audioService.playCatalogClip('submit_homework');
     } catch (err) {
       if (!isMountedRef.current) return;
       setSubmitError(
@@ -577,18 +598,20 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                     المعنى بالعربية: {curriculum.english.arabicMeaning}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    audioService.speakEnglish(
-                      `${curriculum.english.letter}. ${curriculum.english.word}`
-                    )
-                  }
-                  className="px-5 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold flex items-center gap-2 cursor-pointer shrink-0"
-                >
-                  <Volume2 className="w-5 h-5" />
-                  استمع للنطق الإنجليزي
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      audioService.speakEnglish(
+                        `${curriculum.english.letter}. ${curriculum.english.word}`
+                      )
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                    <span>نطق الحرف والكلمة</span>
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -733,23 +756,25 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                     المعلمة: {getStaffForAssignment(student.classroomId, 'noor')?.name}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={
-                    submittingSubject === 'noor' ||
-                    dayTasks.noor.status === 'teacher_approved' ||
-                    pendingNoorRecording?.uploadStatus === 'uploading'
-                  }
-                  onClick={handleNoorSubmit}
-                  className="px-5 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-5 h-5" />
-                  {dayTasks.noor.status === 'teacher_approved'
-                    ? 'تم اعتماد القراءة من المعلمة'
-                    : submittingSubject === 'noor'
-                    ? 'جارٍ الإرسال للمعلمة...'
-                    : 'أتممت القراءة — أرسل للمعلمة للمراجعة'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      submittingSubject === 'noor' ||
+                      dayTasks.noor.status === 'teacher_approved' ||
+                      pendingNoorRecording?.uploadStatus === 'uploading'
+                    }
+                    onClick={handleNoorSubmit}
+                    className="px-5 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-5 h-5" />
+                    {dayTasks.noor.status === 'teacher_approved'
+                      ? 'تم اعتماد القراءة من المعلمة'
+                      : submittingSubject === 'noor'
+                      ? 'جارٍ الإرسال للمعلمة...'
+                      : 'أتممت القراءة — أرسل للمعلمة للمراجعة'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -761,8 +786,10 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
               <div className="p-5 rounded-2xl bg-teal-950 text-white space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs text-teal-300 font-semibold">
-                      مشغل القرآن الهادئ · تلاوة الشيخ محمد صديق المنشاوي
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-teal-300 font-semibold">
+                        مشغل القرآن الهادئ · تلاوة الشيخ محمد صديق المنشاوي
+                      </span>
                     </div>
                     <h3 className="text-xl font-bold mt-1 font-display">
                       {curriculum.quran.surahName} ({curriculum.quran.ayahRange})
@@ -895,19 +922,21 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 <span className="text-sm text-slate-600">
                   الحالة: <strong>{getStatusLabel(dayTasks.quran.status)}</strong>
                 </span>
-                <button
-                  type="button"
-                  disabled={!quranReadiness.canSubmit}
-                  onClick={handleQuranSubmit}
-                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  {dayTasks.quran.status === 'teacher_approved'
-                    ? 'تم اعتماد التسميع من المعلمة'
-                    : submittingSubject === 'quran'
-                    ? 'جارٍ الإرسال للمعلمة...'
-                    : 'إرسال التسميع للمعلمة'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!quranReadiness.canSubmit}
+                    onClick={handleQuranSubmit}
+                    className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {dayTasks.quran.status === 'teacher_approved'
+                      ? 'تم اعتماد التسميع من المعلمة'
+                      : submittingSubject === 'quran'
+                      ? 'جارٍ الإرسال للمعلمة...'
+                      : 'إرسال التسميع للمعلمة'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -930,10 +959,12 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
             return (
               <div className="space-y-5">
                 <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-violet-50 to-purple-50 border border-violet-200 shadow-xs">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-bold mb-2">
-                    <span>مدينة الأرقام</span>
-                    <span>·</span>
-                    <span>{curriculum.math.title}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-bold">
+                      <span>مدينة الأرقام</span>
+                      <span>·</span>
+                      <span>{curriculum.math.title}</span>
+                    </div>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display leading-snug">
                     {curriculum.math.question}

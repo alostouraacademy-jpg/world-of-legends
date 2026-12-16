@@ -118,6 +118,13 @@ export const SUBJECTS: Record<
     autoApprove: true,
     color: '#7C3AED',
   },
+  spelling: {
+    id: 'spelling',
+    name: 'التهجي',
+    buildingId: 'reading_house',
+    autoApprove: false,
+    color: '#EC4899',
+  },
 };
 
 export const SUBJECT_LIST = [
@@ -125,6 +132,7 @@ export const SUBJECT_LIST = [
   SUBJECTS.noor,
   SUBJECTS.quran,
   SUBJECTS.math,
+  SUBJECTS.spelling,
 ];
 
 export const BUILDINGS: Record<BuildingId, BuildingInfo> = {
@@ -212,19 +220,19 @@ export const STAFF_ACCOUNTS: StaffAccount[] = [
   {
     id: 'teacher_yasmin',
     name: 'أ. ياسمين بادبيان',
-    title: 'معلمة نور البيان (القطار والعسل)',
+    title: 'معلمة نور البيان والتهجي (القطار والعسل)',
     role: 'teacher',
     pin: '1111',
-    subjects: ['noor'],
+    subjects: ['noor', 'spelling'],
     classrooms: ['train', 'honey'],
   },
   {
     id: 'teacher_majida',
     name: 'أ. مجيدة باجمعان',
-    title: 'معلمة نور البيان (مملكة المرح والمحيط)',
+    title: 'معلمة نور البيان والتهجي (مملكة المرح والمحيط)',
     role: 'teacher',
     pin: '1111',
-    subjects: ['noor'],
+    subjects: ['noor', 'spelling'],
     classrooms: ['fun', 'ocean'],
   },
   {
@@ -242,7 +250,7 @@ export const STAFF_ACCOUNTS: StaffAccount[] = [
     title: 'المشرفة العامة — صلاحيات كاملة',
     role: 'supervisor',
     pin: '9999',
-    subjects: ['english', 'noor', 'quran', 'math'],
+    subjects: ['english', 'noor', 'quran', 'math', 'spelling'],
     classrooms: ['honey', 'ocean', 'fun', 'train'],
   },
 ];
@@ -689,6 +697,9 @@ function buildInitialDays(seedOffset: number): Record<number, DailyTasksMap> {
       math: {
         status: isSeedSample && seedOffset % 3 === 0 ? 'auto_approved' : 'not_started',
       },
+      spelling: {
+        status: 'not_started',
+      },
     };
   }
   return days;
@@ -762,11 +773,15 @@ export function getStatusLabel(status: string): string {
     case 'not_started':
       return 'لم يبدأ';
     case 'pending_review':
-      return 'أعلن الطفل الإنجاز وينتظر المراجعة';
+      return 'تم الإرسال وبانتظار مراجعة المعلمة';
+    case 'needs_practice':
+      return 'يحتاج تدريبًا (تمت مراجعة المعلمة)';
+    case 're_record_requested':
+      return 'مطلوب إعادة التسجيل من المعلمة';
     case 'auto_approved':
       return 'معتمد تلقائيًا';
     case 'teacher_approved':
-      return 'تمت مراجعته واعتماده من المعلمة';
+      return 'متقن — تمت مراجعته واعتماده من المعلمة';
     default:
       return status;
   }

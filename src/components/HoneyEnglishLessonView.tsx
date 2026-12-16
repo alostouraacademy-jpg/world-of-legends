@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -133,6 +133,33 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
     setServerResult(null);
   }, [dayIndex, tracePair.capital]);
 
+  const hasPlayedEnglishIntroRef = useRef(false);
+  const hasPlayedEnglishExploreRef = useRef(false);
+
+  // Stop residual audio on unmount
+  useEffect(() => {
+    return () => {
+      audioService.stopAllSpeech();
+    };
+  }, []);
+
+  // Play recorded English intro + explore encouragement sequentially on entering learn stage once
+  useEffect(() => {
+    if (stage !== 'learn') return;
+    if (!hasPlayedEnglishIntroRef.current) {
+      hasPlayedEnglishIntroRef.current = true;
+      audioService.playCatalogClip('english_intro', {
+        dedupeWindowMs: 2500,
+      });
+    }
+    if (!hasPlayedEnglishExploreRef.current) {
+      hasPlayedEnglishExploreRef.current = true;
+      audioService.playCatalogClip('english_explore', {
+        dedupeWindowMs: 2500,
+      });
+    }
+  }, [stage]);
+
   const handlePlayPuckAudioSlot = (audioKey: string, slotLabelAr: string) => {
     const entry = getAudioCatalogEntry(audioKey);
     if (entry && entry.availability === 'available') {
@@ -256,6 +283,10 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
         exercises,
       });
       setServerResult(res);
+      audioService.playCatalogClip(
+        res.approved ? 'complete_activity' : 'try_again',
+        res.approved ? undefined : { dedupeWindowMs: 2500 }
+      );
     } catch (err) {
       setSubmitError(
         err instanceof Error && err.message
@@ -369,10 +400,12 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
             <span aria-hidden="true">·</span>
             <span>فصل العسل KG1</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold font-display leading-snug">
-            {lesson.titleAr}
-          </h2>
-          <p className="text-sm sm:text-base text-amber-100">{lesson.subtitleAr}</p>
+          <div className="space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-extrabold font-display leading-snug">
+              {lesson.titleAr}
+            </h2>
+            <p className="text-sm sm:text-base text-amber-100">{lesson.subtitleAr}</p>
+          </div>
         </section>
 
         {/* 3-Step Interactive Progress Navigation */}
@@ -661,6 +694,7 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                     if (ch === tracePair.capital) {
                       setCapitalTraced(true);
                     }
+                    audioService.playCatalogClip('activity_success');
                   }}
                 />
               </div>
@@ -698,6 +732,7 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                       if (ch === tracePair.small) {
                         setSmallTraced(true);
                       }
+                      audioService.playCatalogClip('activity_success');
                     }}
                   />
                 )}
@@ -781,7 +816,19 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                         key={ch}
                         type="button"
                         data-choice-char={ch}
-                        onClick={() => setSelectedCaseChar(ch)}
+                        onClick={() => {
+                          setSelectedCaseChar(ch);
+                          const expectedChar =
+                            distinguishExercise.correctChar ??
+                            (distinguishExercise.expectedCase === 'capital'
+                              ? distinguishExercise.targetLetter.toUpperCase()
+                              : distinguishExercise.targetLetter.toLowerCase());
+                          const isCorrectCase = ch === expectedChar;
+                          audioService.playCatalogClip(
+                            isCorrectCase ? 'activity_success' : 'try_again',
+                            isCorrectCase ? undefined : { dedupeWindowMs: 2500 }
+                          );
+                        }}
                         className={`min-h-[76px] p-4 rounded-2xl border-2 text-3xl font-extrabold transition-all cursor-pointer ${
                           selected
                             ? 'border-[#78350F] bg-amber-200 text-[#451A03] shadow-sm scale-[1.02]'
@@ -817,7 +864,13 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                     ...prev,
                     [upper]: lower,
                   }));
+                  audioService.playCatalogClip('activity_success');
                 }}
+                onMatchError={() =>
+                  audioService.playCatalogClip('try_again', {
+                    dedupeWindowMs: 2500,
+                  })
+                }
                 onResetMatches={() => setMatchedPairs({})}
               />
             </section>
@@ -842,7 +895,15 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                         key={opt.word}
                         type="button"
                         data-choice-word={opt.word}
-                        onClick={() => setSelectedWord(opt.word)}
+                        onClick={() => {
+                          setSelectedWord(opt.word);
+                          const isCorrectWord =
+                            opt.word === pickWordExercise.correctWord;
+                          audioService.playCatalogClip(
+                            isCorrectWord ? 'activity_success' : 'try_again',
+                            isCorrectWord ? undefined : { dedupeWindowMs: 2500 }
+                          );
+                        }}
                         className={`p-4 rounded-3xl border-2 text-center flex flex-col items-center gap-3 transition-all cursor-pointer ${
                           selected
                             ? 'border-[#78350F] bg-amber-100 shadow-sm scale-[1.01]'

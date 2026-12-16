@@ -143,6 +143,17 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               </div>
             );
           })}
+          {SUBJECT_LIST.every((s) => {
+            const st = dayTasks[s.id]?.status;
+            return st === 'auto_approved' || st === 'teacher_approved';
+          }) && (
+            <div className="md:col-span-2 p-4 rounded-xl border border-emerald-200 bg-emerald-50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-900">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span>مبارك! أكملت واجبات اليوم الأربعة بنجاح.</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer tip */}

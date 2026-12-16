@@ -29,7 +29,7 @@ export const RECORDING_MIME_CANDIDATES: readonly string[] = [
   'audio/ogg;codecs=opus',
 ];
 
-export type RecordingSubjectId = 'quran' | 'noor';
+export type RecordingSubjectId = 'quran' | 'noor' | 'spelling';
 
 export type RecordingUploadStatus = 'ready' | 'uploading' | 'failed';
 
@@ -290,8 +290,13 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
     studentId?: string;
     day: number;
     subjectId: RecordingSubjectId;
+    attemptNumber?: number;
   }): string {
-    return `${params.studentId ?? 'self'}_${params.day}_${params.subjectId}`;
+    const attemptSuffix =
+      typeof params.attemptNumber === 'number' && Number.isInteger(params.attemptNumber)
+        ? `_att${params.attemptNumber}`
+        : '';
+    return `${params.studentId ?? 'self'}_${params.day}_${params.subjectId}${attemptSuffix}`;
   }
 
   return {
@@ -460,20 +465,17 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
           }
         }
 
-        // Invalidate any stale signed playback URL from a replaced clip
-        signedUrlCache.delete(
-          buildPlaybackCacheKey({
-            studentId: params.studentId,
-            day: params.day,
-            subjectId: params.subjectId,
-          })
-        );
-        signedUrlCache.delete(
-          buildPlaybackCacheKey({
-            day: params.day,
-            subjectId: params.subjectId,
-          })
-        );
+        // Invalidate any stale signed playback URLs for this submission
+        const prefixWithId = `${params.studentId}_${params.day}_${params.subjectId}`;
+        const prefixSelf = `self_${params.day}_${params.subjectId}`;
+        for (const cachedKey of Array.from(signedUrlCache.keys())) {
+          if (
+            cachedKey.startsWith(prefixWithId) ||
+            cachedKey.startsWith(prefixSelf)
+          ) {
+            signedUrlCache.delete(cachedKey);
+          }
+        }
 
         // Local Blob is released ONLY after upload AND Firestore confirmation succeed
         this.clearPendingRecording(
@@ -506,6 +508,7 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
       studentId?: string;
       day: number;
       subjectId: RecordingSubjectId;
+      attemptNumber?: number;
       expiresInSeconds?: number;
       forceRefresh?: boolean;
     }): Promise<RecordingSignedUrlResponse> {
@@ -517,6 +520,7 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
         return {
           signedUrl: cached.signedUrl,
           expiresInSeconds: cached.expiresInSeconds,
+          attemptNumber: params.attemptNumber,
           mimeType: cached.mimeType,
           sizeBytes: cached.sizeBytes,
           durationSec: cached.durationSec,
@@ -527,6 +531,7 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
         studentId: params.studentId,
         day: params.day,
         subjectId: params.subjectId,
+        attemptNumber: params.attemptNumber,
         expiresInSeconds: params.expiresInSeconds,
       });
 
@@ -561,6 +566,7 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
       studentId?: string;
       day: number;
       subjectId: RecordingSubjectId;
+      attemptNumber?: number;
     }): Promise<void> {
       const playbackKey = buildPlaybackCacheKey(params);
       const token = ++activePlaybackToken;
@@ -574,6 +580,7 @@ export function createRecordingService(deps: RecordingServiceDeps = {}) {
           studentId: params.studentId,
           day: params.day,
           subjectId: params.subjectId,
+          attemptNumber: params.attemptNumber,
           forceRefresh,
         });
 

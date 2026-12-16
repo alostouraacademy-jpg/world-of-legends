@@ -86,6 +86,7 @@ export function createPreviewStudentRecord(): StudentRecord {
     },
     quran: { status: 'not_started' },
     math: { status: 'not_started' },
+    spelling: { status: 'not_started' },
   };
 
   return {
@@ -149,8 +150,9 @@ export const StudentDesignPreview: React.FC<StudentDesignPreviewProps> = ({
   };
 
   const handlePreviewSubmitManualTask = async (
-    _subjectId: 'noor' | 'quran',
-    _submission: NoorSubmissionPayload | QuranSubmissionPayload
+    _subjectId: 'noor' | 'quran' | 'spelling',
+    _submission: ManualTaskSubmitRequest['submission'],
+    _dayOverride?: number
   ): Promise<ManualTaskSubmitResponse> => {
     throw new Error(
       'معاينة تجريبية: إرسال الواجبات للمعلمات معطل في وضع المعاينة التصميمية.'

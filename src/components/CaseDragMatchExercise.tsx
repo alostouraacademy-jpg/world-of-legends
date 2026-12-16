@@ -56,6 +56,7 @@ interface CaseDragMatchExerciseProps {
   pairs: readonly CaseMatchPair[];
   matchedPairs: Readonly<Record<string, string>>; // uppercase -> lowercase
   onMatchSuccess: (uppercase: string, lowercase: string) => void;
+  onMatchError?: (uppercase: string, targetLowercase: string) => void;
   onResetMatches: () => void;
 }
 
@@ -63,6 +64,7 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
   pairs,
   matchedPairs,
   onMatchSuccess,
+  onMatchError,
   onResetMatches,
 }) => {
   const [draggingUpper, setDraggingUpper] = useState<string | null>(null);
@@ -117,6 +119,7 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
       // Snap back to bank immediately with encouraging retry feedback
       setWrongSnapLower(targetLowercase);
       setFeedback({ ok: false, text: result.feedbackAr });
+      onMatchError?.(uppercase, targetLowercase);
       setTimeout(() => {
         setWrongSnapLower((curr) => (curr === targetLowercase ? null : curr));
       }, 450);

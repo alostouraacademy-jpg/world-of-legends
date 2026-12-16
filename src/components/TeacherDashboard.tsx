@@ -4,8 +4,11 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  History,
   Loader2,
   LogOut,
+  MessageSquareText,
+  RefreshCw,
   RotateCcw,
   Search,
   Square,
@@ -21,10 +24,12 @@ import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
   recordingService,
+  type RecordingSubjectId,
 } from '../services/recordingService';
 import { extractSubmissionReviewHistory } from '../services/staffFirestoreService';
 import {
   ClassroomId,
+  SpellingReviewDecision,
   StaffAccount,
   StaffSessionReviewEvent,
   StudentRecord,
@@ -32,6 +37,7 @@ import {
   TaskStatus,
 } from '../types/academy';
 import { StudentDetailModal } from './StudentDetailModal';
+import { getSpellingEvaluationLabel } from './SpellingLessonView';
 
 interface TeacherDashboardProps {
   teacher: StaffAccount;
@@ -43,10 +49,27 @@ interface TeacherDashboardProps {
     student: StudentRecord,
     day: number,
     subjectId: SubjectId,
-    decision: 'approve' | 'return_for_review',
+    decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
     note?: string
   ) => Promise<void>;
   onLogout: () => void;
+}
+
+function getReviewDecisionArabicLabel(
+  decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+): string {
+  switch (decision) {
+    case 'approve':
+      return 'اعتماد';
+    case 'return_for_review':
+      return 'إعادة للمراجعة';
+    case 'mastered':
+      return 'متقن';
+    case 'needs_practice':
+      return 'يحتاج تدريبًا';
+    case 're_record':
+      return 'إعادة التسجيل';
+  }
 }
 
 function formatShortTime(iso?: string): string {
@@ -99,8 +122,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const activeSubject = teacher.subjects.includes(selectedSubject)
     ? selectedSubject
     : teacher.subjects[0];
+  const isSpellingSubject = activeSubject === 'spelling';
   const isManualReviewSubject =
-    activeSubject === 'quran' || activeSubject === 'noor';
+    activeSubject === 'quran' ||
+    activeSubject === 'noor' ||
+    activeSubject === 'spelling';
 
   useEffect(() => {
     const unsubscribe = recordingService.subscribePlaybackState((next) => {
@@ -143,6 +169,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const stats = useMemo(() => {
     let pending = 0;
     let approved = 0;
+    let needsAttention = 0;
     let notStarted = 0;
     let recordingsCount = 0;
     for (const s of scopedStudents) {
@@ -150,6 +177,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       const st = task?.status || 'not_started';
       if (st === 'pending_review') pending++;
       else if (st === 'teacher_approved' || st === 'auto_approved') approved++;
+      else if (st === 'needs_practice' || st === 're_record_requested')
+        needsAttention++;
       else notStarted++;
       if (task?.recording?.hasRecording) recordingsCount++;
     }
@@ -157,6 +186,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       total: scopedStudents.length,
       pending,
       approved,
+      needsAttention,
       notStarted,
       recordingsCount,
     };
@@ -175,8 +205,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     [scopedStudents, detailStudentId]
   );
 
-  const handleTogglePlay = async (studentId: string) => {
-    const playKey = `${studentId}_${selectedDay}_${activeSubject}`;
+  const handleTogglePlay = async (studentId: string, attemptNumber?: number) => {
+    const suffix =
+      typeof attemptNumber === 'number' ? `_att${attemptNumber}` : '';
+    const playKey = `${studentId}_${selectedDay}_${activeSubject}${suffix}`;
     if (playbackState.status === 'playing' && playbackState.key === playKey) {
       recordingService.stopPlayback();
       return;
@@ -186,7 +218,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       await recordingService.playCloudRecording({
         studentId,
         day: selectedDay,
-        subjectId: activeSubject as 'quran' | 'noor',
+        subjectId: activeSubject as RecordingSubjectId,
+        attemptNumber,
       });
     } catch {
       // playbackState subscription displays error inline cleanly
@@ -195,7 +228,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   const handleDecision = async (
     student: StudentRecord,
-    decision: 'approve' | 'return_for_review'
+    decision: 'approve' | 'return_for_review' | SpellingReviewDecision
   ) => {
     const noteKey = `${student.id}_${selectedDay}_${activeSubject}`;
     const existingNote =
@@ -218,7 +251,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         message:
           decision === 'approve'
             ? `تم اعتماد واجب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`
-            : `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`,
+            : decision === 'return_for_review'
+            ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
+            : `تم حفظ تقييم (${getReviewDecisionArabicLabel(decision)}) للطالب ${student.name} في التهجي (اليوم ${toArabicDigits(selectedDay)}).`,
       });
     } catch (err) {
       setActionFeedback({
@@ -324,7 +359,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
               <div className="p-5 rounded-2xl bg-white border border-slate-200">
                 <div className="text-xs font-semibold text-emerald-700">
-                  تم الاعتماد (اليوم {toArabicDigits(selectedDay)})
+                  {isSpellingSubject
+                    ? `متقن (اليوم ${toArabicDigits(selectedDay)})`
+                    : `تم الاعتماد (اليوم ${toArabicDigits(selectedDay)})`}
                 </div>
                 <div className="text-3xl font-extrabold text-emerald-600 mt-1 tabular-nums">
                   {toArabicDigits(stats.approved)}
@@ -332,13 +369,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </div>
               <div className="p-5 rounded-2xl bg-white border border-slate-200">
                 <div className="text-xs font-semibold text-slate-500">
-                  {isManualReviewSubject
+                  {isSpellingSubject
+                    ? 'تدريب / إعادة تسجيل'
+                    : isManualReviewSubject
                     ? 'تسجيلات صوتية مرفوعة'
                     : 'لم يبدأ بعد'}
                 </div>
                 <div className="text-3xl font-extrabold text-slate-800 mt-1 tabular-nums">
                   {toArabicDigits(
-                    isManualReviewSubject ? stats.recordingsCount : stats.notStarted
+                    isSpellingSubject
+                      ? stats.needsAttention
+                      : isManualReviewSubject
+                      ? stats.recordingsCount
+                      : stats.notStarted
                   )}
                 </div>
               </div>
@@ -350,6 +393,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 مادة <strong>{SUBJECTS[activeSubject].name}</strong> تُصحح وتُعتمد
                 تلقائيًا عبر الخادم عند إجابة الطالب؛ تُعرض هنا للمتابعة فقط ولا
                 يُسمح بالاعتماد اليدوي لها.
+              </div>
+            ) : isSpellingSubject ? (
+              <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-950 text-xs leading-relaxed">
+                <strong>تقييم مادة التهجي:</strong> استمعي لتسجيل قراءة الطفل واكتبي ملاحظة اختيارية (بحد أقصى ٣٠٠ حرف) ثم اختاري التقييم المناسب: <strong>متقن</strong>، أو <strong>يحتاج تدريبًا</strong>، أو <strong>إعادة التسجيل</strong> (تفتح تسجيلًا جديدًا مع بقاء التسجيلات السابقة محفوظة دائمًا). مادة التهجي بدون احتساب نجوم.
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs leading-relaxed">
@@ -448,7 +495,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                   >
                     <option value="all">كل الحالات</option>
                     <option value="pending_review">بانتظار المراجعة</option>
-                    <option value="teacher_approved">معتمد من المعلمة</option>
+                    <option value="teacher_approved">معتمد / متقن</option>
+                    <option value="needs_practice">يحتاج تدريبًا (التهجي)</option>
+                    <option value="re_record_requested">مطلوب إعادة التسجيل (التهجي)</option>
                     <option value="auto_approved">معتمد تلقائيًا</option>
                     <option value="not_started">لم يبدأ</option>
                   </select>
@@ -512,7 +561,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                             const returnBusy =
                               submittingKey ===
                               `${s.id}_${selectedDay}_${activeSubject}_return_for_review`;
-                            const rowBusy = approveBusy || returnBusy;
+                            const masteredBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${activeSubject}_mastered`;
+                            const needsPracticeBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${activeSubject}_needs_practice`;
+                            const reRecordBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${activeSubject}_re_record`;
+                            const rowBusy =
+                              approveBusy ||
+                              returnBusy ||
+                              masteredBusy ||
+                              needsPracticeBusy ||
+                              reRecordBusy;
+                            const spellingAttempts = isSpellingSubject
+                              ? task.attempts ?? []
+                              : [];
 
                             return (
                               <tr key={s.id} className="hover:bg-slate-50/70">
@@ -547,6 +613,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       task.status === 'teacher_approved' ||
                                       task.status === 'auto_approved'
                                         ? 'text-emerald-700'
+                                        : task.status === 'needs_practice'
+                                        ? 'text-sky-700'
+                                        : task.status === 're_record_requested'
+                                        ? 'text-rose-700'
                                         : task.status === 'pending_review'
                                         ? 'text-amber-700'
                                         : 'text-slate-500'
@@ -559,9 +629,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       task.status === 'auto_approved') && (
                                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                                     )}
-                                    {getStatusLabel(task.status)}
+                                    {task.status === 'needs_practice' && (
+                                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                                    )}
+                                    {task.status === 're_record_requested' && (
+                                      <RefreshCw className="w-4 h-4 shrink-0" />
+                                    )}
+                                    {isSpellingSubject && task.spellingEvaluation
+                                      ? getSpellingEvaluationLabel(task.spellingEvaluation)
+                                      : getStatusLabel(task.status)}
                                   </span>
+                                  {isSpellingSubject &&
+                                    spellingAttempts.length > 0 && (
+                                      <div className="text-xs text-slate-500 tabular-nums">
+                                        عدد المحاولات: {toArabicDigits(spellingAttempts.length)}
+                                      </div>
+                                    )}
                                   {isManualReviewSubject &&
+                                    !isSpellingSubject &&
                                     typeof task.awardedTier === 'number' &&
                                     task.awardedTier > 0 && (
                                       <div className="text-xs text-slate-500">
@@ -583,8 +668,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-3.5 px-4 align-top space-y-2 min-w-[230px]">
+                                <td className="py-3.5 px-4 align-top space-y-2 min-w-[250px]">
                                   {isManualReviewSubject &&
+                                    !isSpellingSubject &&
                                     task.submissionMeta?.recitationMode && (
                                       <div className="text-xs text-slate-600">
                                         النمط:{' '}
@@ -621,6 +707,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                             )}
                                             {isPlaying
                                               ? 'إيقاف التشغيل'
+                                              : isSpellingSubject
+                                              ? 'استمع لأحدث تسجيل'
                                               : 'استمع للتسجيل'}
                                           </button>
                                           <span className="text-xs text-slate-500 tabular-nums">
@@ -640,6 +728,60 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                             {audioError}
                                           </div>
                                         )}
+                                      </div>
+                                    )}
+
+                                  {isSpellingSubject &&
+                                    spellingAttempts.length > 0 && (
+                                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                                        <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                                          <History className="w-3 h-3" />
+                                          <span>سجل المحاولات ({toArabicDigits(spellingAttempts.length)})</span>
+                                        </div>
+                                        {spellingAttempts.map((att) => {
+                                          const attKey = `${s.id}_${selectedDay}_spelling_att${att.attemptNumber}`;
+                                          const attPlaying =
+                                            playbackState.status === 'playing' &&
+                                            playbackState.key === attKey;
+                                          const attLoading =
+                                            playbackState.status === 'loading' &&
+                                            playbackState.key === attKey;
+                                          return (
+                                            <div
+                                              key={att.attemptNumber}
+                                              className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-700"
+                                            >
+                                              <button
+                                                type="button"
+                                                disabled={attLoading}
+                                                onClick={() =>
+                                                  void handleTogglePlay(
+                                                    s.id,
+                                                    att.attemptNumber
+                                                  )
+                                                }
+                                                className="inline-flex items-center gap-1 font-bold text-teal-800 hover:text-teal-950 cursor-pointer"
+                                              >
+                                                {attLoading ? (
+                                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                                ) : attPlaying ? (
+                                                  <Square className="w-3 h-3" />
+                                                ) : (
+                                                  <Volume2 className="w-3 h-3" />
+                                                )}
+                                                <span>
+                                                  محاولة {toArabicDigits(att.attemptNumber)} (
+                                                  {toArabicDigits(Math.round(att.durationSec))}ث)
+                                                </span>
+                                              </button>
+                                              {att.evaluation && (
+                                                <span className="font-bold text-slate-500">
+                                                  {getSpellingEvaluationLabel(att.evaluation)}
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
                                       </div>
                                     )}
 
@@ -676,6 +818,53 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                     <span className="text-xs text-slate-400">
                                       بانتظار إرسال الطالب
                                     </span>
+                                  ) : isSpellingSubject ? (
+                                    <div className="flex flex-col items-stretch gap-1.5 min-w-[140px]">
+                                      <button
+                                        type="button"
+                                        data-spelling-eval-btn="mastered"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleDecision(s, 'mastered')
+                                        }
+                                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {masteredBusy && (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        )}
+                                        متقن
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-spelling-eval-btn="needs_practice"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleDecision(s, 'needs_practice')
+                                        }
+                                        className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {needsPracticeBusy && (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        )}
+                                        يحتاج تدريبًا
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-spelling-eval-btn="re_record"
+                                        disabled={rowBusy}
+                                        onClick={() =>
+                                          void handleDecision(s, 're_record')
+                                        }
+                                        className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-800 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1"
+                                      >
+                                        {reRecordBusy ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <RefreshCw className="w-3.5 h-3.5" />
+                                        )}
+                                        إعادة التسجيل
+                                      </button>
+                                    </div>
                                   ) : (
                                     <div className="flex flex-wrap items-center gap-2">
                                       <button
@@ -751,19 +940,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                             {' · '}
                             <span
                               className={
-                                ev.decision === 'approve'
+                                ev.decision === 'approve' ||
+                                ev.decision === 'mastered'
                                   ? 'text-emerald-700 font-bold'
+                                  : ev.decision === 'needs_practice'
+                                  ? 'text-sky-700 font-bold'
+                                  : ev.decision === 're_record'
+                                  ? 'text-rose-700 font-bold'
                                   : 'text-amber-700 font-bold'
                               }
                             >
-                              {ev.decision === 'approve'
-                                ? 'اعتماد'
-                                : 'إعادة للمراجعة'}
+                              {getReviewDecisionArabicLabel(ev.decision)}
                             </span>
                             {ev.teacherNote ? ` · ملاحظة: ${ev.teacherNote}` : ''}
                           </div>
                           <div className="text-slate-500 tabular-nums">
-                            {ev.starsAwarded > 0
+                            {ev.subjectId === 'spelling'
+                              ? 'تقييم التهجي'
+                              : ev.starsAwarded > 0
                               ? `+${toArabicDigits(ev.starsAwarded)} نجمة اعتماد`
                               : 'دون تكرار نجوم'}
                             {' · '}
@@ -809,6 +1003,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                   item.status === 'teacher_approved' ||
                                   item.status === 'auto_approved'
                                     ? 'text-emerald-700 font-bold'
+                                    : item.status === 'needs_practice'
+                                    ? 'text-sky-700 font-bold'
+                                    : item.status === 're_record_requested'
+                                    ? 'text-rose-700 font-bold'
                                     : 'text-amber-700 font-bold'
                                 }
                               >
@@ -842,7 +1040,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                             )}
                           </div>
                           <div className="text-xs text-slate-500 tabular-nums shrink-0">
-                            المستوى: {toArabicDigits(item.awardedTier)} / ٢
+                            {item.subjectId === 'spelling'
+                              ? `المحاولات: ${toArabicDigits(item.attemptCount ?? 0)}`
+                              : `المستوى: ${toArabicDigits(item.awardedTier)} / ٢`}
                           </div>
                         </div>
                       ))}

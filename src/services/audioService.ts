@@ -1,4 +1,4 @@
-// Unified Audio Service — HTMLAudioElement playback + AudioCatalog integration + non-overlapping channels + Safari/iOS unlock
+// Unified Audio Service — Shared reusable HTMLAudioElement channel + Sequential Phrase Queue + Safari/iOS unlock + Non-overlapping channels
 // Note: Quran recitation uses Sheikh Al-Minshawi recordings ONLY and NEVER falls back to robotic speechSynthesis.
 
 import {
@@ -22,9 +22,18 @@ export interface QuranPlaybackStatus {
   loop?: boolean;
 }
 
+export type ClipPlaybackMode = 'queue' | 'replace';
+
 export interface ClipPlayOptions {
   onComplete?: () => void;
   onError?: (reason: string) => void;
+  /**
+   * 'queue' (default): waits for active phrase to end and respects semantic sequence order.
+   * 'replace': interrupts active phrase and clears queued phrases immediately (e.g. manual testing / replay).
+   */
+  mode?: ClipPlaybackMode;
+  /** Minimum window (ms) to suppress duplicate triggers of the exact same key. Defaults to 600ms in queue mode. */
+  dedupeWindowMs?: number;
 }
 
 export interface ClipPlayResult {
@@ -32,6 +41,30 @@ export interface ClipPlayResult {
   mode: 'audio_file' | 'speech_fallback' | 'web_audio_sfx' | 'muted' | 'unavailable';
   key: string;
   reason?: string;
+  queued?: boolean;
+  deduplicated?: boolean;
+}
+
+export interface AudioUnlockOptions {
+  fromUserGesture?: boolean;
+  skipVoicePrime?: boolean;
+}
+
+export interface PhraseQueueSnapshot {
+  activeKey: string | null;
+  queuedKeys: string[];
+  awaitingInteractionUnlock: boolean;
+  htmlAudioUnlocked: boolean;
+  isMuted: boolean;
+  sfxPendingDelay: boolean;
+  pendingPostVoiceSfx: 'success' | 'celebration' | null;
+}
+
+interface QueuedPhraseItem {
+  key: string;
+  entry: AudioCatalogEntry;
+  options?: ClipPlayOptions;
+  enqueuedAt: number;
 }
 
 type ChannelVolumes = Record<AudioChannel, number>;
@@ -52,6 +85,23 @@ type LastPlaybackRecord =
 
 const AUDIO_PREFS_STORAGE_KEY = 'wol_audio_prefs_v1';
 
+// Valid 46-byte silent 16-bit PCM WAV used strictly to prime/unlock the shared HTMLAudioElement on iOS Safari gestures
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YQIAAAAAAA==';
+
+const DEFAULT_DEDUPE_WINDOW_MS = 600;
+const MAX_PHRASE_QUEUE_LENGTH = 8;
+const SFX_SUCCESS_DURATION_MS = 480;
+const SFX_CELEBRATION_DURATION_MS = 720;
+
+// Semantic ordering guarantees: if the second phrase is already waiting in the queue when the first arrives,
+// the first is placed immediately ahead of it rather than after it.
+const PRECEDENCE_BEFORE_MAP: Readonly<Record<string, readonly string[]>> = {
+  academy_welcome: ['classroom_welcome'],
+  english_intro: ['english_explore'],
+  complete_activity: ['complete_lesson'],
+};
+
 const DEFAULT_CHANNEL_VOLUMES: ChannelVolumes = {
   quran: 0.9,
   guide: 1.0,
@@ -68,6 +118,15 @@ class AcademyAudioService {
   private ctx: AudioContext | null = null;
   private audioUnlocked = false;
 
+  // Shared reusable HTMLAudioElement for recorded guide/lesson phrases (critical for iOS Safari)
+  private sharedVoiceAudio: HTMLAudioElement | null = null;
+  private sharedVoiceAudioCtor: typeof Audio | null = null;
+  private htmlAudioUnlocked = false;
+  private htmlAudioUnlockInFlight = false;
+  private sharedVoicePrimeToken = 0;
+  private awaitingInteractionUnlock = false;
+  private interactionListenersInstalled = false;
+
   private isMuted = false;
   private masterVolume = 1.0;
   private channelVolumes: ChannelVolumes = { ...DEFAULT_CHANNEL_VOLUMES };
@@ -75,12 +134,17 @@ class AcademyAudioService {
   // Exclusive foreground playback state (Quran + Guide + Arabic Lessons + Speech)
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeClipKey: string | null = null;
+  private activeQueueItem: QueuedPhraseItem | null = null;
+  private phraseQueue: QueuedPhraseItem[] = [];
+  private lastFinishedClip: { key: string; at: number } | null = null;
+  private recentTriggerTimestamps = new Map<string, number>();
+
   private voiceToken = 0;
   private speechQueueTimer: number | null = null;
   private isBrowserSpeechActive = false;
   private lastSpeechCancelAt = 0;
 
-  // Dedicated Quran player tracking (shares foreground exclusivity)
+  // Dedicated Quran player tracking (shares foreground exclusivity; Sheikh Al-Minshawi ONLY)
   private quranHtmlAudio: HTMLAudioElement | null = null;
   private quranStepTimer: number | null = null;
   private quranFallbackTimer: number | null = null;
@@ -89,18 +153,56 @@ class AcademyAudioService {
   private quranStatus: QuranPlaybackStatus = { state: 'idle', loop: false };
   private quranStatusListeners = new Set<(status: QuranPlaybackStatus) => void>();
 
-  // Independent SFX timer and element tracking so rapid chimes never pile up and stopAll stops them cleanly
+  // Independent SFX timer, element tracking, and anti-overlap coordination
   private sfxTimers = new Set<number>();
   private activeSfxAudios = new Set<HTMLAudioElement>();
+  private sfxEndsAt = 0;
+  private sfxDelayTimer: number | null = null;
+  private pendingPostVoiceSfx: 'success' | 'celebration' | null = null;
 
   // Registered runtime URLs (e.g. from signed storage URLs or bundled overrides)
   private registeredSources = new Map<string, string>();
+
+  // Child voice capture / self-recording playback suppression flags
+  private childRecordingActive = false;
+  private childSelfPlaybackActive = false;
 
   // Replay tracking
   private lastPlayback: LastPlaybackRecord | null = null;
 
   constructor() {
     this.loadPreferences();
+    this.installInteractionUnlock();
+  }
+
+  private handleGlobalUserInteraction = () => {
+    if (this.isMuted) return;
+    const needsCtxResume =
+      !this.audioUnlocked ||
+      Boolean(this.ctx && this.isResumableContextState(this.ctx.state as string));
+    const needsHtmlUnlock =
+      !this.htmlAudioUnlocked || this.awaitingInteractionUnlock;
+
+    if (needsCtxResume || needsHtmlUnlock) {
+      this.unlockAudio({ fromUserGesture: true });
+    }
+  };
+
+  /**
+   * Registers passive first-interaction listeners so even auto-restored saved sessions
+   * unlock WebAudio & the shared HTMLAudioElement on the child's very first tap/key press.
+   */
+  public installInteractionUnlock(): void {
+    if (this.interactionListenersInstalled) return;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return;
+    }
+    const opts: AddEventListenerOptions = { capture: true, passive: true };
+    window.addEventListener('pointerdown', this.handleGlobalUserInteraction, opts);
+    window.addEventListener('touchstart', this.handleGlobalUserInteraction, opts);
+    window.addEventListener('click', this.handleGlobalUserInteraction, opts);
+    window.addEventListener('keydown', this.handleGlobalUserInteraction, opts);
+    this.interactionListenersInstalled = true;
   }
 
   private loadPreferences() {
@@ -245,15 +347,133 @@ class AcademyAudioService {
     return this.ctx;
   }
 
+  private ensureSharedVoiceAudio(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.sharedVoiceAudio || this.sharedVoiceAudioCtor !== Audio) {
+      const audio = new Audio('');
+      audio.preload = 'auto';
+      if (typeof audio.setAttribute === 'function') {
+        audio.setAttribute('playsinline', 'true');
+        audio.setAttribute('webkit-playsinline', 'true');
+      }
+      this.sharedVoiceAudio = audio;
+      this.sharedVoiceAudioCtor = Audio;
+      this.htmlAudioUnlocked = false;
+      this.htmlAudioUnlockInFlight = false;
+    }
+    return this.sharedVoiceAudio;
+  }
+
+  private primeSharedVoiceAudio(): void {
+    if (
+      this.isMuted ||
+      this.htmlAudioUnlocked ||
+      this.htmlAudioUnlockInFlight ||
+      this.activeVoiceAudio ||
+      this.activeClipKey ||
+      this.sfxDelayTimer !== null
+    ) {
+      return;
+    }
+
+    const audio = this.ensureSharedVoiceAudio();
+    if (!audio) return;
+
+    this.htmlAudioUnlockInFlight = true;
+    const primeToken = ++this.sharedVoicePrimeToken;
+    const prevMuted = Boolean(audio.muted);
+
+    try {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.loop = false;
+      audio.muted = true;
+      audio.volume = 0;
+      audio.src = SILENT_WAV_DATA_URI;
+
+      const playResult = audio.play();
+      if (playResult && typeof playResult.then === 'function') {
+        playResult
+          .then(() => {
+            this.htmlAudioUnlockInFlight = false;
+            this.htmlAudioUnlocked = true;
+            if (
+              primeToken === this.sharedVoicePrimeToken &&
+              !this.activeVoiceAudio &&
+              !this.activeClipKey
+            ) {
+              try {
+                audio.pause();
+                audio.currentTime = 0;
+                audio.muted = prevMuted;
+              } catch {
+                // Ignore cleanup errors cleanly
+              }
+            }
+          })
+          .catch(() => {
+            this.htmlAudioUnlockInFlight = false;
+            if (
+              primeToken === this.sharedVoicePrimeToken &&
+              !this.activeVoiceAudio &&
+              !this.activeClipKey
+            ) {
+              try {
+                audio.muted = prevMuted;
+              } catch {
+                // Ignore cleanup errors cleanly
+              }
+            }
+          });
+      } else {
+        this.htmlAudioUnlockInFlight = false;
+        this.htmlAudioUnlocked = true;
+        audio.muted = prevMuted;
+      }
+    } catch {
+      this.htmlAudioUnlockInFlight = false;
+      try {
+        audio.muted = prevMuted;
+      } catch {
+        // Ignore cleanup errors cleanly
+      }
+    }
+  }
+
   /**
-   * Unlocks Web Audio on iOS/Safari upon user interaction.
-   * Marks audioUnlocked = true ONLY after the context actually reaches 'running'.
+   * Unlocks Web Audio and the shared HTMLAudioElement channel on iOS/Safari upon user interaction.
+   * Should be called synchronously inside UI gestures before any `await` or network request.
+   * Also retries any phrase previously deferred due to Safari `NotAllowedError`.
    */
-  public unlockAudio(): boolean {
-    if (typeof window === 'undefined' || this.isMuted) return false;
+  public unlockAudio(options?: AudioUnlockOptions): boolean {
+    if (this.isMuted) return false;
+
+    const fromGesture = options?.fromUserGesture ?? true;
+
+    // 1. If a recorded phrase was deferred by NotAllowedError and we are now in a genuine user gesture,
+    //    resume it synchronously inside the gesture before priming with silent audio.
+    if (
+      fromGesture &&
+      this.awaitingInteractionUnlock &&
+      !this.activeVoiceAudio &&
+      !this.activeClipKey &&
+      this.phraseQueue.length > 0 &&
+      !options?.skipVoicePrime
+    ) {
+      this.awaitingInteractionUnlock = false;
+      this.htmlAudioUnlocked = true;
+      this.processPhraseQueue();
+    } else if (fromGesture && !options?.skipVoicePrime) {
+      this.primeSharedVoiceAudio();
+    }
+
+    if (typeof window === 'undefined') {
+      return this.htmlAudioUnlocked;
+    }
+
     try {
       const ctx = this.ensureContext();
-      if (!ctx) return false;
+      if (!ctx) return this.htmlAudioUnlocked;
 
       if ((ctx.state as string) === 'running') {
         if (!this.audioUnlocked) {
@@ -268,10 +488,10 @@ class AcademyAudioService {
       }
 
       this.audioUnlocked = false;
-      return false;
+      return this.htmlAudioUnlocked;
     } catch {
       this.audioUnlocked = false;
-      return false;
+      return this.htmlAudioUnlocked;
     }
   }
 
@@ -279,7 +499,64 @@ class AcademyAudioService {
     if (this.ctx && this.isResumableContextState(this.ctx.state as string)) {
       return false;
     }
-    return this.audioUnlocked;
+    return this.audioUnlocked || this.htmlAudioUnlocked;
+  }
+
+  public isHtmlAudioUnlocked(): boolean {
+    return this.htmlAudioUnlocked;
+  }
+
+  public getQueueState(): PhraseQueueSnapshot {
+    return {
+      activeKey: this.activeClipKey,
+      queuedKeys: this.phraseQueue.map((item) => item.key),
+      awaitingInteractionUnlock: this.awaitingInteractionUnlock,
+      htmlAudioUnlocked: this.htmlAudioUnlocked,
+      isMuted: this.isMuted,
+      sfxPendingDelay: this.sfxDelayTimer !== null,
+      pendingPostVoiceSfx: this.pendingPostVoiceSfx,
+    };
+  }
+
+  /**
+   * Resets internal lock/queue state strictly for isolated automated tests.
+   */
+  public resetForTesting(): void {
+    this.stopAll();
+    this.ctx = null;
+    this.interactionListenersInstalled = false;
+    this.sharedVoiceAudio = null;
+    this.sharedVoiceAudioCtor = null;
+    this.htmlAudioUnlocked = false;
+    this.htmlAudioUnlockInFlight = false;
+    this.audioUnlocked = false;
+    this.awaitingInteractionUnlock = false;
+    this.lastFinishedClip = null;
+    this.recentTriggerTimestamps.clear();
+    this.sfxEndsAt = 0;
+    this.pendingPostVoiceSfx = null;
+    this.childRecordingActive = false;
+    this.childSelfPlaybackActive = false;
+  }
+
+  public setChildRecordingActive(active: boolean): void {
+    const next = Boolean(active);
+    this.childRecordingActive = next;
+    if (next) {
+      this.stopAllSpeech();
+    }
+  }
+
+  public setChildSelfPlaybackActive(active: boolean): void {
+    const next = Boolean(active);
+    this.childSelfPlaybackActive = next;
+    if (next) {
+      this.stopAllSpeech();
+    }
+  }
+
+  public isChildAudioCaptureOrReviewActive(): boolean {
+    return this.childRecordingActive || this.childSelfPlaybackActive;
   }
 
   public registerAudioSource(key: string, url: string) {
@@ -303,7 +580,7 @@ class AcademyAudioService {
     if (this.isMuted) {
       this.stopAll();
     } else {
-      this.unlockAudio();
+      this.unlockAudio({ fromUserGesture: false, skipVoicePrime: true });
     }
   }
 
@@ -417,6 +694,13 @@ class AcademyAudioService {
     }
   }
 
+  private clearSfxDelayTimer() {
+    if (this.sfxDelayTimer !== null) {
+      clearTimeout(this.sfxDelayTimer);
+      this.sfxDelayTimer = null;
+    }
+  }
+
   private clearSfxTimers() {
     this.sfxTimers.forEach((timerId) => clearTimeout(timerId));
     this.sfxTimers.clear();
@@ -438,7 +722,35 @@ class AcademyAudioService {
   }
 
   /**
-   * Stops any active foreground speech, lesson clip, or Quran recitation
+   * Pauses and detaches listeners from the shared reusable voice element WITHOUT
+   * stripping `src` permanently or discarding Safari's unlocked element identity.
+   */
+  private pauseSharedVoiceAudio() {
+    const audio = this.activeVoiceAudio ?? this.sharedVoiceAudio;
+    if (audio) {
+      try {
+        audio.loop = false;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // Ignore cleanup errors cleanly
+      }
+    }
+    this.activeVoiceAudio = null;
+    this.activeClipKey = null;
+    this.activeQueueItem = null;
+  }
+
+  public clearPhraseQueue(): void {
+    this.phraseQueue = [];
+    this.awaitingInteractionUnlock = false;
+    this.clearSfxDelayTimer();
+  }
+
+  /**
+   * Stops any active foreground speech, lesson clip, queued phrases, or Quran recitation
    * without interrupting independent short WebAudio SFX.
    * Returns true if browser speechSynthesis had active/pending speech that was cancelled.
    */
@@ -447,12 +759,10 @@ class AcademyAudioService {
     this.quranPlaybackToken++;
     this.clearQuranTimers();
     this.clearSpeechQueueTimer();
+    this.clearPhraseQueue();
+    this.pendingPostVoiceSfx = null;
 
-    if (this.activeVoiceAudio) {
-      this.disposeHtmlAudio(this.activeVoiceAudio);
-      this.activeVoiceAudio = null;
-    }
-    this.activeClipKey = null;
+    this.pauseSharedVoiceAudio();
 
     if (this.quranHtmlAudio) {
       this.disposeHtmlAudio(this.quranHtmlAudio);
@@ -495,11 +805,9 @@ class AcademyAudioService {
   public stopAllSpeech() {
     this.voiceToken++;
     this.clearSpeechQueueTimer();
-    if (this.activeVoiceAudio) {
-      this.disposeHtmlAudio(this.activeVoiceAudio);
-      this.activeVoiceAudio = null;
-    }
-    this.activeClipKey = null;
+    this.clearPhraseQueue();
+    this.pendingPostVoiceSfx = null;
+    this.pauseSharedVoiceAudio();
     this.cancelBrowserSpeech();
   }
 
@@ -520,10 +828,12 @@ class AcademyAudioService {
   }
 
   /**
-   * Stops every active audio channel including SFX timers/elements, lessons, speech, and Quran.
+   * Stops every active audio channel including SFX timers/elements, queued phrases, lessons, speech, and Quran.
    */
   public stopAll() {
     this.clearSfxTimers();
+    this.sfxEndsAt = 0;
+    this.pendingPostVoiceSfx = null;
     this.activeSfxAudios.forEach((audio) => this.disposeHtmlAudio(audio));
     this.activeSfxAudios.clear();
     this.stopForegroundAudio();
@@ -556,19 +866,131 @@ class AcademyAudioService {
     return audio;
   }
 
+  private isAutoplayBlockedError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const maybeErr = err as { name?: unknown; message?: unknown };
+    const name = typeof maybeErr.name === 'string' ? maybeErr.name : '';
+    const message = typeof maybeErr.message === 'string' ? maybeErr.message : '';
+    if (name === 'NotAllowedError') return true;
+    return /notallowederror|user didn't interact|not allowed by the user agent|play\(\) failed because/i.test(
+      `${name} ${message}`
+    );
+  }
+
+  private isForegroundVoiceOrQuranBusy(): boolean {
+    return Boolean(
+      this.activeVoiceAudio ||
+        this.activeClipKey ||
+        this.isBrowserSpeechActive ||
+        this.quranHtmlAudio ||
+        this.sfxDelayTimer !== null ||
+        this.phraseQueue.length > 0
+    );
+  }
+
+  private flushPendingPostVoiceSfx(): void {
+    const pending = this.pendingPostVoiceSfx;
+    this.pendingPostVoiceSfx = null;
+    if (!pending || this.isMuted || this.isForegroundVoiceOrQuranBusy()) {
+      return;
+    }
+    if (pending === 'celebration') {
+      this.playCelebration();
+    } else {
+      this.playSuccess();
+    }
+  }
+
+  private insertItemWithSemanticOrder(item: QueuedPhraseItem): void {
+    const successors = PRECEDENCE_BEFORE_MAP[item.key];
+    if (successors && successors.length > 0) {
+      const targetIndex = this.phraseQueue.findIndex((queued) =>
+        successors.includes(queued.key)
+      );
+      if (targetIndex !== -1) {
+        this.phraseQueue.splice(targetIndex, 0, item);
+        return;
+      }
+    }
+    if (this.phraseQueue.length >= MAX_PHRASE_QUEUE_LENGTH) {
+      this.phraseQueue.shift();
+    }
+    this.phraseQueue.push(item);
+  }
+
+  private requeueDeferredItem(item: QueuedPhraseItem): void {
+    if (this.isMuted) return;
+    if (!this.phraseQueue.some((q) => q.key === item.key)) {
+      this.phraseQueue.unshift(item);
+    }
+    this.awaitingInteractionUnlock = true;
+    this.htmlAudioUnlocked = false;
+  }
+
+  private isDuplicateTrigger(key: string, dedupeWindowMs: number): boolean {
+    if (this.activeClipKey === key) return true;
+    if (this.phraseQueue.some((q) => q.key === key)) return true;
+    if (dedupeWindowMs > 0) {
+      const now = Date.now();
+      if (
+        this.lastFinishedClip &&
+        this.lastFinishedClip.key === key &&
+        now - this.lastFinishedClip.at < dedupeWindowMs
+      ) {
+        return true;
+      }
+      const lastTriggerAt = this.recentTriggerTimestamps.get(key);
+      if (typeof lastTriggerAt === 'number' && now - lastTriggerAt < dedupeWindowMs) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
-   * Plays a recorded catalog clip via HTMLAudioElement using audioCatalog.ts keys.
-   * Stops any prior foreground clip/speech/Quran to prevent overlapping voices.
+   * Explicitly queues a phrase to play sequentially after the active clip (if any).
+   */
+  public enqueueCatalogClip(
+    key: string,
+    options?: ClipPlayOptions
+  ): ClipPlayResult {
+    return this.playCatalogClip(key, { ...options, mode: 'queue' });
+  }
+
+  /**
+   * Queues an ordered list of catalog phrase keys to play sequentially without cuts.
+   */
+  public enqueueCatalogSequence(
+    keys: readonly string[],
+    options?: Pick<ClipPlayOptions, 'dedupeWindowMs'>
+  ): ClipPlayResult[] {
+    return keys.map((key) =>
+      this.playCatalogClip(key, {
+        mode: 'queue',
+        dedupeWindowMs: options?.dedupeWindowMs,
+      })
+    );
+  }
+
+  /**
+   * Plays a recorded catalog clip via the shared reusable HTMLAudioElement channel using audioCatalog.ts keys.
+   * Defaults to sequential queue mode so automatic phrases do not cut off each other.
+   * Pass `{ mode: 'replace' }` for immediate manual override (e.g. tester drawer or replay).
    */
   public playCatalogClip(
     key: string,
     options?: ClipPlayOptions
   ): ClipPlayResult {
-    this.unlockAudio();
+    const playMode: ClipPlaybackMode = options?.mode ?? 'queue';
+    const dedupeWindowMs =
+      options?.dedupeWindowMs ??
+      (playMode === 'replace' ? 0 : DEFAULT_DEDUPE_WINDOW_MS);
 
     const entry = getAudioCatalogEntry(key);
     if (!entry) {
-      this.stopForegroundAudio();
+      if (playMode === 'replace') {
+        this.stopForegroundAudio();
+      }
       options?.onError?.('مفتاح الصوت غير موجود في الكتالوج.');
       return {
         played: false,
@@ -602,61 +1024,249 @@ class AcademyAudioService {
       };
     }
 
+    if (playMode !== 'replace' && this.isChildAudioCaptureOrReviewActive()) {
+      return {
+        played: false,
+        mode: 'unavailable',
+        key,
+        reason: 'child_recording_or_playback_active',
+      };
+    }
+
     this.lastPlayback = { kind: 'catalog', key, options };
-    const cancelledPreviousSpeech = this.stopForegroundAudio();
 
     if (this.isMuted) {
+      this.unlockAudio({ fromUserGesture: false, skipVoicePrime: true });
       return { played: false, mode: 'muted', key };
     }
 
+    if (playMode === 'queue' && this.isDuplicateTrigger(key, dedupeWindowMs)) {
+      return {
+        played: true,
+        mode: 'audio_file',
+        key,
+        queued: Boolean(this.activeClipKey),
+        deduplicated: true,
+      };
+    }
+
+    this.recentTriggerTimestamps.set(key, Date.now());
+
+    if (playMode === 'replace') {
+      const cancelledPreviousSpeech = this.stopForegroundAudio();
+      this.unlockAudio({ fromUserGesture: true, skipVoicePrime: true });
+      this.phraseQueue.push({
+        key,
+        entry,
+        options,
+        enqueuedAt: Date.now(),
+      });
+      return this.processPhraseQueue(cancelledPreviousSpeech);
+    }
+
+    // Queue mode (sequential): do not cut an active guide/lesson phrase or pending queue.
+    // Stop Quran ONLY if Quran is currently playing and a lesson/guide phrase takes foreground.
+    if (this.quranHtmlAudio) {
+      this.stopQuran();
+    }
+
+    const url = this.resolveAudioUrl(key, entry);
+    if (!url && !(entry.scriptText && entry.runtimeFallback === 'speech_synthesis_ar')) {
+      options?.onError?.('الملف الصوتي غير متوفر حاليًا.');
+      return {
+        played: false,
+        mode: 'unavailable',
+        key,
+        reason: 'missing_recorded_file',
+      };
+    }
+
+    const item: QueuedPhraseItem = {
+      key,
+      entry,
+      options,
+      enqueuedAt: Date.now(),
+    };
+    this.insertItemWithSemanticOrder(item);
+
+    const hasActiveVoice = Boolean(
+      this.activeVoiceAudio || this.activeClipKey || this.isBrowserSpeechActive
+    );
+
+    if (hasActiveVoice || this.sfxDelayTimer !== null) {
+      // If a phrase is already playing or queued behind an active SFX delay, wait sequentially.
+      this.unlockAudio({ fromUserGesture: true, skipVoicePrime: true });
+      return {
+        played: true,
+        mode: url ? 'audio_file' : 'speech_fallback',
+        key,
+        queued: true,
+      };
+    }
+
+    // If Safari blocked an earlier clip and we have not yet had a user interaction, keep the ordered queue
+    // ready instead of jumping ahead out of order unless this call itself unlocked it.
+    if (this.awaitingInteractionUnlock && !this.htmlAudioUnlocked) {
+      return {
+        played: true,
+        mode: url ? 'audio_file' : 'speech_fallback',
+        key,
+        queued: true,
+      };
+    }
+
+    return this.processPhraseQueue(false);
+  }
+
+  private processPhraseQueue(cancelledPreviousSpeech = false): ClipPlayResult {
+    if (this.isMuted) {
+      this.clearPhraseQueue();
+      return { played: false, mode: 'muted', key: '' };
+    }
+
+    if (
+      this.activeVoiceAudio ||
+      this.activeClipKey ||
+      this.isBrowserSpeechActive ||
+      this.sfxDelayTimer !== null
+    ) {
+      const next = this.phraseQueue[0];
+      return {
+        played: Boolean(next),
+        mode: 'audio_file',
+        key: next?.key ?? this.activeClipKey ?? '',
+        queued: true,
+      };
+    }
+
+    const nextItem = this.phraseQueue[0];
+    if (!nextItem) {
+      this.flushPendingPostVoiceSfx();
+      return { played: false, mode: 'unavailable', key: '', reason: 'empty_queue' };
+    }
+
+    // Prevent WebAudio SFX chimes (e.g. playSuccess / playCelebration called 1ms earlier)
+    // from ringing on top of the opening syllables of a recorded human voice phrase.
+    const remainingSfxMs = this.sfxEndsAt - Date.now();
+    if (remainingSfxMs > 0) {
+      this.unlockAudio({ fromUserGesture: true, skipVoicePrime: false });
+      const scheduledToken = this.voiceToken;
+      this.sfxDelayTimer = setTimeout(() => {
+        this.sfxDelayTimer = null;
+        if (this.voiceToken !== scheduledToken || this.isMuted) return;
+        this.processPhraseQueue(false);
+      }, remainingSfxMs + 25) as unknown as number;
+
+      return {
+        played: true,
+        mode: 'audio_file',
+        key: nextItem.key,
+        queued: true,
+      };
+    }
+
+    const item = this.phraseQueue.shift()!;
+    return this.startQueuedItem(item, cancelledPreviousSpeech);
+  }
+
+  private startQueuedItem(
+    item: QueuedPhraseItem,
+    cancelledPreviousSpeech: boolean
+  ): ClipPlayResult {
+    const { key, entry, options } = item;
     const token = this.voiceToken;
     const url = this.resolveAudioUrl(key, entry);
 
     if (url) {
-      const audio = this.createManagedHtmlAudio(url, entry.channel);
+      const audio = this.ensureSharedVoiceAudio();
       if (audio) {
+        this.sharedVoicePrimeToken++;
+        this.htmlAudioUnlockInFlight = false;
         this.activeVoiceAudio = audio;
         this.activeClipKey = key;
+        this.activeQueueItem = item;
+
+        try {
+          audio.onended = null;
+          audio.onerror = null;
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // Ignore reset errors cleanly
+        }
+
+        audio.loop = false;
+        audio.muted = false;
+        audio.volume = this.getEffectiveVolume(entry.channel);
+        audio.src = url;
 
         audio.onended = () => {
           if (this.voiceToken !== token) return;
-          this.disposeHtmlAudio(audio);
-          if (this.activeVoiceAudio === audio) {
-            this.activeVoiceAudio = null;
-            this.activeClipKey = null;
-          }
+          this.pauseSharedVoiceAudio();
+          this.lastFinishedClip = { key, at: Date.now() };
+          this.htmlAudioUnlocked = true;
+          this.awaitingInteractionUnlock = false;
           options?.onComplete?.();
+          this.processPhraseQueue(false);
         };
 
-        const handlePlaybackFailure = () => {
+        const handleRealPlaybackFailure = () => {
           if (this.voiceToken !== token) return;
-          this.disposeHtmlAudio(audio);
-          if (this.activeVoiceAudio === audio) {
-            this.activeVoiceAudio = null;
-            this.activeClipKey = null;
-          }
+          this.pauseSharedVoiceAudio();
+
           if (entry.scriptText && entry.runtimeFallback === 'speech_synthesis_ar') {
             this.runArabicSpeechSynthesis(
               entry.scriptText,
               token,
-              options?.onComplete,
+              () => {
+                if (this.voiceToken !== token) return;
+                this.lastFinishedClip = { key, at: Date.now() };
+                options?.onComplete?.();
+                this.processPhraseQueue(false);
+              },
               false
             );
           } else {
             options?.onError?.('تعذّر تحميل الملف الصوتي.');
+            this.processPhraseQueue(false);
           }
         };
 
-        audio.onerror = handlePlaybackFailure;
+        const handlePlayRejection = (err: unknown) => {
+          if (this.voiceToken !== token) return;
+          if (this.isAutoplayBlockedError(err)) {
+            // Safari / iOS autoplay policy block (NotAllowedError):
+            // NEVER fall back to robotic speechSynthesis and NEVER mark MP3 failed.
+            // Keep the item at the front of the queue to retry on the next user gesture.
+            this.pauseSharedVoiceAudio();
+            this.requeueDeferredItem(item);
+            return;
+          }
+          handleRealPlaybackFailure();
+        };
+
+        audio.onerror = handleRealPlaybackFailure;
 
         try {
           const playPromise = audio.play();
-          if (playPromise && typeof playPromise.catch === 'function') {
-            playPromise.catch(handlePlaybackFailure);
+          if (playPromise && typeof playPromise.then === 'function') {
+            playPromise
+              .then(() => {
+                if (this.voiceToken !== token) return;
+                this.htmlAudioUnlocked = true;
+                this.awaitingInteractionUnlock = false;
+              })
+              .catch(handlePlayRejection);
+          } else {
+            this.htmlAudioUnlocked = true;
+            this.awaitingInteractionUnlock = false;
           }
           return { played: true, mode: 'audio_file', key };
-        } catch {
-          handlePlaybackFailure();
+        } catch (err) {
+          handlePlayRejection(err);
+          if (this.isAutoplayBlockedError(err)) {
+            return { played: true, mode: 'audio_file', key, queued: true };
+          }
           return {
             played: Boolean(entry.scriptText),
             mode: entry.scriptText ? 'speech_fallback' : 'unavailable',
@@ -668,10 +1278,21 @@ class AcademyAudioService {
 
     // Missing recorded Arabic clip -> temporary speechSynthesis fallback ONLY for non-Quran entries
     if (entry.scriptText && entry.runtimeFallback === 'speech_synthesis_ar') {
+      this.activeClipKey = key;
+      this.activeQueueItem = item;
       this.runArabicSpeechSynthesis(
         entry.scriptText,
         token,
-        options?.onComplete,
+        () => {
+          if (this.voiceToken !== token) return;
+          if (this.activeClipKey === key) {
+            this.activeClipKey = null;
+            this.activeQueueItem = null;
+          }
+          this.lastFinishedClip = { key, at: Date.now() };
+          options?.onComplete?.();
+          this.processPhraseQueue(false);
+        },
         cancelledPreviousSpeech
       );
       return {
@@ -683,6 +1304,7 @@ class AcademyAudioService {
     }
 
     options?.onError?.('الملف الصوتي غير متوفر حاليًا.');
+    this.processPhraseQueue(false);
     return {
       played: false,
       mode: 'unavailable',
@@ -772,18 +1394,30 @@ class AcademyAudioService {
   }
 
   public playClick() {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true });
     this.playTone(540, 0.07, 'triangle', 0.06);
   }
 
   public playSuccess() {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true });
+    if (this.isMuted || this.isChildAudioCaptureOrReviewActive()) return;
+
+    // Never cut off or play over an active human recording or calm Quran recitation
+    if (this.quranHtmlAudio) return;
+    if (this.isForegroundVoiceOrQuranBusy()) {
+      if (!this.pendingPostVoiceSfx) {
+        this.pendingPostVoiceSfx = 'success';
+      }
+      return;
+    }
+
     this.clearSfxTimers();
+    this.sfxEndsAt = Date.now() + SFX_SUCCESS_DURATION_MS;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => {
       const id = setTimeout(() => {
         this.sfxTimers.delete(id);
-        if (!this.isMuted) {
+        if (!this.isMuted && !this.activeVoiceAudio && !this.quranHtmlAudio) {
           this.playTone(f, 0.22, 'triangle', 0.09);
         }
       }, i * 85) as unknown as number;
@@ -792,13 +1426,23 @@ class AcademyAudioService {
   }
 
   public playCelebration() {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true });
+    if (this.isMuted || this.isChildAudioCaptureOrReviewActive()) return;
+
+    // Never cut off or play over an active human recording or calm Quran recitation
+    if (this.quranHtmlAudio) return;
+    if (this.isForegroundVoiceOrQuranBusy()) {
+      this.pendingPostVoiceSfx = 'celebration';
+      return;
+    }
+
     this.clearSfxTimers();
+    this.sfxEndsAt = Date.now() + SFX_CELEBRATION_DURATION_MS;
     const fanfare = [523.25, 659.25, 783.99, 659.25, 1046.5];
     fanfare.forEach((f, i) => {
       const id = setTimeout(() => {
         this.sfxTimers.delete(id);
-        if (!this.isMuted) {
+        if (!this.isMuted && !this.activeVoiceAudio && !this.quranHtmlAudio) {
           this.playTone(f, 0.28, 'sine', 0.11);
         }
       }, i * 110) as unknown as number;
@@ -847,7 +1491,6 @@ class AcademyAudioService {
     };
 
     // On Safari/WebKit, cancel() tears down asynchronously and can drop an utterance spoken in the exact same tick.
-    // Deferring briefly ONLY when interrupting active speech avoids losing sentences without slowing normal first-tap speech.
     const withinWebKitCancelWindow =
       this.isSafariWebKit() &&
       (cancelledPreviousSpeech || Date.now() - this.lastSpeechCancelAt < 60);
@@ -903,7 +1546,7 @@ class AcademyAudioService {
   }
 
   public speakArabic(text: string) {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true, skipVoicePrime: true });
     this.lastPlayback = { kind: 'speech_ar', text };
 
     if (this.isMuted) {
@@ -914,7 +1557,7 @@ class AcademyAudioService {
     // If a recorded catalog audio exists for this Arabic text, prefer it seamlessly
     const matchedEntry = this.findCatalogEntryByScriptText(text);
     if (matchedEntry && this.resolveAudioUrl(matchedEntry.key, matchedEntry)) {
-      this.playCatalogClip(matchedEntry.key);
+      this.playCatalogClip(matchedEntry.key, { mode: 'replace' });
       return;
     }
 
@@ -928,7 +1571,7 @@ class AcademyAudioService {
    * while ensuring previous foreground Arabic/Quran playback stops cleanly.
    */
   public speakEnglish(text: string) {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true, skipVoicePrime: true });
     this.lastPlayback = { kind: 'speech_en', text };
 
     const cancelledPreviousSpeech = this.stopForegroundAudio();
@@ -971,7 +1614,7 @@ class AcademyAudioService {
     onStatusChange?: (status: QuranPlaybackStatus) => void,
     options?: { loop?: boolean }
   ): QuranPlaybackStatus {
-    this.unlockAudio();
+    this.unlockAudio({ fromUserGesture: true, skipVoicePrime: true });
     if (typeof options?.loop === 'boolean') {
       this.quranLoop = options.loop;
     }
@@ -1023,7 +1666,6 @@ class AcademyAudioService {
       };
       this.updateQuranStatus(unavailableStatus, onStatusChange);
 
-      // Reset UI playback indicator cleanly on next tick without invoking speechSynthesis
       this.quranFallbackTimer = setTimeout(() => {
         this.quranFallbackTimer = null;
         if (this.quranPlaybackToken !== token) return;
@@ -1097,7 +1739,6 @@ class AcademyAudioService {
 
     audio.onended = () => {
       if (this.quranPlaybackToken !== token) return;
-      // Fallback loop replay in case a browser/WebView dispatches `ended` despite `audio.loop = true`
       if (this.quranLoop && !this.isMuted && this.quranHtmlAudio === audio) {
         try {
           audio.currentTime = 0;
@@ -1145,7 +1786,11 @@ class AcademyAudioService {
 
     switch (snapshot.kind) {
       case 'catalog': {
-        const res = this.playCatalogClip(snapshot.key, snapshot.options);
+        const res = this.playCatalogClip(snapshot.key, {
+          ...snapshot.options,
+          mode: 'replace',
+          dedupeWindowMs: 0,
+        });
         return res.played;
       }
       case 'quran': {

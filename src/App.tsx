@@ -30,12 +30,17 @@ import {
   type AuthenticatedSession,
   type AuthSessionState,
 } from './services/authSessionService';
+import { audioService } from './services/audioService';
 import {
   type PendingLocalRecording,
   recordingService,
   type RecordingSubjectId,
 } from './services/recordingService';
 import { staffFirestoreService } from './services/staffFirestoreService';
+import {
+  DEFAULT_SPELLING_ACCESS_SETTINGS,
+  spellingSettingsService,
+} from './services/spellingSettingsService';
 import {
   inspectLegacyLocalStudentConflict,
   studentFirestoreService,
@@ -44,6 +49,9 @@ import {
   AvatarConfig,
   EnglishAutoAnswerPayload,
   MathAutoAnswerPayload,
+  OpenSpellingDayResponse,
+  SpellingAccessSettings,
+  SpellingReviewDecision,
   StaffSessionReviewEvent,
   StudentRecord,
   SubjectId,
@@ -57,6 +65,10 @@ type NoorSubmissionPayload = Extract<
 type QuranSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
   { subjectId: 'quran' }
+>['submission'];
+type SpellingSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'spelling' }
 >['submission'];
 
 function isApiClientError(err: unknown): err is ApiClientError {
@@ -83,6 +95,11 @@ export default function App() {
   const [sessionReviewEvents, setSessionReviewEvents] = useState<
     StaffSessionReviewEvent[]
   >([]);
+  const [spellingSettings, setSpellingSettings] =
+    useState<SpellingAccessSettings>(() => ({
+      ...DEFAULT_SPELLING_ACCESS_SETTINGS,
+      openedDays: [],
+    }));
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const conflictCheckedStudentIdRef = useRef<string | null>(null);
   const autoSubmitInFlightRef = useRef<
@@ -152,16 +169,19 @@ export default function App() {
   );
 
   useEffect(() => {
+    audioService.installInteractionUnlock();
     const unsubscribe = authSessionService.subscribeToAuthSession((nextState) => {
       if (nextState.status === 'authenticated') {
         applyAuthenticatedSession(nextState.session);
       } else {
         // Clear any previous user's in-memory data & audio session resources on logout or auth error
         recordingService.clearSessionResources();
+        audioService.stopAll();
         setActiveStudent(null);
         setStudentSyncReady(false);
         setLegacyConflictMessage(null);
         conflictCheckedStudentIdRef.current = null;
+        setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
         resetStaffDashboardState();
         setAuthState(nextState);
       }
@@ -174,6 +194,7 @@ export default function App() {
   const forceInvalidSessionLogout = useCallback(
     async (reason: string) => {
       recordingService.clearSessionResources();
+      audioService.stopAll();
       setActiveStudent(null);
       setStudentSyncReady(false);
       setLegacyConflictMessage(null);
@@ -297,13 +318,38 @@ export default function App() {
     };
   }, [activeStaffSession, forceInvalidSessionLogout]);
 
+  const isAuthenticatedUser = authState.status === 'authenticated';
+  const authenticatedUid =
+    authState.status === 'authenticated' ? authState.session.uid : null;
+
+  useEffect(() => {
+    if (!isAuthenticatedUser || !authenticatedUid) {
+      return;
+    }
+
+    const unsubscribe = spellingSettingsService.subscribeToSpellingAccessSettings({
+      onData: (nextSettings) => {
+        setSpellingSettings(nextSettings);
+      },
+      onError: () => {
+        // Preserve safe default/last-known central Spelling settings without disrupting other subjects
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [isAuthenticatedUser, authenticatedUid]);
+
   const handleLogout = useCallback(async () => {
     // Clear session, playback & temporary recording blobs without deleting saved child progress
     recordingService.clearSessionResources();
+    audioService.stopAll();
     setActiveStudent(null);
     setStudentSyncReady(false);
     setLegacyConflictMessage(null);
     conflictCheckedStudentIdRef.current = null;
+    setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
     resetStaffDashboardState();
     setStorageWarning(null);
     setAuthState({ status: 'unauthenticated' });
@@ -472,8 +518,12 @@ export default function App() {
 
   const handleStudentSubmitManualTask = useCallback(
     async (
-      subjectId: 'noor' | 'quran',
-      submission: NoorSubmissionPayload | QuranSubmissionPayload
+      subjectId: 'noor' | 'quran' | 'spelling',
+      submission:
+        | NoorSubmissionPayload
+        | QuranSubmissionPayload
+        | SpellingSubmissionPayload,
+      dayOverride?: number
     ): Promise<ManualTaskSubmitResponse> => {
       if (authState.status !== 'authenticated' || authState.session.role !== 'student') {
         throw new Error('يجب تسجيل الدخول بحساب الطالب لإرسال الواجب.');
@@ -483,7 +533,10 @@ export default function App() {
         activeStudent && activeStudent.id === authState.session.student.id
           ? activeStudent
           : authState.session.student;
-      const targetDay = currentStudent.currentDay;
+      const targetDay =
+        typeof dayOverride === 'number' && Number.isInteger(dayOverride)
+          ? Math.max(1, Math.min(10, dayOverride))
+          : currentStudent.currentDay;
 
       try {
         const payload =
@@ -493,20 +546,36 @@ export default function App() {
                 subjectId: 'noor' as const,
                 submission: submission as NoorSubmissionPayload,
               }
-            : {
+            : subjectId === 'quran'
+            ? {
                 day: targetDay,
                 subjectId: 'quran' as const,
                 submission: submission as QuranSubmissionPayload,
+              }
+            : {
+                day: targetDay,
+                subjectId: 'spelling' as const,
+                submission: submission as SpellingSubmissionPayload,
               };
 
         const res = await apiClient.submitManualTask(payload);
 
         // Apply ONLY authoritative server values (pending_review, never teacher_approved)
         if (res.submitted) {
+          const nowIso = new Date().toISOString();
           setActiveStudent((prev) => {
             if (!prev || prev.id !== currentStudent.id) return prev;
             const prevDay = prev.days[targetDay];
             const prevTask = prevDay[subjectId];
+            let nextAttempts = prevTask.attempts;
+            if (subjectId === 'spelling' && Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0) {
+              nextAttempts = [...prevTask.attempts];
+              const lastIdx = nextAttempts.length - 1;
+              nextAttempts[lastIdx] = {
+                ...nextAttempts[lastIdx],
+                submittedAt: nowIso,
+              };
+            }
             return {
               ...prev,
               stars: typeof res.totalStars === 'number' ? res.totalStars : prev.stars,
@@ -520,7 +589,17 @@ export default function App() {
                     awardedTier: res.awardedTier,
                     masteryVerified: res.masteryVerified,
                     submissionRewardNote: res.rewardMeaning,
-                    updatedAt: new Date().toISOString(),
+                    ...(subjectId === 'spelling'
+                      ? {
+                          spellingLocked: res.spellingLocked ?? true,
+                          spellingEvaluation: undefined,
+                          reviewDecision: undefined,
+                          teacherNote: '',
+                          attempts: nextAttempts,
+                          lastSubmittedAt: nowIso,
+                        }
+                      : {}),
+                    updatedAt: nowIso,
                   },
                 },
               },
@@ -584,6 +663,32 @@ export default function App() {
             if (!prev || prev.id !== currentStudent.id) return prev;
             const prevDay = prev.days[targetDay];
             const prevTask = prevDay[subjectId];
+            let nextAttempts = prevTask.attempts;
+            let nextLastAttemptNumber = prevTask.lastAttemptNumber;
+            if (subjectId === 'spelling' && !res.deduplicated) {
+              const existing = Array.isArray(prevTask.attempts)
+                ? prevTask.attempts
+                : [];
+              const alreadyHas = existing.some(
+                (a) => a.sha256 === res.recording.sha256 && a.uploadedAt === res.recording.uploadedAt
+              );
+              if (!alreadyHas) {
+                const attemptNum = existing.length + 1;
+                nextAttempts = [
+                  ...existing,
+                  {
+                    attemptNumber: attemptNum,
+                    bucket: res.recording.bucket,
+                    mimeType: res.recording.mimeType,
+                    sizeBytes: res.recording.sizeBytes,
+                    durationSec: res.recording.durationSec,
+                    sha256: res.recording.sha256,
+                    uploadedAt: res.recording.uploadedAt,
+                  },
+                ];
+                nextLastAttemptNumber = attemptNum;
+              }
+            }
             return {
               ...prev,
               days: {
@@ -593,6 +698,13 @@ export default function App() {
                   [subjectId]: {
                     ...prevTask,
                     recording: res.recording,
+                    ...(subjectId === 'spelling'
+                      ? {
+                          spellingLocked: false,
+                          attempts: nextAttempts,
+                          lastAttemptNumber: nextLastAttemptNumber,
+                        }
+                      : {}),
                     updatedAt: new Date().toISOString(),
                   },
                 },
@@ -621,7 +733,7 @@ export default function App() {
       student: StudentRecord,
       day: number,
       subjectId: SubjectId,
-      decision: 'approve' | 'return_for_review',
+      decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
       note?: string
     ): Promise<void> => {
       if (
@@ -651,6 +763,42 @@ export default function App() {
             if (s.id !== student.id) return s;
             const prevDay = s.days[day];
             const prevTask = prevDay[subjectId];
+            let nextAttempts = prevTask.attempts;
+            let nextReviewHistory = prevTask.reviewHistory;
+            if (subjectId === 'spelling' && res.spellingEvaluation) {
+              const attemptNum =
+                prevTask.lastAttemptNumber ??
+                (Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0
+                  ? prevTask.attempts[prevTask.attempts.length - 1].attemptNumber
+                  : 1);
+              if (Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0) {
+                nextAttempts = [...prevTask.attempts];
+                const lastIdx = nextAttempts.length - 1;
+                nextAttempts[lastIdx] = {
+                  ...nextAttempts[lastIdx],
+                  evaluation: res.spellingEvaluation,
+                  teacherNote: res.teacherNote,
+                  reviewedBy: res.reviewedBy,
+                  reviewedByStaffId: actor.id,
+                  reviewedByRole: actor.role,
+                  reviewedAt: reviewedTimestamp,
+                };
+              }
+              const hist = Array.isArray(prevTask.reviewHistory)
+                ? [...prevTask.reviewHistory]
+                : [];
+              hist.push({
+                attemptNumber: attemptNum,
+                decision: res.spellingEvaluation,
+                status: res.status,
+                teacherNote: res.teacherNote,
+                reviewedBy: res.reviewedBy,
+                reviewedByStaffId: actor.id,
+                reviewedByRole: actor.role,
+                reviewedAt: reviewedTimestamp,
+              });
+              nextReviewHistory = hist;
+            }
             return {
               ...s,
               stars: typeof res.totalStars === 'number' ? res.totalStars : s.stars,
@@ -665,6 +813,16 @@ export default function App() {
                     awardedTier: res.awardedTier,
                     masteryVerified: res.masteryVerified,
                     reviewDecision: res.decision,
+                    spellingEvaluation:
+                      subjectId === 'spelling'
+                        ? res.spellingEvaluation
+                        : prevTask.spellingEvaluation,
+                    spellingLocked:
+                      subjectId === 'spelling'
+                        ? res.spellingLocked
+                        : prevTask.spellingLocked,
+                    attempts: nextAttempts,
+                    reviewHistory: nextReviewHistory,
                     reviewedBy: res.reviewedBy,
                     reviewedByRole: actor.role,
                     reviewedByStaffId: actor.id,
@@ -685,7 +843,7 @@ export default function App() {
             studentName: student.name,
             classroomId: student.classroomId,
             day,
-            subjectId: subjectId as 'quran' | 'noor',
+            subjectId: subjectId as 'quran' | 'noor' | 'spelling',
             decision: res.decision,
             status: res.status,
             starsAwarded: res.starsAwarded,
@@ -698,6 +856,63 @@ export default function App() {
           },
           ...prev,
         ]);
+      } catch (err) {
+        if (isApiClientError(err)) {
+          if (err.status === 401) {
+            await forceInvalidSessionLogout(err.message);
+          } else if (err.status === 403) {
+            setStorageWarning(err.message);
+          }
+        }
+        throw err;
+      }
+    },
+    [authState, forceInvalidSessionLogout]
+  );
+
+  const handleSupervisorOpenSpellingDay = useCallback(
+    async (day: number): Promise<OpenSpellingDayResponse> => {
+      if (
+        authState.status !== 'authenticated' ||
+        authState.session.role !== 'supervisor'
+      ) {
+        throw new Error('فتح أيام التهجي متاح للمشرفة العامة فقط.');
+      }
+
+      try {
+        const res = await apiClient.openSpellingDayBySupervisor({ day });
+        setSpellingSettings({
+          maxOpenDay: res.maxOpenDay,
+          openedDays: res.openedDays,
+          updatedAt: res.updatedAt,
+          updatedByName: res.updatedByName,
+        });
+        return res;
+      } catch (err) {
+        if (isApiClientError(err)) {
+          if (err.status === 401) {
+            await forceInvalidSessionLogout(err.message);
+          } else if (err.status === 403) {
+            setStorageWarning(err.message);
+          }
+        }
+        throw err;
+      }
+    },
+    [authState, forceInvalidSessionLogout]
+  );
+
+  const handleSupervisorSyncTeacherClaims = useCallback(
+    async (staffId: string) => {
+      if (
+        authState.status !== 'authenticated' ||
+        authState.session.role !== 'supervisor'
+      ) {
+        throw new Error('مزامنة صلاحيات المعلمات متاحة للمشرفة العامة فقط.');
+      }
+
+      try {
+        return await apiClient.syncTeacherClaims({ staffId });
       } catch (err) {
         if (isApiClientError(err)) {
           if (err.status === 401) {
@@ -812,6 +1027,7 @@ export default function App() {
         <ClassroomHomeView
           key={session.uid}
           student={studentToRender}
+          spellingSettings={spellingSettings}
           onUpdateAvatar={handleStudentUpdateAvatar}
           onSelectDay={handleStudentSelectDay}
           onSubmitAutoTask={handleStudentSubmitAutoTask}
@@ -835,6 +1051,9 @@ export default function App() {
           syncReady={staffSyncReady}
           syncError={staffSyncError}
           sessionReviewEvents={sessionReviewEvents}
+          spellingSettings={spellingSettings}
+          onOpenSpellingDay={handleSupervisorOpenSpellingDay}
+          onSyncTeacherClaims={handleSupervisorSyncTeacherClaims}
           onReviewTask={handleStaffReviewTask}
           onLogout={handleLogout}
         />

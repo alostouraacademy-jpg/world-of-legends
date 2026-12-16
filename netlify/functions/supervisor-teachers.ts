@@ -41,17 +41,17 @@ export const APPROVED_TEACHERS: StaffAccountSpec[] = [
   {
     id: 'teacher_yasmin',
     name: 'أ. ياسمين بادبيان',
-    title: 'معلمة نور البيان (القطار والعسل)',
+    title: 'معلمة نور البيان والتهجي (القطار والعسل)',
     role: 'teacher',
-    subjects: ['noor'],
+    subjects: ['noor', 'spelling'],
     classrooms: ['train', 'honey'],
   },
   {
     id: 'teacher_majida',
     name: 'أ. مجيدة باجمعان',
-    title: 'معلمة نور البيان (مملكة المرح والمحيط)',
+    title: 'معلمة نور البيان والتهجي (مملكة المرح والمحيط)',
     role: 'teacher',
-    subjects: ['noor'],
+    subjects: ['noor', 'spelling'],
     classrooms: ['fun', 'ocean'],
   },
   {
@@ -159,7 +159,8 @@ export function createSupervisorTeachersHandler(
     if (
       action !== 'create' &&
       action !== 'reset_password' &&
-      action !== 'set_active'
+      action !== 'set_active' &&
+      action !== 'sync_claims'
     ) {
       return jsonResponse(req, 400, { error: 'الإجراء المطلوب غير مدعوم.' });
     }
@@ -407,6 +408,72 @@ export function createSupervisorTeachersHandler(
       } catch {
         return jsonResponse(req, 500, {
           error: 'تعذر تحديث حالة حساب المعلمة.',
+        });
+      }
+    }
+
+    if (action === 'sync_claims') {
+      if (!existingUid) {
+        return jsonResponse(req, 404, {
+          error: 'حساب المعلمة غير منشأ بعد في النظام.',
+        });
+      }
+
+      const currentClaimsVersion =
+        typeof existingUserData?.claimsVersion === 'number'
+          ? existingUserData.claimsVersion
+          : 1;
+      const newClaimsVersion = currentClaimsVersion + 1;
+
+      try {
+        await auth.setCustomUserClaims(existingUid, {
+          role: 'teacher',
+          staffId,
+          classrooms,
+          subjects,
+          claimsVersion: newClaimsVersion,
+        });
+
+        const userRef = db.collection('users').doc(existingUid);
+        const auditRef = db.collection('auditLogs').doc();
+        const batch = db.batch();
+
+        batch.update(userRef, {
+          name,
+          title,
+          classrooms,
+          subjects,
+          claimsVersion: newClaimsVersion,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        batch.create(auditRef, {
+          action: 'teacher_claims_synced',
+          actorUid: supervisorCtx.uid,
+          actorStaffId: supervisorCtx.staffId,
+          actorName: supervisorCtx.name,
+          actorRole: 'supervisor',
+          targetStaffId: staffId,
+          subjects,
+          classrooms,
+          claimsVersion: newClaimsVersion,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+
+        await batch.commit();
+
+        return jsonResponse(req, 200, {
+          synced: true,
+          staffId,
+          name,
+          title,
+          subjects,
+          classrooms,
+          claimsVersion: newClaimsVersion,
+        });
+      } catch {
+        return jsonResponse(req, 500, {
+          error: 'تعذر مزامنة صلاحيات حساب المعلمة.',
         });
       }
     }

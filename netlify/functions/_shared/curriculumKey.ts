@@ -2350,13 +2350,14 @@ function isValidUploadedAtValue(rawValue: unknown): boolean {
  * in Firestore holds valid, ownership-bound recordingMeta produced by
  * recordings-upload.ts for the exact student, authUid, classroom, and day.
  */
-export function validateSavedQuranRecordingMeta(params: {
+export function validateSavedRecordingMeta(params: {
   submissionDocExists: boolean;
   submissionData?: Record<string, unknown>;
   expectedStudentId: string;
   expectedAuthUid: string;
   expectedClassroomId: string;
   expectedDay: number;
+  expectedSubjectId: 'quran' | 'spelling';
 }): SavedQuranRecordingCheckResult {
   const {
     submissionDocExists,
@@ -2365,13 +2366,20 @@ export function validateSavedQuranRecordingMeta(params: {
     expectedAuthUid,
     expectedClassroomId,
     expectedDay,
+    expectedSubjectId,
   } = params;
+
+  const subjectLabel =
+    expectedSubjectId === 'spelling' ? 'مادة التهجي' : 'مادة القرآن الكريم';
+  const missingMsg =
+    expectedSubjectId === 'spelling'
+      ? 'يجب تسجيل قراءة درس التهجي ورفعها بنجاح قبل إرسالها للمعلمة.'
+      : 'يجب تسجيل تلاوة الآية ورفعها وحفظها في السحابة أولًا قبل إرسال واجب القرآن للمعلمة.';
 
   if (!submissionDocExists || !submissionData) {
     return {
       valid: false,
-      error:
-        'يجب تسجيل تلاوة الآية ورفعها وحفظها في السحابة أولًا قبل إرسال واجب القرآن للمعلمة.',
+      error: missingMsg,
     };
   }
 
@@ -2403,10 +2411,10 @@ export function validateSavedQuranRecordingMeta(params: {
     };
   }
 
-  if (submissionData.subjectId !== 'quran') {
+  if (submissionData.subjectId !== expectedSubjectId) {
     return {
       valid: false,
-      error: 'التسجيل الصوتي المحفوظ لا يخص مادة القرآن الكريم.',
+      error: `التسجيل الصوتي المحفوظ لا يخص ${subjectLabel}.`,
     };
   }
 
@@ -2415,7 +2423,7 @@ export function validateSavedQuranRecordingMeta(params: {
     return {
       valid: false,
       error:
-        'لا يوجد تسجيل صوتي مرفوع ومحفوظ لهذا الواجب؛ يرجى تسجيل التلاوة ورفعها أولًا.',
+        'لا يوجد تسجيل صوتي مرفوع ومحفوظ لهذا الواجب؛ يرجى تسجيل الصوت ورفعه أولًا.',
     };
   }
 
@@ -2447,11 +2455,11 @@ export function validateSavedQuranRecordingMeta(params: {
     };
   }
 
-  const expectedPrefix = `classrooms/${expectedClassroomId}/students/${expectedStudentId}/days/day_${expectedDay}/subjects/quran/`;
+  const expectedPrefix = `classrooms/${expectedClassroomId}/students/${expectedStudentId}/days/day_${expectedDay}/subjects/${expectedSubjectId}/`;
   if (!storagePath.startsWith(expectedPrefix)) {
     return {
       valid: false,
-      error: 'مسار التسجيل الصوتي المحفوظ لا يطابق هذا الطالب أو اليوم أو مادة القرآن.',
+      error: `مسار التسجيل الصوتي المحفوظ لا يطابق هذا الطالب أو اليوم أو ${subjectLabel}.`,
     };
   }
 
@@ -2534,5 +2542,19 @@ export function validateSavedQuranRecordingMeta(params: {
   }
 
   return { valid: true };
+}
+
+export function validateSavedQuranRecordingMeta(params: {
+  submissionDocExists: boolean;
+  submissionData?: Record<string, unknown>;
+  expectedStudentId: string;
+  expectedAuthUid: string;
+  expectedClassroomId: string;
+  expectedDay: number;
+}): SavedQuranRecordingCheckResult {
+  return validateSavedRecordingMeta({
+    ...params,
+    expectedSubjectId: 'quran',
+  });
 }
 

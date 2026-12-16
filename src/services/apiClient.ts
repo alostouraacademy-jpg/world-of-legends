@@ -4,6 +4,10 @@ import type {
   EnglishAutoAnswerPayload,
   Gender,
   MathAutoAnswerPayload,
+  OpenSpellingDayResponse,
+  SpellingEvaluation,
+  SpellingReviewDecision,
+  TaskStatus,
 } from '../types/academy';
 import {
   FirebaseClientAuthError,
@@ -107,11 +111,19 @@ export type ManualTaskSubmitRequest =
         ayahRange?: string;
         recitationMode: 'recorded';
       };
+    }
+  | {
+      day: number;
+      subjectId: 'spelling';
+      submission: {
+        confirmedComplete: true;
+      };
     };
 
 export interface ManualTaskSubmitResponse {
   submitted: boolean;
   status: 'pending_review';
+  spellingLocked?: boolean;
   masteryVerified: boolean;
   awardedTier: number;
   starsAwarded: number;
@@ -121,18 +133,28 @@ export interface ManualTaskSubmitResponse {
   feedback: string;
 }
 
-export interface TaskReviewRequest {
-  studentId: string;
-  day: number;
-  subjectId: 'noor' | 'quran';
-  decision: 'approve' | 'return_for_review';
-  teacherNote?: string;
-}
+export type TaskReviewRequest =
+  | {
+      studentId: string;
+      day: number;
+      subjectId: 'noor' | 'quran';
+      decision: 'approve' | 'return_for_review';
+      teacherNote?: string;
+    }
+  | {
+      studentId: string;
+      day: number;
+      subjectId: 'spelling';
+      decision: SpellingReviewDecision;
+      teacherNote?: string;
+    };
 
 export interface TaskReviewResponse {
   reviewed: boolean;
-  decision: 'approve' | 'return_for_review';
-  status: 'teacher_approved' | 'pending_review';
+  decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  status: TaskStatus;
+  spellingEvaluation?: SpellingEvaluation;
+  spellingLocked?: boolean;
   masteryVerified: boolean;
   awardedTier: number;
   starsAwarded: number;
@@ -146,7 +168,7 @@ export interface TaskReviewResponse {
 export interface RecordingUploadRequest {
   file: Blob;
   day: number;
-  subjectId: 'quran' | 'noor';
+  subjectId: 'quran' | 'noor' | 'spelling';
   durationSec: number;
   studentId?: string;
   classroomId?: ClassroomId;
@@ -172,19 +194,22 @@ export interface RecordingUploadResponse {
   replacedPrevious: boolean;
   starsAwarded: number;
   submissionId: string;
+  attemptNumber?: number;
   recording: UploadedRecordingSummary;
 }
 
 export interface RecordingSignedUrlRequest {
   studentId?: string;
   day: number;
-  subjectId: 'quran' | 'noor';
+  subjectId: 'quran' | 'noor' | 'spelling';
+  attemptNumber?: number;
   expiresInSeconds?: number;
 }
 
 export interface RecordingSignedUrlResponse {
   signedUrl: string;
   expiresInSeconds: number;
+  attemptNumber?: number;
   mimeType?: string;
   sizeBytes?: number;
   durationSec?: number;
@@ -217,6 +242,16 @@ export interface BootstrapSupervisorRequest {
   email: string;
   password: string;
   bootstrapSecret: string;
+}
+
+export interface SyncTeacherClaimsResponse {
+  synced: boolean;
+  staffId: string;
+  name: string;
+  title: string;
+  subjects: string[];
+  classrooms: string[];
+  claimsVersion: number;
 }
 
 export interface BootstrapSupervisorResponse {
@@ -656,6 +691,32 @@ export function createApiClient(deps: ApiClientDeps = {}) {
           action: 'set_active',
           staffId: payload.staffId,
           active: payload.active,
+        },
+      });
+    },
+
+    syncTeacherClaims(payload: {
+      staffId: string;
+    }): Promise<SyncTeacherClaimsResponse> {
+      return request<SyncTeacherClaimsResponse>({
+        path: '/supervisor-teachers',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'sync_claims',
+          staffId: payload.staffId,
+        },
+      });
+    },
+
+    openSpellingDayBySupervisor(payload: {
+      day: number;
+    }): Promise<OpenSpellingDayResponse> {
+      return request<OpenSpellingDayResponse>({
+        path: '/supervisor-spelling-days',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'open_day',
+          day: payload.day,
         },
       });
     },

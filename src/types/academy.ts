@@ -1,12 +1,46 @@
 export type ClassroomId = 'honey' | 'ocean' | 'fun' | 'train';
 
-export type SubjectId = 'english' | 'noor' | 'quran' | 'math';
+export type SubjectId = 'english' | 'noor' | 'quran' | 'math' | 'spelling';
 
 export type TaskStatus =
   | 'not_started'
   | 'pending_review'
+  | 'needs_practice'
+  | 're_record_requested'
   | 'auto_approved'
   | 'teacher_approved';
+
+export type SpellingEvaluation = 'mastered' | 'needs_practice' | 're_record';
+
+export type SpellingReviewDecision = SpellingEvaluation;
+
+export interface SpellingRecordingAttempt {
+  attemptNumber: number;
+  bucket: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec: number;
+  sha256: string;
+  uploadedAt: string;
+  submittedAt?: string;
+  evaluation?: SpellingEvaluation;
+  teacherNote?: string;
+  reviewedBy?: string;
+  reviewedByStaffId?: string;
+  reviewedByRole?: StaffRole;
+  reviewedAt?: string;
+}
+
+export interface SpellingReviewHistoryEntry {
+  attemptNumber: number;
+  decision: SpellingReviewDecision;
+  status: TaskStatus;
+  teacherNote: string;
+  reviewedBy: string;
+  reviewedByStaffId?: string;
+  reviewedByRole: StaffRole;
+  reviewedAt: string;
+}
 
 export type BuildingId =
   | 'castle'
@@ -53,7 +87,12 @@ export interface TaskProgress {
   reviewedByStaffId?: string;
   reviewedByRole?: StaffRole;
   reviewedAt?: string;
-  reviewDecision?: 'approve' | 'return_for_review';
+  reviewDecision?: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  spellingEvaluation?: SpellingEvaluation;
+  spellingLocked?: boolean;
+  lastAttemptNumber?: number;
+  attempts?: SpellingRecordingAttempt[];
+  reviewHistory?: SpellingReviewHistoryEntry[];
   recordingDataUrl?: string;
   recording?: CloudRecordingSummary;
   submissionMeta?: SubmissionMetaSummary;
@@ -111,8 +150,8 @@ export interface StaffSessionReviewEvent {
   studentName: string;
   classroomId: ClassroomId;
   day: number;
-  subjectId: 'quran' | 'noor';
-  decision: 'approve' | 'return_for_review';
+  subjectId: 'quran' | 'noor' | 'spelling';
+  decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
   status: TaskStatus;
   starsAwarded: number;
   totalStars: number;
@@ -483,5 +522,35 @@ export type MathAutoAnswerPayload =
   | YoungLearnersMathStructuredAnswer
   | KG3MathStructuredAnswer;
 
+export interface SpellingDayLesson {
+  day: number;
+  classroomId: ClassroomId;
+  titleAr: string;
+  subtitleAr: string;
+  googleDriveVideoUrl: string;
+  focusLetters: readonly string[];
+  sampleWords: readonly string[];
+}
 
+export interface SpellingClassroomCurriculum {
+  classroomId: ClassroomId;
+  grade: string;
+  curriculumVersion: string;
+  days: readonly SpellingDayLesson[];
+}
 
+export interface SpellingAccessSettings {
+  maxOpenDay: number;
+  openedDays: number[];
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
+export interface OpenSpellingDayResponse {
+  opened: boolean;
+  alreadyOpen: boolean;
+  maxOpenDay: number;
+  openedDays: number[];
+  updatedAt: string | null;
+  updatedByName: string | null;
+}

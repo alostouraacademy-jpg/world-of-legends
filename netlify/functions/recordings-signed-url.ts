@@ -54,16 +54,29 @@ function resolvePlaybackTtl(rawTtl: unknown): number {
   );
 }
 
-export default async function handler(
-  req: Request,
-  _context: Context
-): Promise<Response> {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: buildCorsHeaders(req),
-    });
-  }
+export interface RecordingsSignedUrlDeps {
+  verifyBearerToken?: typeof verifyBearerToken;
+  getAdminDb?: typeof getAdminDb;
+  createSignedPlaybackUrl?: typeof createSignedPlaybackUrl;
+}
+
+export function createRecordingsSignedUrlHandler(
+  deps: RecordingsSignedUrlDeps = {}
+) {
+  const verifyTokenFn = deps.verifyBearerToken ?? verifyBearerToken;
+  const resolveDbFn = deps.getAdminDb ?? getAdminDb;
+  const createSignedUrlFn = deps.createSignedPlaybackUrl ?? createSignedPlaybackUrl;
+
+  return async function handler(
+    req: Request,
+    _context?: Context
+  ): Promise<Response> {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(req),
+      });
+    }
 
   if (req.method !== 'POST') {
     return jsonResponse(req, 405, {
@@ -73,7 +86,7 @@ export default async function handler(
 
   let decoded;
   try {
-    decoded = await verifyBearerToken(req);
+    decoded = await verifyTokenFn(req);
   } catch (err) {
     if (err instanceof AuthGuardError) {
       return jsonResponse(req, err.status, { error: err.message });
@@ -160,12 +173,26 @@ export default async function handler(
   }
 
   const subjectId = body.subjectId;
-  if (subjectId !== 'quran' && subjectId !== 'noor') {
+  if (subjectId !== 'quran' && subjectId !== 'noor' && subjectId !== 'spelling') {
     return jsonResponse(req, 400, {
-      error: 'التسجيل الصوتي متاح لمادتي القرآن الكريم ونور البيان فقط.',
+      error: 'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي فقط.',
     });
   }
   const typedSubjectId = subjectId as RecordingSubjectId;
+
+  let requestedAttemptNumber: number | undefined;
+  if (body.attemptNumber !== undefined) {
+    if (
+      typeof body.attemptNumber !== 'number' ||
+      !Number.isInteger(body.attemptNumber) ||
+      body.attemptNumber < 1
+    ) {
+      return jsonResponse(req, 400, {
+        error: 'رقم المحاولة المطلوب غير صالح.',
+      });
+    }
+    requestedAttemptNumber = body.attemptNumber;
+  }
 
   let ttlSeconds: number;
   try {
@@ -210,7 +237,7 @@ export default async function handler(
   }
 
   const uid = decoded.uid;
-  const db = getAdminDb();
+  const db = resolveDbFn();
   const userRef = db.collection('users').doc(uid);
   const studentRef = db.collection('students').doc(targetStudentId);
   const submissionId = `${targetStudentId}_${day}_${typedSubjectId}`;
@@ -325,10 +352,28 @@ export default async function handler(
     });
   }
 
-  const rawMeta = subData.recordingMeta as Record<string, unknown> | undefined;
+  let selectedMeta: Record<string, unknown> | undefined = subData.recordingMeta as
+    | Record<string, unknown>
+    | undefined;
+
+  if (requestedAttemptNumber !== undefined) {
+    const attempts = Array.isArray(subData.attempts)
+      ? (subData.attempts as Record<string, unknown>[])
+      : [];
+    const matched = attempts.find(
+      (item) => item && item.attemptNumber === requestedAttemptNumber
+    );
+    if (!matched) {
+      return jsonResponse(req, 404, {
+        error: 'المحاولة المطلوبة غير موجودة في سجل التسجيلات.',
+      });
+    }
+    selectedMeta = matched;
+  }
+
   const rawStoragePath =
-    rawMeta && typeof rawMeta.storagePath === 'string'
-      ? rawMeta.storagePath.trim()
+    selectedMeta && typeof selectedMeta.storagePath === 'string'
+      ? selectedMeta.storagePath.trim()
       : '';
 
   if (!rawStoragePath) {
@@ -355,7 +400,7 @@ export default async function handler(
 
   let signedResult;
   try {
-    signedResult = await createSignedPlaybackUrl({
+    signedResult = await createSignedUrlFn({
       objectPath: cleanStoragePath,
       expiresInSeconds: ttlSeconds,
     });
@@ -391,13 +436,17 @@ export default async function handler(
   return jsonResponse(req, 200, {
     signedUrl: signedResult.signedUrl,
     expiresInSeconds: signedResult.expiresInSeconds,
+    attemptNumber: requestedAttemptNumber,
     mimeType:
-      typeof rawMeta?.mimeType === 'string' ? rawMeta.mimeType : undefined,
+      typeof selectedMeta?.mimeType === 'string' ? selectedMeta.mimeType : undefined,
     sizeBytes:
-      typeof rawMeta?.sizeBytes === 'number' ? rawMeta.sizeBytes : undefined,
+      typeof selectedMeta?.sizeBytes === 'number' ? selectedMeta.sizeBytes : undefined,
     durationSec:
-      typeof rawMeta?.durationSec === 'number'
-        ? rawMeta.durationSec
+      typeof selectedMeta?.durationSec === 'number'
+        ? selectedMeta.durationSec
         : undefined,
   });
+  };
 }
+
+export default createRecordingsSignedUrlHandler();

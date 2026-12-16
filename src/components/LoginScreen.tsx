@@ -119,6 +119,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || isBlockedByConfig) return;
+    audioService.unlockAudio({ fromUserGesture: true });
     setError('');
     setIsSubmitting(true);
 
@@ -127,9 +128,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setStudentPin('');
       if (session.role === 'student') {
         audioService.playSuccess();
-        audioService.speakArabic(
-          `أَهْلًا وَمَرْحَبًا، يَا ${session.student.name}! فِي أَكَادِيمِيَّةِ الْأُسْطُورَةِ الْعَالَمِيَّةِ.`
-        );
+        audioService.playCatalogClip('academy_welcome');
       }
       onAuthenticated?.(session);
     } catch (err) {

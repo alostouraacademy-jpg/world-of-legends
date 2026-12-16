@@ -49,6 +49,8 @@ interface SingleOrderTrackProps {
   currentOrder: (number | null)[];
   classroomTheme: MathClassroomThemeId;
   onOrderChange: (nextSlots: (number | null)[]) => void;
+  onPlacementError?: () => void;
+  onTrackComplete?: () => void;
   onReset: () => void;
 }
 
@@ -107,6 +109,8 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
   currentOrder,
   classroomTheme,
   onOrderChange,
+  onPlacementError,
+  onTrackComplete,
   onReset,
 }) => {
   const palette = TRACK_PALETTES[classroomTheme];
@@ -158,6 +162,7 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
             : `ترتيب تنازلي! تذكّر نبدأ بالأكبر ثم الأصغر، ترتد البطاقة (${toArabicNumberDisplay(num)}) لتجربة مربع آخر.`,
       });
       setSelectedCard(null);
+      onPlacementError?.();
       return;
     }
 
@@ -174,6 +179,7 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
             ? 'ممتاز! رتّبت الأعداد تصاعديًا من الأصغر إلى الأكبر.'
             : 'رائع! رتّبت الأعداد تنازليًا من الأكبر إلى الأصغر.',
       });
+      onTrackComplete?.();
     } else {
       setFeedback({
         ok: true,
@@ -437,6 +443,8 @@ interface NumberOrderDragExerciseProps {
   classroomTheme?: MathClassroomThemeId;
   onChangeAscending: (next: number[]) => void;
   onChangeDescending: (next: number[]) => void;
+  onOrderError?: () => void;
+  onTrackComplete?: () => void;
 }
 
 export const NumberOrderDragExercise: React.FC<NumberOrderDragExerciseProps> = ({
@@ -451,6 +459,8 @@ export const NumberOrderDragExercise: React.FC<NumberOrderDragExerciseProps> = (
   classroomTheme = 'honey',
   onChangeAscending,
   onChangeDescending,
+  onOrderError,
+  onTrackComplete,
 }) => {
   const [ascSlots, setAscSlots] = useState<(number | null)[]>(() =>
     correctAscending.map((_, idx) => ascendingValue[idx] ?? null)
@@ -488,6 +498,8 @@ export const NumberOrderDragExercise: React.FC<NumberOrderDragExerciseProps> = (
         currentOrder={ascSlots}
         classroomTheme={classroomTheme}
         onOrderChange={handleAscChange}
+        onPlacementError={onOrderError}
+        onTrackComplete={onTrackComplete}
         onReset={() => {
           setAscSlots(correctAscending.map(() => null));
           onChangeAscending([]);
@@ -503,6 +515,8 @@ export const NumberOrderDragExercise: React.FC<NumberOrderDragExerciseProps> = (
         currentOrder={descSlots}
         classroomTheme={classroomTheme}
         onOrderChange={handleDescChange}
+        onPlacementError={onOrderError}
+        onTrackComplete={onTrackComplete}
         onReset={() => {
           setDescSlots(correctDescending.map(() => null));
           onChangeDescending([]);

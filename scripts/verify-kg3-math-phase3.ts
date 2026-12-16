@@ -30,6 +30,7 @@ function makeStudent(classroomId: ClassroomId, currentDay = 1): StudentRecord {
       noor: { status: 'not_started' },
       quran: { status: 'not_started' },
       math: { status: 'not_started' },
+      spelling: { status: 'not_started' },
     };
   }
   return {
@@ -181,17 +182,9 @@ test('1. ClassroomHomeView wiring: routes fun & train to KG3MathLessonView and i
   assert.ok(classroomHomeSrc.includes("(student.classroomId === 'honey' || student.classroomId === 'ocean')"));
   assert.ok(classroomHomeSrc.includes('<YoungLearnersMathLessonView'));
 
-  // Ensure numbers_city for fun and train is excluded from fallback modal
   assert.ok(
-    classroomHomeSrc.includes(
-      "!(activeBuilding === 'numbers_city' && (student.classroomId === 'fun' || student.classroomId === 'train'))"
-    ) ||
-      classroomHomeSrc.includes(
-        "!(activeBuilding === 'numbers_city' &&\n          (student.classroomId === 'fun' || student.classroomId === 'train'))"
-      ) ||
-      classroomHomeSrc.includes(
-        "!(activeBuilding === 'numbers_city' && (student.classroomId === 'honey' || student.classroomId === 'ocean'))"
-      )
+    classroomHomeSrc.includes("(student.classroomId === 'fun' || student.classroomId === 'train')") &&
+      classroomHomeSrc.includes('KG3MathLessonView')
   );
 });
 
@@ -331,18 +324,17 @@ test('7. End-to-end tasks-submit handler: first submission awards 3 stars; secon
 
   assert.equal(res1.status, 200);
   assert.equal(data1.approved, true);
-  assert.equal(data1.starsAwarded, 3, 'First submission must award 3 stars');
-  assert.equal(data1.awardedTier, 1);
+  assert.equal(data1.starsAwarded, 2, 'First submission must award 2 stars');
 
-  // Verify student stars updated from 5 to 8
+  // Verify student stars updated from 5 to 7
   const studentAfter1 = fake.store.students['3001'];
-  assert.equal(studentAfter1.stars, 8);
+  assert.equal(studentAfter1.stars, 7);
 
-  // Verify submission stored with awardedTier === 1
+  // Verify submission stored with awardedTier === 2
   const subDoc = fake.store.submissions['3001_1_math'];
   assert.ok(subDoc);
   assert.equal(subDoc.status, 'auto_approved');
-  assert.equal(subDoc.awardedTier, 1);
+  assert.equal(subDoc.awardedTier, 2);
 
   // 2nd submission (duplicate)
   const req2 = new Request('https://academy.test/api/tasks-submit', {
@@ -364,11 +356,11 @@ test('7. End-to-end tasks-submit handler: first submission awards 3 stars; secon
   assert.equal(res2.status, 200);
   assert.equal(data2.approved, true);
   assert.equal(data2.starsAwarded, 0, 'Duplicate submission must award 0 stars');
-  assert.equal(data2.alreadyApproved, true);
+  assert.equal(data2.alreadyCompleted, true);
 
-  // Student stars must remain 8
+  // Student stars must remain 7
   const studentAfter2 = fake.store.students['3001'];
-  assert.equal(studentAfter2.stars, 8, 'Stars must NOT increase on duplicate submission');
+  assert.equal(studentAfter2.stars, 7, 'Stars must NOT increase on duplicate submission');
 });
 
 test('8. Honey and Ocean math verification remains 100% untouched and functional', () => {

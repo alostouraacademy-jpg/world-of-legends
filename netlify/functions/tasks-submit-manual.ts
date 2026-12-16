@@ -10,9 +10,11 @@ import {
 } from './_shared/authGuard';
 import {
   validateSavedQuranRecordingMeta,
+  validateSavedRecordingMeta,
   verifyManualTaskSubmission,
   type ManualSubjectId,
 } from './_shared/curriculumKey';
+import { assertSpellingDayOpen } from './_shared/spellingAccess';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -158,7 +160,7 @@ export function createTasksSubmitManualHandler(
     }
 
     const subjectId = body.subjectId;
-    if (subjectId !== 'noor' && subjectId !== 'quran') {
+    if (subjectId !== 'noor' && subjectId !== 'quran' && subjectId !== 'spelling') {
       return jsonResponse(req, 400, {
         submitted: false,
         starsAwarded: 0,
@@ -183,18 +185,69 @@ export function createTasksSubmitManualHandler(
       });
     }
 
-    const verification = verifyManualTaskSubmission(
-      day,
-      subjectId as ManualSubjectId,
-      body.submission
-    );
+    if (subjectId === 'spelling') {
+      try {
+        await assertSpellingDayOpen(db, day);
+      } catch (err) {
+        if (err instanceof AuthGuardError) {
+          return jsonResponse(req, err.status, {
+            submitted: false,
+            starsAwarded: 0,
+            error: err.message,
+          });
+        }
+        return jsonResponse(req, 403, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
+        });
+      }
+    }
 
-    if (!verification.valid) {
-      return jsonResponse(req, 400, {
-        submitted: false,
-        starsAwarded: 0,
-        error: verification.error,
-      });
+    let verification:
+      | ReturnType<typeof verifyManualTaskSubmission>
+      | {
+          valid: true;
+          feedback: string;
+          submissionMeta: Record<string, unknown>;
+        };
+
+    if (subjectId === 'spelling') {
+      const rawSub = body.submission;
+      if (
+        !rawSub ||
+        typeof rawSub !== 'object' ||
+        Array.isArray(rawSub) ||
+        (rawSub as Record<string, unknown>).confirmedComplete !== true
+      ) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'يجب تأكيد إتمام تسجيل قراءة درس التهجي قبل الإرسال للمعلمة.',
+        });
+      }
+      verification = {
+        valid: true,
+        feedback: 'أحسنت يا بطل! تم إرسال تسجيل التهجي إلى المعلمة للمراجعة',
+        submissionMeta: {
+          kind: 'spelling',
+          recitationMode: 'recorded',
+        },
+      };
+    } else {
+      verification = verifyManualTaskSubmission(
+        day,
+        subjectId as ManualSubjectId,
+        body.submission
+      );
+
+      if (!verification.valid) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: verification.error,
+        });
+      }
     }
 
     const submissionId = `${studentId}_${day}_${subjectId}`;
@@ -236,6 +289,106 @@ export function createTasksSubmitManualHandler(
 
         const prevStatus =
           typeof subData?.status === 'string' ? subData.status : 'not_started';
+
+        if (subjectId === 'spelling') {
+          if (
+            subData?.spellingLocked === true ||
+            prevStatus === 'pending_review' ||
+            prevStatus === 'teacher_approved' ||
+            prevStatus === 'needs_practice'
+          ) {
+            throw new AuthGuardError(
+              409,
+              'تم إرسال تسجيل هذا اليوم بالفعل ولا يمكن استبداله إلا بعد طلب المعلمة لإعادة التسجيل.'
+            );
+          }
+
+          const spellingRecCheck = validateSavedRecordingMeta({
+            submissionDocExists: subSnap.exists,
+            submissionData: subData as Record<string, unknown> | undefined,
+            expectedStudentId: studentId,
+            expectedAuthUid: uid,
+            expectedClassroomId: classroomId,
+            expectedDay: day,
+            expectedSubjectId: 'spelling',
+          });
+          if (!spellingRecCheck.valid) {
+            throw new AuthGuardError(
+              400,
+              spellingRecCheck.error ||
+                'يجب تسجيل قراءة درس التهجي ورفعها قبل إرسالها للمعلمة.'
+            );
+          }
+
+          const existingAttempts = Array.isArray(subData?.attempts)
+            ? [...(subData.attempts as Record<string, unknown>[])]
+            : [];
+          const latestAttempt =
+            existingAttempts.length > 0
+              ? existingAttempts[existingAttempts.length - 1]
+              : undefined;
+
+          if (
+            prevStatus === 're_record_requested' &&
+            latestAttempt &&
+            typeof latestAttempt.evaluation === 'string'
+          ) {
+            throw new AuthGuardError(
+              400,
+              'يجب تسجيل قراءة جديدة ورفعها قبل إعادة الإرسال للمعلمة.'
+            );
+          }
+
+          const submittedAtIso = new Date().toISOString();
+          if (latestAttempt) {
+            existingAttempts[existingAttempts.length - 1] = {
+              ...latestAttempt,
+              submittedAt: submittedAtIso,
+            };
+          }
+
+          const submissionPayload: Record<string, unknown> = {
+            studentId,
+            authUid: uid,
+            classroomId,
+            day,
+            subjectId,
+            status: 'pending_review',
+            spellingLocked: true,
+            spellingEvaluation: FieldValue.delete(),
+            reviewDecision: FieldValue.delete(),
+            teacherNote: '',
+            awardedTier: 0,
+            masteryVerified: false,
+            submissionMeta: verification.submissionMeta,
+            attempts: existingAttempts,
+            lastSubmittedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+
+          if (!subData?.submittedAt) {
+            submissionPayload.submittedAt = FieldValue.serverTimestamp();
+          }
+
+          tx.set(subRef, submissionPayload, { merge: true });
+
+          const currentStars =
+            typeof studentData.stars === 'number' && Number.isInteger(studentData.stars)
+              ? studentData.stars
+              : 0;
+
+          return {
+            submitted: true,
+            status: 'pending_review' as const,
+            spellingLocked: true,
+            masteryVerified: false,
+            awardedTier: 0,
+            starsAwarded: 0,
+            totalStars: currentStars,
+            alreadySubmitted: false,
+            rewardMeaning: 'تم إرسال تسجيل قراءة التهجي للمعلمة للمراجعة.',
+          };
+        }
 
         if (prevStatus === 'teacher_approved') {
           throw new AuthGuardError(

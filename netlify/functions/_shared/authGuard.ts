@@ -12,7 +12,7 @@ import { getAuth, type Auth, type DecodedIdToken } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 export type ClassroomId = 'honey' | 'ocean' | 'fun' | 'train';
-export type SubjectId = 'english' | 'noor' | 'quran' | 'math';
+export type SubjectId = 'english' | 'noor' | 'quran' | 'math' | 'spelling';
 export type UserRole = 'student' | 'teacher' | 'supervisor';
 
 export interface StudentCustomClaims {

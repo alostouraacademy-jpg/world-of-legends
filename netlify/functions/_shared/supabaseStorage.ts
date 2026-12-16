@@ -27,7 +27,7 @@ export const ALLOWED_AUDIO_MIME_TYPES = new Set<string>([
   'audio/ogg',
 ]);
 
-export type RecordingSubjectId = 'quran' | 'noor';
+export type RecordingSubjectId = 'quran' | 'noor' | 'spelling';
 
 export interface SupabaseStorageConfig {
   supabaseUrl: string;
@@ -375,8 +375,9 @@ export function buildStudentRecordingPath(params: {
   day: number;
   subjectId: RecordingSubjectId;
   mimeType: string;
+  attemptNumber?: number;
 }): string {
-  const { classroomId, studentId, day, subjectId, mimeType } = params;
+  const { classroomId, studentId, day, subjectId, mimeType, attemptNumber } = params;
   if (!/^[0-9]{4,8}$/.test(studentId)) {
     throw new SupabaseStorageError(400, 'INVALID_STUDENT_ID', 'رقم الطالب غير صالح.');
   }
@@ -386,8 +387,12 @@ export function buildStudentRecordingPath(params: {
   const ext = getExtensionForAudioMime(mimeType);
   const stamp = Date.now();
   const rand = crypto.randomBytes(6).toString('hex');
+  const fileName =
+    typeof attemptNumber === 'number' && Number.isInteger(attemptNumber) && attemptNumber >= 1
+      ? `attempt_${attemptNumber}_${stamp}_${rand}.${ext}`
+      : `rec_${stamp}_${rand}.${ext}`;
   return sanitizeStoragePath(
-    `classrooms/${classroomId}/students/${studentId}/days/day_${day}/subjects/${subjectId}/rec_${stamp}_${rand}.${ext}`
+    `classrooms/${classroomId}/students/${studentId}/days/day_${day}/subjects/${subjectId}/${fileName}`
   );
 }
 

@@ -34,6 +34,7 @@ function buildSyntheticStudent(classroomId: ClassroomId, name: string): StudentR
       },
       quran: { status: 'not_started' },
       math: { status: 'not_started' },
+      spelling: { status: 'not_started' },
     };
   }
 

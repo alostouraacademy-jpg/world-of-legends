@@ -30,7 +30,7 @@ service cloud.firestore {
     }
 
     function isValidSubject(subjectId) {
-      return subjectId is string && subjectId in ['english', 'noor', 'quran', 'math'];
+      return subjectId is string && subjectId in ['english', 'noor', 'quran', 'math', 'spelling'];
     }
 
     function isValidHexColor(color) {
@@ -228,6 +228,15 @@ service cloud.firestore {
       );
       allow list: if isSupervisor() || teacherCanAccessClassroom(existing().classroomId);
       allow create, update, delete: if false;
+    }
+
+    // ---------- Central Academy Settings (Spelling Day Unlocks) ----------
+    // Single-document read-only access for verified active users.
+    // All mutations are strictly server-only via Admin SDK (supervisor-spelling-days).
+
+    match /academySettings/spelling {
+      allow get: if isStudent() || isTeacher() || isSupervisor();
+      allow list, create, update, delete: if false;
     }
   }
 }

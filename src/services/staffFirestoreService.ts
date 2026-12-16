@@ -9,6 +9,8 @@ import {
 } from 'firebase/firestore';
 import {
   ClassroomId,
+  SpellingEvaluation,
+  SpellingReviewDecision,
   StaffAccount,
   StudentRecord,
   SubjectId,
@@ -36,6 +38,7 @@ const VALID_SUBJECTS: ReadonlySet<SubjectId> = new Set([
   'noor',
   'quran',
   'math',
+  'spelling',
 ]);
 
 export class StaffFirestoreError extends Error {
@@ -63,7 +66,9 @@ export interface SubmissionReviewHistoryItem {
   status: TaskStatus;
   awardedTier: number;
   masteryVerified: boolean;
-  reviewDecision?: 'approve' | 'return_for_review';
+  reviewDecision?: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  spellingEvaluation?: SpellingEvaluation;
+  attemptCount?: number;
   reviewedBy?: string;
   reviewedByStaffId?: string;
   reviewedByRole?: 'teacher' | 'supervisor';
@@ -75,6 +80,21 @@ export interface SubmissionReviewHistoryItem {
   submissionRewardNote?: string;
   hasRecording: boolean;
   recordingUploadedAt?: string;
+}
+
+export interface SpellingStatsCounts {
+  totalStudents: number;
+  pendingReviewCount: number;
+  masteredCount: number;
+  needsPracticeCount: number;
+  reRecordRequestedCount: number;
+  notStartedCount: number;
+}
+
+export interface SpellingDayStats extends SpellingStatsCounts {
+  day: number;
+  submittedAtLeastOnceCount: number;
+  byClassroom: Record<ClassroomId, SpellingStatsCounts>;
 }
 
 export interface ClassroomReportSummary {
@@ -257,7 +277,7 @@ export function extractSubmissionReviewHistory(params: {
     for (let day = 1; day <= 10; day++) {
       const dayMap = student.days[day];
       if (!dayMap) continue;
-      for (const subjectId of ['quran', 'noor', 'english', 'math'] as const) {
+      for (const subjectId of ['quran', 'noor', 'english', 'math', 'spelling'] as const) {
         if (allowedSubjects && !allowedSubjects.has(subjectId)) continue;
         const task: TaskProgress | undefined = dayMap[subjectId];
         if (!task) continue;
@@ -289,6 +309,8 @@ export function extractSubmissionReviewHistory(params: {
               : 0,
           masteryVerified: Boolean(task.masteryVerified),
           reviewDecision: task.reviewDecision,
+          spellingEvaluation: task.spellingEvaluation,
+          attemptCount: task.attempts?.length ?? task.lastAttemptNumber,
           reviewedBy: task.reviewedBy,
           reviewedByStaffId: task.reviewedByStaffId,
           reviewedByRole: task.reviewedByRole,
@@ -325,12 +347,14 @@ export function computeClassroomReportSummary(
     noor: 0,
     quran: 0,
     math: 0,
+    spelling: 0,
   };
   const subjectPendingCounts: Record<SubjectId, number> = {
     english: 0,
     noor: 0,
     quran: 0,
     math: 0,
+    spelling: 0,
   };
 
   let totalStars = 0;
@@ -345,13 +369,17 @@ export function computeClassroomReportSummary(
     totalStars += s.stars;
     const dayTasks = s.days[selectedDay];
     if (dayTasks) {
-      for (const subj of ['english', 'noor', 'quran', 'math'] as const) {
+      for (const subj of ['english', 'noor', 'quran', 'math', 'spelling'] as const) {
         const st = dayTasks[subj]?.status ?? 'not_started';
         if (st === 'auto_approved' || st === 'teacher_approved') {
-          dayApprovedCount++;
+          if (subj !== 'spelling') {
+            dayApprovedCount++;
+          }
           subjectApprovedCounts[subj]++;
         } else if (st === 'pending_review') {
-          dayPendingCount++;
+          if (subj !== 'spelling') {
+            dayPendingCount++;
+          }
           subjectPendingCounts[subj]++;
         }
       }
@@ -360,17 +388,20 @@ export function computeClassroomReportSummary(
     for (let d = 1; d <= 10; d++) {
       const dm = s.days[d];
       if (!dm) continue;
-      for (const subj of ['english', 'noor', 'quran', 'math'] as const) {
+      for (const subj of ['english', 'noor', 'quran', 'math', 'spelling'] as const) {
         const task = dm[subj];
         if (!task) continue;
-        if (task.status === 'auto_approved' || task.status === 'teacher_approved') {
+        if (
+          subj !== 'spelling' &&
+          (task.status === 'auto_approved' || task.status === 'teacher_approved')
+        ) {
           tenDayApprovedCount++;
         }
         if (subj === 'english' || subj === 'math') {
           if (task.status === 'auto_approved' || task.status === 'teacher_approved') {
             autoApprovedCount++;
           }
-        } else {
+        } else if (subj === 'noor' || subj === 'quran') {
           const tier =
             typeof task.awardedTier === 'number'
               ? task.awardedTier
@@ -472,6 +503,107 @@ export function computeTeacherPerformanceSummary(
         : 0,
     reviewedNotesCount,
   };
+}
+
+function createEmptySpellingBucket(): SpellingStatsCounts {
+  return {
+    totalStudents: 0,
+    pendingReviewCount: 0,
+    masteredCount: 0,
+    needsPracticeCount: 0,
+    reRecordRequestedCount: 0,
+    notStartedCount: 0,
+  };
+}
+
+function classifyStudentSpellingDay(
+  task: TaskProgress | undefined
+): 'pending_review' | 'mastered' | 'needs_practice' | 're_record' | 'not_started' {
+  if (!task) return 'not_started';
+  if (task.status === 'pending_review') return 'pending_review';
+  if (task.status === 'teacher_approved') return 'mastered';
+  if (task.status === 'needs_practice') return 'needs_practice';
+  if (task.status === 're_record_requested') return 're_record';
+  if (task.spellingEvaluation === 'mastered') return 'mastered';
+  if (task.spellingEvaluation === 'needs_practice') return 'needs_practice';
+  if (task.spellingEvaluation === 're_record') return 're_record';
+  return 'not_started';
+}
+
+export function computeSpellingDayStats(
+  students: StudentRecord[],
+  day: number
+): SpellingDayStats {
+  const safeDay =
+    Number.isInteger(day) && day >= 1 && day <= 10 ? day : 1;
+
+  const byClassroom: Record<ClassroomId, SpellingStatsCounts> = {
+    honey: createEmptySpellingBucket(),
+    ocean: createEmptySpellingBucket(),
+    fun: createEmptySpellingBucket(),
+    train: createEmptySpellingBucket(),
+  };
+
+  let pendingReviewCount = 0;
+  let masteredCount = 0;
+  let needsPracticeCount = 0;
+  let reRecordRequestedCount = 0;
+  let notStartedCount = 0;
+
+  for (const student of students) {
+    const bucket = byClassroom[student.classroomId];
+    if (bucket) {
+      bucket.totalStudents++;
+    }
+    const category = classifyStudentSpellingDay(student.days[safeDay]?.spelling);
+    switch (category) {
+      case 'pending_review':
+        pendingReviewCount++;
+        if (bucket) bucket.pendingReviewCount++;
+        break;
+      case 'mastered':
+        masteredCount++;
+        if (bucket) bucket.masteredCount++;
+        break;
+      case 'needs_practice':
+        needsPracticeCount++;
+        if (bucket) bucket.needsPracticeCount++;
+        break;
+      case 're_record':
+        reRecordRequestedCount++;
+        if (bucket) bucket.reRecordRequestedCount++;
+        break;
+      default:
+        notStartedCount++;
+        if (bucket) bucket.notStartedCount++;
+        break;
+    }
+  }
+
+  const totalStudents = students.length;
+  const submittedAtLeastOnceCount = totalStudents - notStartedCount;
+
+  return {
+    day: safeDay,
+    totalStudents,
+    pendingReviewCount,
+    masteredCount,
+    needsPracticeCount,
+    reRecordRequestedCount,
+    notStartedCount,
+    submittedAtLeastOnceCount,
+    byClassroom,
+  };
+}
+
+export function computeAllSpellingDaysStats(
+  students: StudentRecord[]
+): SpellingDayStats[] {
+  const days: SpellingDayStats[] = [];
+  for (let d = 1; d <= 10; d++) {
+    days.push(computeSpellingDayStats(students, d));
+  }
+  return days;
 }
 
 export interface StaffFirestoreDeps {
@@ -765,7 +897,7 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
       student: StudentRecord;
       day: number;
       subjectId: SubjectId;
-      decision: 'approve' | 'return_for_review';
+      decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
       teacherNote?: string;
     }): Promise<TaskReviewResponse> {
       const { actor, student, day, subjectId, decision, teacherNote } = params;
@@ -777,7 +909,7 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
         );
       }
 
-      if (subjectId !== 'quran' && subjectId !== 'noor') {
+      if (subjectId !== 'quran' && subjectId !== 'noor' && subjectId !== 'spelling') {
         throw new StaffFirestoreError(
           'AUTO_GRADED_SUBJECT',
           'مادتا الإنجليزية والحساب تُصححان تلقائيًا عبر الخادم ولا تقبلان المراجعة أو الاعتماد اليدوي.'
@@ -821,6 +953,33 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
         throw new StaffFirestoreError(
           'NOTE_TOO_LONG',
           'الملاحظة الكتابية يجب ألا تتجاوز ٣٠٠ حرف.'
+        );
+      }
+
+      if (subjectId === 'spelling') {
+        if (
+          decision !== 'mastered' &&
+          decision !== 'needs_practice' &&
+          decision !== 're_record'
+        ) {
+          throw new StaffFirestoreError(
+            'INVALID_DECISION',
+            'قرار التقييم لمادة التهجي يجب أن يكون: متقن، يحتاج تدريبًا، أو إعادة التسجيل.'
+          );
+        }
+        return await doReviewStudentTask({
+          studentId: student.id,
+          day,
+          subjectId: 'spelling',
+          decision,
+          teacherNote: cleanedNote || undefined,
+        });
+      }
+
+      if (decision !== 'approve' && decision !== 'return_for_review') {
+        throw new StaffFirestoreError(
+          'INVALID_DECISION',
+          'قرار المراجعة المسموح هو الاعتماد أو الإعادة للمراجعة فقط.'
         );
       }
 

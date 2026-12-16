@@ -35,6 +35,7 @@ function makeStudent(classroomId: ClassroomId, currentDay = 1): StudentRecord {
       noor: { status: 'not_started' },
       quran: { status: 'not_started' },
       math: { status: 'not_started' },
+      spelling: { status: 'not_started' },
     };
   }
   return {

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { toArabicDigits } from '../data/academyData';
 import type { RecordingUploadResponse } from '../services/apiClient';
+import { audioService } from '../services/audioService';
 import {
   CLIENT_MAX_RECORDING_DURATION_SECONDS,
   type CloudPlaybackState,
@@ -66,6 +67,7 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
   const [playbackState, setPlaybackState] = useState<CloudPlaybackState>(() =>
     recordingService.getPlaybackState()
   );
+  const [isLocalPreviewPlaying, setIsLocalPreviewPlaying] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -142,6 +144,16 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
   };
 
   useEffect(() => {
+    audioService.setChildRecordingActive(isRecording);
+  }, [isRecording]);
+
+  useEffect(() => {
+    audioService.setChildSelfPlaybackActive(
+      isThisPlaying || isThisLoading || isLocalPreviewPlaying
+    );
+  }, [isThisPlaying, isThisLoading, isLocalPreviewPlaying]);
+
+  useEffect(() => {
     isMountedRef.current = true;
     const unsubscribe = recordingService.subscribePlaybackState((next) => {
       if (isMountedRef.current) {
@@ -153,6 +165,8 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
       unsubscribe();
       cleanupRecorderResources(true);
       recordingService.stopPlayback();
+      audioService.setChildRecordingActive(false);
+      audioService.setChildSelfPlaybackActive(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -161,6 +175,7 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
     cleanupRecorderResources(true);
     recordingService.stopPlayback();
     setIsRecording(false);
+    setIsLocalPreviewPlaying(false);
     setElapsedSec(0);
     setRecorderError('');
     setUploadSuccessMsg('');
@@ -190,6 +205,7 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
       if (!isMountedRef.current) return;
 
       setPendingRecording(null);
+      setIsLocalPreviewPlaying(false);
       onPendingStateChange?.(null);
       setUploadSuccessMsg(
         res.deduplicated
@@ -412,6 +428,7 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
   const handleDiscardFailedPending = () => {
     recordingService.clearPendingRecording(studentId, dayIndex, subjectId);
     setPendingRecording(null);
+    setIsLocalPreviewPlaying(false);
     onPendingStateChange?.(null);
     setRecorderError('');
   };
@@ -524,6 +541,12 @@ export const SubjectRecordingPanel: React.FC<SubjectRecordingPanelProps> = ({
           <audio
             controls
             src={pendingRecording.previewUrl}
+            onPlay={() => {
+              audioService.stopAllSpeech();
+              setIsLocalPreviewPlaying(true);
+            }}
+            onPause={() => setIsLocalPreviewPlaying(false)}
+            onEnded={() => setIsLocalPreviewPlaying(false)}
             className="h-10 w-full max-w-md"
           />
         </div>

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Award,
+  BookOpen,
   CheckCircle2,
   Clock,
   Loader2,
@@ -19,9 +20,36 @@ import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
   recordingService,
+  type RecordingSubjectId,
 } from '../services/recordingService';
 import { extractSubmissionReviewHistory } from '../services/staffFirestoreService';
-import { StudentRecord, SubjectId } from '../types/academy';
+import {
+  SpellingReviewDecision,
+  StudentRecord,
+  SubjectId,
+} from '../types/academy';
+import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
+import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
+import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
+import { KG3MathLessonView } from './KG3MathLessonView';
+import { BuildingActivityModal } from './BuildingActivityModal';
+
+function formatModalReviewDecision(
+  decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+): string {
+  switch (decision) {
+    case 'approve':
+      return 'اعتماد';
+    case 'return_for_review':
+      return 'إعادة للمراجعة';
+    case 'mastered':
+      return 'متقن';
+    case 'needs_practice':
+      return 'يحتاج تدريبًا';
+    case 're_record':
+      return 'إعادة التسجيل';
+  }
+}
 
 interface StudentDetailModalProps {
   student: StudentRecord;
@@ -52,14 +80,23 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   playbackState,
   onClose,
 }) => {
+  const [previewSubject, setPreviewSubject] = useState<SubjectId | null>(null);
+  const [previewDay, setPreviewDay] = useState<number | null>(null);
+
   const allowedSubjectSet = new Set<SubjectId>(visibleSubjects);
   const reviewHistory = extractSubmissionReviewHistory({
     students: [student],
     allowedSubjects: allowedSubjectSet,
   });
 
-  const handleTogglePlay = async (day: number, subjectId: 'quran' | 'noor') => {
-    const key = `${student.id}_${day}_${subjectId}`;
+  const handleTogglePlay = async (
+    day: number,
+    subjectId: RecordingSubjectId,
+    attemptNumber?: number
+  ) => {
+    const suffix =
+      typeof attemptNumber === 'number' ? `_att${attemptNumber}` : '';
+    const key = `${student.id}_${day}_${subjectId}${suffix}`;
     if (playbackState.status === 'playing' && playbackState.key === key) {
       recordingService.stopPlayback();
       return;
@@ -69,6 +106,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
         studentId: student.id,
         day,
         subjectId,
+        attemptNumber,
       });
     } catch {
       // playbackState subscription surfaces error cleanly
@@ -171,7 +209,9 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                       {visibleSubjects.map((subj) => {
                         const task = student.days[day]?.[subj];
                         const status = task?.status ?? 'not_started';
-                        const isManualSubj = subj === 'quran' || subj === 'noor';
+                        const isManualSubj =
+                          subj === 'quran' || subj === 'noor' || subj === 'spelling';
+                        const isStarredManualSubj = subj === 'quran' || subj === 'noor';
                         const playKey = `${student.id}_${day}_${subj}`;
                         const isPlaying =
                           playbackState.status === 'playing' &&
@@ -187,6 +227,10 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                                 status === 'teacher_approved' ||
                                 status === 'auto_approved'
                                   ? 'text-emerald-700'
+                                  : status === 'needs_practice'
+                                  ? 'text-sky-700'
+                                  : status === 're_record_requested'
+                                  ? 'text-rose-700'
                                   : status === 'pending_review'
                                   ? 'text-amber-700'
                                   : 'text-slate-400'
@@ -199,10 +243,14 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                               {status === 'pending_review' && (
                                 <Clock className="w-3.5 h-3.5 shrink-0" />
                               )}
-                              <span>{getStatusLabel(status)}</span>
+                              <span>
+                                {subj === 'spelling' && task?.spellingEvaluation
+                                  ? getSpellingEvaluationLabel(task.spellingEvaluation)
+                                  : getStatusLabel(status)}
+                              </span>
                             </div>
 
-                            {isManualSubj &&
+                            {isStarredManualSubj &&
                               typeof task?.awardedTier === 'number' &&
                               task.awardedTier > 0 && (
                                 <div className="text-[11px] text-slate-500 tabular-nums">
@@ -222,7 +270,12 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                               <button
                                 type="button"
                                 disabled={isLoading}
-                                onClick={() => void handleTogglePlay(day, subj)}
+                                onClick={() =>
+                                  void handleTogglePlay(
+                                    day,
+                                    subj as RecordingSubjectId
+                                  )
+                                }
                                 className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 hover:text-teal-900 cursor-pointer whitespace-nowrap"
                               >
                                 {isLoading ? (
@@ -242,11 +295,48 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                               </button>
                             )}
 
+                            {subj === 'spelling' &&
+                              task?.attempts &&
+                              task.attempts.length > 1 && (
+                                <div className="space-y-0.5 pt-0.5">
+                                  {task.attempts.map((att) => (
+                                    <button
+                                      key={att.attemptNumber}
+                                      type="button"
+                                      onClick={() =>
+                                        void handleTogglePlay(
+                                          day,
+                                          'spelling',
+                                          att.attemptNumber
+                                        )
+                                      }
+                                      className="block text-[10px] font-bold text-slate-600 hover:text-teal-800 cursor-pointer"
+                                    >
+                                      محاولة {toArabicDigits(att.attemptNumber)} (
+                                      {toArabicDigits(Math.round(att.durationSec))}ث)
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+
                             {task?.teacherNote && (
                               <div className="text-[11px] text-slate-600">
                                 ملاحظة: {task.teacherNote}
                               </div>
                             )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPreviewSubject(subj);
+                                setPreviewDay(day);
+                              }}
+                              title={`معاينة تفاعلية لدرس ${SUBJECTS[subj].name} (اليوم ${toArabicDigits(day)})`}
+                              className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-[11px] font-bold transition-colors cursor-pointer border border-indigo-200"
+                            >
+                              <BookOpen className="w-3 h-3 text-indigo-700" />
+                              <span>معاينة الدرس</span>
+                            </button>
                           </td>
                         );
                       })}
@@ -281,6 +371,10 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                             item.status === 'teacher_approved' ||
                             item.status === 'auto_approved'
                               ? 'text-emerald-700'
+                              : item.status === 'needs_practice'
+                              ? 'text-sky-700'
+                              : item.status === 're_record_requested'
+                              ? 'text-rose-700'
                               : 'text-amber-700'
                           }
                         >
@@ -303,10 +397,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                         {item.reviewDecision && (
                           <>
                             <span>
-                              القرار:{' '}
-                              {item.reviewDecision === 'approve'
-                                ? 'اعتماد'
-                                : 'إعادة للمراجعة'}
+                              القرار: {formatModalReviewDecision(item.reviewDecision)}
                             </span>
                             <span aria-hidden="true">·</span>
                           </>
@@ -325,7 +416,9 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                      مستوى المكافأة: {toArabicDigits(item.awardedTier)} / ٢
+                      {item.subjectId === 'spelling'
+                        ? `محاولات التهجي: ${toArabicDigits(item.attemptCount ?? 0)}`
+                        : `مستوى المكافأة: ${toArabicDigits(item.awardedTier)} / ٢`}
                     </div>
                   </div>
                 ))}
@@ -334,6 +427,62 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      {previewSubject && previewDay !== null && (
+        <div className="fixed inset-0 z-60 bg-white flex flex-col overflow-hidden">
+          {previewSubject === 'english' && (
+            <HoneyEnglishLessonView
+              student={{ ...student, currentDay: previewDay }}
+              onSelectDay={() => undefined}
+              onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+              onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+            />
+          )}
+          {previewSubject === 'math' && (
+            student.classroomId === 'fun' || student.classroomId === 'train' ? (
+              <KG3MathLessonView
+                student={{ ...student, currentDay: previewDay }}
+                classroomId={student.classroomId}
+                dayIndex={previewDay}
+                onSelectDay={() => undefined}
+                onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+                onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+              />
+            ) : (
+              <YoungLearnersMathLessonView
+                student={{ ...student, currentDay: previewDay }}
+                classroomId={student.classroomId === 'ocean' ? 'ocean' : 'honey'}
+                dayIndex={previewDay}
+                onSelectDay={() => undefined}
+                onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+                onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+              />
+            )
+          )}
+          {(previewSubject === 'quran' || previewSubject === 'noor') && (
+            <BuildingActivityModal
+              buildingId={previewSubject === 'quran' ? 'dome_of_light' : 'reading_house'}
+              student={{ ...student, currentDay: previewDay }}
+              onUpdateAvatar={() => undefined}
+              onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+              onSubmitManualTask={async () => ({ submitted: false, status: 'pending_review', starsAwarded: 0, totalStars: student.stars, awardedTier: 0, masteryVerified: false, alreadySubmitted: false, rewardMeaning: '', feedback: 'معاينة إشرافية' })}
+              onUploadRecording={async () => ({ uploaded: false, deduplicated: false, replacedPrevious: false, starsAwarded: 0, submissionId: '', recording: { bucket: '', mimeType: '', sizeBytes: 0, durationSec: 0, sha256: '', uploadedAt: '', hasRecording: false } })}
+              onTeleportToDistrict={() => undefined}
+              onTeleportToBuilding={() => undefined}
+              onSelectDay={() => undefined}
+              onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+            />
+          )}
+          {previewSubject === 'spelling' && (
+            <SpellingLessonView
+              student={{ ...student, currentDay: previewDay }}
+              initialDay={previewDay}
+              isSupervisorPreview={true}
+              onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };

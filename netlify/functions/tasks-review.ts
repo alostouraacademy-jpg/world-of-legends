@@ -18,6 +18,7 @@ const VALID_SUBJECTS: ReadonlySet<string> = new Set([
   'noor',
   'quran',
   'math',
+  'spelling',
 ]);
 
 const FORBIDDEN_CLIENT_FIELDS = [
@@ -77,27 +78,36 @@ function sanitizeTeacherNote(rawNote: unknown): {
   return { valid: true, value: cleaned };
 }
 
-export default async function handler(
-  req: Request,
-  _context: Context
-): Promise<Response> {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: buildCorsHeaders(req),
-    });
-  }
+export interface TasksReviewDeps {
+  verifyBearerToken?: typeof verifyBearerToken;
+  getAdminDb?: typeof getAdminDb;
+}
 
-  if (req.method !== 'POST') {
-    return jsonResponse(req, 405, {
-      error: 'طريقة الطلب غير مدعومة.',
-    });
-  }
+export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
+  const verifyTokenFn = deps.verifyBearerToken ?? verifyBearerToken;
+  const resolveDbFn = deps.getAdminDb ?? getAdminDb;
 
-  let decoded;
-  try {
-    decoded = await verifyBearerToken(req);
-  } catch (err) {
+  return async function handler(
+    req: Request,
+    _context?: Context
+  ): Promise<Response> {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(req),
+      });
+    }
+
+    if (req.method !== 'POST') {
+      return jsonResponse(req, 405, {
+        error: 'طريقة الطلب غير مدعومة.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = await verifyTokenFn(req);
+    } catch (err) {
     if (err instanceof AuthGuardError) {
       return jsonResponse(req, err.status, { error: err.message });
     }
@@ -192,7 +202,20 @@ export default async function handler(
   }
 
   const decision = body.decision;
-  if (decision !== 'approve' && decision !== 'return_for_review') {
+  if (subjectId === 'spelling') {
+    if (
+      decision !== 'mastered' &&
+      decision !== 'needs_practice' &&
+      decision !== 're_record'
+    ) {
+      return jsonResponse(req, 400, {
+        reviewed: false,
+        starsAwarded: 0,
+        error:
+          'قرار التقييم المسموح لمادة التهجي هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، أو إعادة التسجيل (re_record).',
+      });
+    }
+  } else if (decision !== 'approve' && decision !== 'return_for_review') {
     return jsonResponse(req, 400, {
       reviewed: false,
       starsAwarded: 0,
@@ -210,7 +233,7 @@ export default async function handler(
   }
 
   const uid = decoded.uid;
-  const db = getAdminDb();
+  const db = resolveDbFn();
   const userRef = db.collection('users').doc(uid);
   const studentRef = db.collection('students').doc(studentId);
   const submissionId = `${studentId}_${day}_${subjectId}`;
@@ -285,10 +308,10 @@ export default async function handler(
         }
       }
 
-      if (subjectId !== 'noor' && subjectId !== 'quran') {
+      if (subjectId !== 'noor' && subjectId !== 'quran' && subjectId !== 'spelling') {
         throw new AuthGuardError(
           400,
-          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان فقط.'
+          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان والتهجي فقط.'
         );
       }
 
@@ -340,6 +363,128 @@ export default async function handler(
         subData.submissionRewardNote.trim()
           ? subData.submissionRewardNote
           : SUBMISSION_REWARD_MEANING;
+
+      if (subjectId === 'spelling') {
+        const spellingDecision = decision as
+          | 'mastered'
+          | 'needs_practice'
+          | 're_record';
+        const nextStatus =
+          spellingDecision === 'mastered'
+            ? ('teacher_approved' as const)
+            : spellingDecision === 'needs_practice'
+            ? ('needs_practice' as const)
+            : ('re_record_requested' as const);
+        const spellingLocked = spellingDecision !== 're_record';
+        const masteryVerified = spellingDecision === 'mastered';
+        const finalNote =
+          noteResult.value ||
+          (spellingDecision === 'mastered'
+            ? 'أحسنت يا بطل! قراءة متقنة ورائعة'
+            : spellingDecision === 'needs_practice'
+            ? 'قراءة جميلة، يحتاج البطل إلى مزيد من التدريب'
+            : 'يرجى إعادة تسجيل قراءة الدرس وإرسالها للمعلمة');
+        const reviewedAtIso = new Date().toISOString();
+
+        const existingAttempts = Array.isArray(subData.attempts)
+          ? [...(subData.attempts as Record<string, unknown>[])]
+          : [];
+        const activeAttemptNumber =
+          typeof subData.lastAttemptNumber === 'number'
+            ? subData.lastAttemptNumber
+            : existingAttempts.length > 0
+            ? Number(
+                existingAttempts[existingAttempts.length - 1]?.attemptNumber ??
+                  existingAttempts.length
+              )
+            : 1;
+
+        if (existingAttempts.length > 0) {
+          const lastIdx = existingAttempts.length - 1;
+          existingAttempts[lastIdx] = {
+            ...existingAttempts[lastIdx],
+            evaluation: spellingDecision,
+            teacherNote: finalNote,
+            reviewedBy: reviewerName,
+            reviewedByStaffId: tokenStaffId,
+            reviewedByRole: tokenRole,
+            reviewedAt: reviewedAtIso,
+          };
+        }
+
+        const existingHistory = Array.isArray(subData.reviewHistory)
+          ? [...(subData.reviewHistory as Record<string, unknown>[])]
+          : [];
+        existingHistory.push({
+          attemptNumber: activeAttemptNumber,
+          decision: spellingDecision,
+          status: nextStatus,
+          teacherNote: finalNote,
+          reviewedBy: reviewerName,
+          reviewedByStaffId: tokenStaffId,
+          reviewedByRole: tokenRole,
+          reviewedAt: reviewedAtIso,
+        });
+
+        tx.set(
+          subRef,
+          {
+            status: nextStatus,
+            spellingEvaluation: spellingDecision,
+            spellingLocked,
+            masteryVerified,
+            reviewDecision: spellingDecision,
+            reviewedBy: reviewerName,
+            reviewedByUid: uid,
+            reviewedByStaffId: tokenStaffId,
+            reviewedByRole: tokenRole,
+            reviewedAt: FieldValue.serverTimestamp(),
+            teacherNote: finalNote,
+            attempts: existingAttempts,
+            reviewHistory: existingHistory,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+
+        tx.set(auditRef, {
+          eventType: 'spelling_submission_reviewed',
+          submissionId,
+          studentId,
+          classroomId,
+          day,
+          subjectId,
+          actorUid: uid,
+          actorStaffId: tokenStaffId,
+          actorRole: tokenRole,
+          actorName: reviewerName,
+          previousStatus: prevStatus,
+          newStatus: nextStatus,
+          spellingEvaluation: spellingDecision,
+          spellingLocked,
+          attemptNumber: activeAttemptNumber,
+          starsDelta: 0,
+          masteryVerified,
+          teacherNote: finalNote,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+
+        return {
+          reviewed: true,
+          decision: spellingDecision,
+          status: nextStatus,
+          spellingEvaluation: spellingDecision,
+          spellingLocked,
+          masteryVerified,
+          awardedTier: 0,
+          starsAwarded: 0,
+          totalStars: currentStars,
+          badges: existingBadges,
+          reviewedBy: reviewerName,
+          teacherNote: finalNote,
+          alreadyApproved: false,
+        };
+      }
 
       if (decision === 'approve') {
         const starsDelta = Math.max(0, 2 - prevTier);
@@ -493,4 +638,7 @@ export default async function handler(
       error: 'تعذر حفظ قرار المراجعة، يرجى المحاولة مرة أخرى.',
     });
   }
+  };
 }
+
+export default createTasksReviewHandler();

@@ -20,6 +20,7 @@ import {
   validateAudioBuffer,
   type RecordingSubjectId,
 } from './_shared/supabaseStorage';
+import { assertSpellingDayOpen } from './_shared/spellingAccess';
 
 const MAX_DURATION_SECONDS = 180;
 const MULTIPART_ENVELOPE_OVERHEAD_BYTES = 128_000;
@@ -87,11 +88,13 @@ function parseDayField(raw: string | undefined): number {
   return day;
 }
 
-function parseSubjectField(raw: string | undefined): RecordingSubjectId {
-  if (raw !== 'quran' && raw !== 'noor') {
+function parseSubjectField(
+  raw: string | undefined
+): RecordingSubjectId {
+  if (raw !== 'quran' && raw !== 'noor' && raw !== 'spelling') {
     throw new AuthGuardError(
       400,
-      'التسجيل الصوتي متاح لمادتي القرآن الكريم ونور البيان فقط.'
+      'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي فقط.'
     );
   }
   return raw;
@@ -127,34 +130,59 @@ function formatPublicRecordingSummary(meta: UploadedRecordingMeta) {
   };
 }
 
-export default async function handler(
-  req: Request,
-  _context: Context
-): Promise<Response> {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: buildCorsHeaders(req),
-    });
-  }
+function isSpellingSubmissionLocked(subData: Record<string, unknown> | undefined): boolean {
+  if (!subData) return false;
+  if (subData.spellingLocked === true) return true;
+  return (
+    subData.status === 'pending_review' ||
+    subData.status === 'teacher_approved' ||
+    subData.status === 'needs_practice'
+  );
+}
 
-  if (req.method !== 'POST') {
-    return jsonResponse(req, 405, {
-      uploaded: false,
-      error: 'طريقة الطلب غير مدعومة.',
-    });
-  }
+export interface RecordingsUploadDeps {
+  verifyBearerToken?: typeof verifyBearerToken;
+  getAdminDb?: typeof getAdminDb;
+  uploadRecordingObject?: typeof uploadRecordingObject;
+  deleteRecordingObject?: typeof deleteRecordingObject;
+}
 
-  let decoded;
-  try {
-    decoded = await verifyBearerToken(req);
-  } catch (err) {
-    if (err instanceof AuthGuardError) {
-      return jsonResponse(req, err.status, {
-        uploaded: false,
-        error: err.message,
+export function createRecordingsUploadHandler(
+  deps: RecordingsUploadDeps = {}
+) {
+  const verifyTokenFn = deps.verifyBearerToken ?? verifyBearerToken;
+  const resolveDbFn = deps.getAdminDb ?? getAdminDb;
+  const uploadObjectFn = deps.uploadRecordingObject ?? uploadRecordingObject;
+  const deleteObjectFn = deps.deleteRecordingObject ?? deleteRecordingObject;
+
+  return async function handler(
+    req: Request,
+    _context?: Context
+  ): Promise<Response> {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(req),
       });
     }
+
+    if (req.method !== 'POST') {
+      return jsonResponse(req, 405, {
+        uploaded: false,
+        error: 'طريقة الطلب غير مدعومة.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = await verifyTokenFn(req);
+    } catch (err) {
+      if (err instanceof AuthGuardError) {
+        return jsonResponse(req, err.status, {
+          uploaded: false,
+          error: err.message,
+        });
+      }
     return jsonResponse(req, 401, {
       uploaded: false,
       error: 'فشل التحقق من الهوية.',
@@ -282,6 +310,42 @@ export default async function handler(
       uploaded: false,
       error: 'بيانات التسجيل غير صالحة.',
     });
+  }
+
+  if (subjectId === 'spelling') {
+    const dbForSpelling = resolveDbFn();
+    const spellingUserSnap = await dbForSpelling
+      .collection('users')
+      .doc(decoded.uid)
+      .get();
+    const spellingUserData = spellingUserSnap.exists
+      ? spellingUserSnap.data()
+      : undefined;
+    if (
+      !spellingUserData ||
+      spellingUserData.active !== true ||
+      spellingUserData.role !== tokenRole
+    ) {
+      return jsonResponse(req, 403, {
+        uploaded: false,
+        error: 'الحساب غير مفعل أو لا يطابق سجل الصلاحيات.',
+      });
+    }
+
+    try {
+      await assertSpellingDayOpen(dbForSpelling, day);
+    } catch (err) {
+      if (err instanceof AuthGuardError) {
+        return jsonResponse(req, err.status, {
+          uploaded: false,
+          error: err.message,
+        });
+      }
+      return jsonResponse(req, 403, {
+        uploaded: false,
+        error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
+      });
+    }
   }
 
   if (subjectId === 'quran') {
@@ -419,7 +483,7 @@ export default async function handler(
   const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
 
   const uid = decoded.uid;
-  const db = getAdminDb();
+  const db = resolveDbFn();
   const userRef = db.collection('users').doc(uid);
   const studentRef = db.collection('students').doc(targetStudentId);
   const submissionId = `${targetStudentId}_${day}_${subjectId}`;
@@ -429,6 +493,8 @@ export default async function handler(
   // Pre-upload Firestore verification so unauthorized/approved/duplicate requests never upload to Supabase.
   let classroomId: ClassroomId;
   let existingDuplicateMeta: UploadedRecordingMeta | null = null;
+  let existingDuplicateAttemptNumber: number | undefined;
+  let nextAttemptNumber: number | undefined;
 
   try {
     const [userSnap, studentSnap, subSnap] = await Promise.all([
@@ -553,7 +619,19 @@ export default async function handler(
         });
       }
 
-      if (subData.status === 'teacher_approved') {
+      if (subjectId === 'spelling') {
+        if (isSpellingSubmissionLocked(subData as Record<string, unknown>)) {
+          return jsonResponse(req, 409, {
+            uploaded: false,
+            error:
+              'تم إرسال تسجيل هذا اليوم بالفعل وهو مقفل ولا يمكن استبداله إلا إذا طلبت المعلمة إعادة التسجيل.',
+          });
+        }
+        const existingAttempts = Array.isArray(subData.attempts)
+          ? subData.attempts
+          : [];
+        nextAttemptNumber = existingAttempts.length + 1;
+      } else if (subData.status === 'teacher_approved') {
         return jsonResponse(req, 409, {
           uploaded: false,
           error: 'تم اعتماد هذا الواجب مسبقًا من المعلمة ولا يمكن استبدال تسجيله.',
@@ -563,13 +641,20 @@ export default async function handler(
       const prevMeta = subData.recordingMeta as
         | Partial<UploadedRecordingMeta>
         | undefined;
+      const allowSameHashDedupe =
+        subjectId !== 'spelling' || subData.status !== 're_record_requested';
       if (
+        allowSameHashDedupe &&
         prevMeta &&
         typeof prevMeta.sha256 === 'string' &&
         prevMeta.sha256 === sha256 &&
         typeof prevMeta.storagePath === 'string' &&
         prevMeta.storagePath.trim()
       ) {
+        existingDuplicateAttemptNumber =
+          typeof subData.lastAttemptNumber === 'number'
+            ? subData.lastAttemptNumber
+            : undefined;
         existingDuplicateMeta = {
           bucket:
             typeof prevMeta.bucket === 'string'
@@ -605,6 +690,8 @@ export default async function handler(
               : tokenRole,
         };
       }
+    } else if (subjectId === 'spelling') {
+      nextAttemptNumber = 1;
     }
   } catch (err) {
     if (err instanceof AuthGuardError) {
@@ -626,6 +713,9 @@ export default async function handler(
       replacedPrevious: false,
       starsAwarded: 0,
       submissionId,
+      ...(typeof existingDuplicateAttemptNumber === 'number'
+        ? { attemptNumber: existingDuplicateAttemptNumber }
+        : {}),
       recording: formatPublicRecordingSummary(existingDuplicateMeta),
     });
   }
@@ -639,9 +729,10 @@ export default async function handler(
       day,
       subjectId,
       mimeType: audioValidation.normalizedMime,
+      attemptNumber: nextAttemptNumber,
     });
 
-    uploadResult = await uploadRecordingObject({
+    uploadResult = await uploadObjectFn({
       objectPath,
       data: bytes,
       contentType: audioValidation.normalizedMime,
@@ -674,6 +765,8 @@ export default async function handler(
 
   let previousStoragePath: string | null = null;
   let deduplicatedInTxMeta: UploadedRecordingMeta | null = null;
+  let deduplicatedInTxAttemptNumber: number | undefined;
+  let savedAttemptNumber: number | undefined = nextAttemptNumber;
 
   try {
     await db.runTransaction(async (tx) => {
@@ -754,7 +847,14 @@ export default async function handler(
           throw new AuthGuardError(409, 'تعارض في بيانات سجل الواجب.');
         }
 
-        if (subData.status === 'teacher_approved') {
+        if (subjectId === 'spelling') {
+          if (isSpellingSubmissionLocked(subData as Record<string, unknown>)) {
+            throw new AuthGuardError(
+              409,
+              'تم إرسال تسجيل هذا اليوم بالفعل وهو مقفل ولا يمكن استبداله إلا إذا طلبت المعلمة إعادة التسجيل.'
+            );
+          }
+        } else if (subData.status === 'teacher_approved') {
           throw new AuthGuardError(
             409,
             'تم اعتماد هذا الواجب مسبقًا من المعلمة ولا يمكن استبدال تسجيله.'
@@ -764,13 +864,20 @@ export default async function handler(
         const prevMeta = subData.recordingMeta as
           | Partial<UploadedRecordingMeta>
           | undefined;
+        const allowSameHashDedupeInTx =
+          subjectId !== 'spelling' || subData.status !== 're_record_requested';
         if (
+          allowSameHashDedupeInTx &&
           prevMeta &&
           typeof prevMeta.sha256 === 'string' &&
           prevMeta.sha256 === sha256 &&
           typeof prevMeta.storagePath === 'string' &&
           prevMeta.storagePath.trim()
         ) {
+          deduplicatedInTxAttemptNumber =
+            typeof subData.lastAttemptNumber === 'number'
+              ? subData.lastAttemptNumber
+              : undefined;
           deduplicatedInTxMeta = {
             bucket:
               typeof prevMeta.bucket === 'string'
@@ -809,6 +916,7 @@ export default async function handler(
         }
 
         if (
+          subjectId !== 'spelling' &&
           prevMeta &&
           typeof prevMeta.storagePath === 'string' &&
           prevMeta.storagePath.trim() &&
@@ -827,25 +935,51 @@ export default async function handler(
           ? 1
           : 0;
 
+      const subWritePayload: Record<string, unknown> = {
+        studentId: targetStudentId,
+        authUid: studentData.authUid,
+        classroomId,
+        day,
+        subjectId,
+        status: prevStatus,
+        awardedTier: prevTier,
+        recordingMeta: newRecordingMeta,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+
+      if (subjectId === 'spelling') {
+        const existingAttempts = Array.isArray(subData?.attempts)
+          ? [...(subData.attempts as Record<string, unknown>[])]
+          : [];
+        const attemptNumber = existingAttempts.length + 1;
+        existingAttempts.push({
+          attemptNumber,
+          bucket: newRecordingMeta.bucket,
+          storagePath: newRecordingMeta.storagePath,
+          mimeType: newRecordingMeta.mimeType,
+          sizeBytes: newRecordingMeta.sizeBytes,
+          durationSec: newRecordingMeta.durationSec,
+          sha256: newRecordingMeta.sha256,
+          uploadedAt: newRecordingMeta.uploadedAt,
+          uploadedByUid: uid,
+          uploadedByRole: tokenRole,
+        });
+        subWritePayload.attempts = existingAttempts;
+        subWritePayload.lastAttemptNumber = attemptNumber;
+        subWritePayload.spellingLocked = false;
+        savedAttemptNumber = attemptNumber;
+      }
+
       // Never alter stars or badges here; preserve existing submission tier and status.
-      tx.set(
-        subRef,
-        {
-          studentId: targetStudentId,
-          authUid: studentData.authUid,
-          classroomId,
-          day,
-          subjectId,
-          status: prevStatus,
-          awardedTier: prevTier,
-          recordingMeta: newRecordingMeta,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+      tx.set(subRef, subWritePayload, { merge: true });
 
       tx.set(auditRef, {
-        eventType: previousStoragePath ? 'recording_replaced' : 'recording_uploaded',
+        eventType:
+          subjectId === 'spelling'
+            ? 'spelling_recording_uploaded'
+            : previousStoragePath
+            ? 'recording_replaced'
+            : 'recording_uploaded',
         submissionId,
         studentId: targetStudentId,
         classroomId,
@@ -862,7 +996,7 @@ export default async function handler(
     });
   } catch (err) {
     // Cleanup newly uploaded Supabase object so failed metadata writes leave zero orphans.
-    await deleteRecordingObject({ objectPath: uploadResult.objectPath }).catch(
+    await deleteObjectFn({ objectPath: uploadResult.objectPath }).catch(
       () => undefined
     );
 
@@ -879,7 +1013,7 @@ export default async function handler(
   }
 
   if (deduplicatedInTxMeta) {
-    await deleteRecordingObject({ objectPath: uploadResult.objectPath }).catch(
+    await deleteObjectFn({ objectPath: uploadResult.objectPath }).catch(
       () => undefined
     );
     return jsonResponse(req, 200, {
@@ -888,13 +1022,16 @@ export default async function handler(
       replacedPrevious: false,
       starsAwarded: 0,
       submissionId,
+      ...(typeof deduplicatedInTxAttemptNumber === 'number'
+        ? { attemptNumber: deduplicatedInTxAttemptNumber }
+        : {}),
       recording: formatPublicRecordingSummary(deduplicatedInTxMeta),
     });
   }
 
   let replacedPrevious = false;
-  if (previousStoragePath) {
-    const deleteResult = await deleteRecordingObject({
+  if (subjectId !== 'spelling' && previousStoragePath) {
+    const deleteResult = await deleteObjectFn({
       objectPath: previousStoragePath,
     }).catch(() => null);
     replacedPrevious = Boolean(deleteResult?.deleted);
@@ -906,6 +1043,13 @@ export default async function handler(
     replacedPrevious,
     starsAwarded: 0,
     submissionId,
+    ...(typeof savedAttemptNumber === 'number'
+      ? { attemptNumber: savedAttemptNumber }
+      : {}),
     recording: formatPublicRecordingSummary(newRecordingMeta),
   });
+  };
 }
+
+export default createRecordingsUploadHandler();
+

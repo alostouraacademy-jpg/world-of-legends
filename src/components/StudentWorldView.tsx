@@ -89,10 +89,26 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(() => audioService.getMuted());
   const [dockExpanded, setDockExpanded] = useState(true);
   const [webglError, setWebglError] = useState(false);
+  const hasPlayedReadinessRef = useRef(false);
 
   useEffect(() => {
     setIsMuted(audioService.getMuted());
   }, []);
+
+  useEffect(() => {
+    hasPlayedReadinessRef.current = false;
+  }, [student.id]);
+
+  const handleOpenDailyBoard = () => {
+    audioService.playClick();
+    setShowDailyBoard(true);
+    if (!hasPlayedReadinessRef.current) {
+      hasPlayedReadinessRef.current = true;
+      audioService.playCatalogClip('readiness_check', {
+        dedupeWindowMs: 4000,
+      });
+    }
+  };
 
   // Mount Three.js CityEngine once and keep callbacks reactive via ref/state setters
   useEffect(() => {
@@ -214,7 +230,7 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
             </p>
             <button
               type="button"
-              onClick={() => setShowDailyBoard(true)}
+              onClick={handleOpenDailyBoard}
               className="px-4 py-2.5 rounded-xl bg-amber-500 text-white font-bold text-sm"
             >
               فتح لوحة الواجبات
@@ -250,10 +266,7 @@ export const StudentWorldView: React.FC<StudentWorldViewProps> = ({
         <div className="pointer-events-auto flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              audioService.playClick();
-              setShowDailyBoard(true);
-            }}
+            onClick={handleOpenDailyBoard}
             className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg cursor-pointer whitespace-nowrap"
           >
             <ClipboardList className="w-4 h-4" />
