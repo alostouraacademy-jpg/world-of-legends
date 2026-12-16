@@ -720,6 +720,14 @@ export function createApiClient(deps: ApiClientDeps = {}) {
         },
       });
     },
+
+    getSpellingVideoUrl(day: number): Promise<{ day: number; googleDriveVideoUrl: string }> {
+      return request<{ day: number; googleDriveVideoUrl: string }>({
+        path: '/spelling-video',
+        requiresAuth: true,
+        jsonBody: { day },
+      });
+    },
   };
 }
 

@@ -26,9 +26,10 @@ import {
   getSpellingDayLesson,
   type SpellingDayLesson,
 } from '../data/spellingCurriculum';
-import type {
-  ManualTaskSubmitResponse,
-  RecordingUploadResponse,
+import {
+  apiClient,
+  type ManualTaskSubmitResponse,
+  type RecordingUploadResponse,
 } from '../services/apiClient';
 import { audioService } from '../services/audioService';
 import {
@@ -221,6 +222,7 @@ export interface SpellingLessonViewProps {
     dayOverride?: number
   ) => Promise<ManualTaskSubmitResponse>;
   onMarkNotificationSeen?: (day: number, reviewedAt: string) => void;
+  apiClientService?: typeof apiClient;
   onClose: () => void;
 }
 
@@ -234,6 +236,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   onUploadRecording,
   onSubmitManualTask,
   onMarkNotificationSeen,
+  apiClientService = apiClient,
   onClose,
 }) => {
   // Strictly bound to the authenticated student's classroomId — no switching allowed
@@ -860,10 +863,44 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     }
   };
 
+  const [secureVideoUrl, setSecureVideoUrl] = useState<string>('');
+  const [isVideoLoading, setIsVideoLoading] = useState<boolean>(false);
+  const [videoLoadError, setVideoLoadError] = useState<string>('');
+
+  useEffect(() => {
+    if (activeDay === null) {
+      setSecureVideoUrl('');
+      setIsVideoLoading(false);
+      setVideoLoadError('');
+      return;
+    }
+    let isCancelled = false;
+    setIsVideoLoading(true);
+    setVideoLoadError('');
+    apiClientService
+      .getSpellingVideoUrl(activeDay)
+      .then((res) => {
+        if (!isCancelled) {
+          setSecureVideoUrl(res.googleDriveVideoUrl ?? '');
+          setIsVideoLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!isCancelled) {
+          setIsVideoLoading(false);
+          setVideoLoadError(
+            err instanceof Error && err.message ? err.message : 'تعذر جلب فيديو الدرس بشكل آمن.'
+          );
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeDay, apiClientService]);
+
   const { previewUrl, externalUrl } = useMemo(
-    () =>
-      resolveGoogleDriveVideoUrls(currentDayLesson?.googleDriveVideoUrl ?? ''),
-    [currentDayLesson?.googleDriveVideoUrl]
+    () => resolveGoogleDriveVideoUrls(secureVideoUrl),
+    [secureVideoUrl]
   );
 
   const hasWrittenContent = Boolean(
@@ -1016,7 +1053,39 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
               </span>
             </div>
 
-            {previewUrl ? (
+            {isVideoLoading ? (
+              <div className="w-full aspect-video rounded-2xl bg-slate-900 flex flex-col items-center justify-center gap-3 text-white p-6 text-center shadow-lg">
+                <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
+                <p className="text-sm font-bold">جارٍ جلب فيديو الدرس بشكل آمن من الخادم...</p>
+              </div>
+            ) : videoLoadError ? (
+              <div className="w-full p-6 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-center space-y-3 shadow-sm">
+                <AlertCircle className="w-8 h-8 mx-auto text-rose-600" />
+                <p className="text-sm font-bold">{videoLoadError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeDay !== null) {
+                      setIsVideoLoading(true);
+                      setVideoLoadError('');
+                      apiClientService
+                        .getSpellingVideoUrl(activeDay)
+                        .then((res) => {
+                          setSecureVideoUrl(res.googleDriveVideoUrl ?? '');
+                          setIsVideoLoading(false);
+                        })
+                        .catch((err: unknown) => {
+                          setIsVideoLoading(false);
+                          setVideoLoadError(err instanceof Error ? err.message : 'تعذر الاتصال.');
+                        });
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  إعادة المحاولة
+                </button>
+              </div>
+            ) : previewUrl ? (
               <div className="w-full space-y-4">
                 <div
                   className={`relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg border-2 ${theme.cardBorderClass} bg-slate-950`}
