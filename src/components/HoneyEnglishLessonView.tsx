@@ -163,7 +163,7 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
   const handlePlayPuckAudioSlot = (audioKey: string, slotLabelAr: string) => {
     const entry = getAudioCatalogEntry(audioKey);
     if (entry && entry.availability === 'available') {
-      const res = audioService.playCatalogClip(audioKey);
+      const res = audioService.playCatalogClip(audioKey, { mode: 'replace' });
       if (res.played) {
         setAudioNotice('');
         return;

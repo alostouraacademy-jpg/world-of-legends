@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="kingTitle">
+  <title id="kingTitle">King - ملك</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="204" rx="74" ry="12" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Royal Cloak -->
+  <path d="M52 202 C56 156, 86 144, 120 144 C154 144, 184 156, 188 202 Z" fill="#0369A1" stroke="#0C4A6E" stroke-width="4.5"/>
+  <path d="M88 148 L120 202 L152 148" fill="#FEF3C7" stroke="#D97706" stroke-width="3"/>
+  <!-- Face -->
+  <circle cx="120" cy="112" r="34" fill="#FDBA74" stroke="#C2410C" stroke-width="3.5"/>
+  <!-- Beard -->
+  <path d="M88 118 C88 148, 152 148, 152 118 Q136 130 120 126 Q104 130 88 118 Z" fill="#475569" stroke="#1E293B" stroke-width="3"/>
+  <!-- Eyes & Smile -->
+  <circle cx="108" cy="104" r="4" fill="#0F172A"/>
+  <circle cx="132" cy="104" r="4" fill="#0F172A"/>
+  <path d="M112 120 Q120 126 128 120" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <!-- Golden Crown -->
+  <path d="M80 86 L74 48 L100 66 L120 38 L140 66 L166 48 L160 86 Z" fill="#FACC15" stroke="#B45309" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="120" cy="68" r="5.5" fill="#EF4444"/>
+  <circle cx="96" cy="72" r="4.5" fill="#0EA5E9"/>
+  <circle cx="144" cy="72" r="4.5" fill="#0D9488"/>
+</svg>

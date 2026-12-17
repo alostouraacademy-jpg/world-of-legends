@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="lapTitle">
+  <title id="lapTitle">Lap - حجر</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="196" rx="76" ry="13" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Simple Chair Back & Leg -->
+  <path d="M56 76 L56 190 M56 146 L112 146" fill="none" stroke="#92400E" stroke-width="10" stroke-linecap="round"/>
+  <!-- Seated Person torso & head -->
+  <circle cx="84" cy="68" r="22" fill="#FDBA74" stroke="#C2410C" stroke-width="3.5"/>
+  <path d="M64 64 C66 42, 102 42, 104 64 Z" fill="#334155"/>
+  <path d="M68 92 L98 92 L106 138 L68 138 Z" fill="#0EA5E9" stroke="#0369A1" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Horizontal Thighs ("Lap") and lower legs -->
+  <path d="M72 132 L150 132 C164 132 168 144 166 156 L160 190 L138 190 L142 156 L72 156 Z" fill="#1E3A8A" stroke="#1E293B" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Book resting right on the lap + highlight indicator -->
+  <rect x="104" y="116" width="46" height="16" rx="5" fill="#FACC15" stroke="#B45309" stroke-width="3.5"/>
+  <path d="M127 78 L127 104" stroke="#0D9488" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M116 94 L127 108 L138 94" fill="none" stroke="#0D9488" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

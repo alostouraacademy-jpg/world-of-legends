@@ -30,6 +30,7 @@ import {
 } from '../types/academy';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
+import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { BuildingActivityModal } from './BuildingActivityModal';
@@ -431,12 +432,22 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
       {previewSubject && previewDay !== null && (
         <div className="fixed inset-0 z-60 bg-white flex flex-col overflow-hidden">
           {previewSubject === 'english' && (
-            <HoneyEnglishLessonView
-              student={{ ...student, currentDay: previewDay }}
-              onSelectDay={() => undefined}
-              onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
-              onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
-            />
+            student.classroomId === 'ocean' ? (
+              <OceanEnglishLessonView
+                student={{ ...student, currentDay: previewDay }}
+                isSupervisorPreview={true}
+                onSelectDay={() => undefined}
+                onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+                onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+              />
+            ) : (
+              <HoneyEnglishLessonView
+                student={{ ...student, currentDay: previewDay }}
+                onSelectDay={() => undefined}
+                onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
+                onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+              />
+            )
           )}
           {previewSubject === 'math' && (
             student.classroomId === 'fun' || student.classroomId === 'train' ? (

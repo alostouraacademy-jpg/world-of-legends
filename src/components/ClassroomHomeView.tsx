@@ -60,6 +60,7 @@ import { DEFAULT_SPELLING_ACCESS_SETTINGS } from '../services/spellingSettingsSe
 import { BuildingActivityModal } from './BuildingActivityModal';
 import { DailyTasksModal } from './DailyTasksModal';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
+import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
@@ -503,6 +504,10 @@ function getSubjectTodaySummary(
       return `حرف ${honeyLesson.targetItem.letter} / ${honeyLesson.targetItem.lowercase} — ${honeyLesson.targetItem.word} (${honeyLesson.targetItem.arabicMeaning})`;
     }
     return honeyLesson.titleAr;
+  }
+
+  if (subjectId === 'english' && classroomId === 'ocean') {
+    return getEnglishDayLesson('ocean', dayIndex).titleAr;
   }
 
   if (
@@ -1365,6 +1370,16 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         />
       )}
 
+      {/* Dedicated Ocean KG2 Interactive English Lesson View */}
+      {activeBuilding === 'languages_tower' && student.classroomId === 'ocean' && (
+        <OceanEnglishLessonView
+          student={student}
+          onSelectDay={onSelectDay}
+          onSubmitAutoTask={onSubmitAutoTask}
+          onClose={() => setActiveBuilding(null)}
+        />
+      )}
+
       {/* Dedicated Young Learners Math View ('عالم الأرقام') for Honey KG1 & Ocean KG2 only */}
       {activeBuilding === 'numbers_city' &&
         (student.classroomId === 'honey' || student.classroomId === 'ocean') && (
@@ -1410,7 +1425,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
       {activeBuilding &&
         activeBuilding !== 'castle' &&
-        !(activeBuilding === 'languages_tower' && student.classroomId === 'honey') &&
+        !(
+          activeBuilding === 'languages_tower' &&
+          (student.classroomId === 'honey' || student.classroomId === 'ocean')
+        ) &&
         !(
           activeBuilding === 'numbers_city' &&
           (student.classroomId === 'honey' || student.classroomId === 'ocean')

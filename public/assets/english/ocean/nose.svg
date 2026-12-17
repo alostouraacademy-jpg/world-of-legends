@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="noseTitle">
+  <title id="noseTitle">Nose - أنف</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <!-- Friendly face close-up highlighting the nose -->
+  <circle cx="120" cy="120" r="78" fill="#FDE68A" stroke="#D97706" stroke-width="4.5"/>
+  <!-- Soft cheeks -->
+  <ellipse cx="78" cy="134" rx="12" ry="8" fill="#FDA4AF" opacity="0.65"/>
+  <ellipse cx="162" cy="134" rx="12" ry="8" fill="#FDA4AF" opacity="0.65"/>
+  <!-- Eyes -->
+  <circle cx="92" cy="96" r="7" fill="#1E293B"/>
+  <circle cx="148" cy="96" r="7" fill="#1E293B"/>
+  <!-- Highlighted Nose in Center -->
+  <path d="M120 96 C120 116, 134 128, 120 136 C108 140, 102 128, 110 120" fill="#FB923C" stroke="#C2410C" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="120" cy="122" r="24" fill="none" stroke="#0D9488" stroke-width="4" stroke-dasharray="6 4"/>
+  <!-- Smile -->
+  <path d="M98 156 Q120 172 142 156" fill="none" stroke="#9A3412" stroke-width="4" stroke-linecap="round"/>
+</svg>

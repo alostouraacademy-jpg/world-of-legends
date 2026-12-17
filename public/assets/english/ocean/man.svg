@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="manTitle">
+  <title id="manTitle">Man - رجل</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="204" rx="74" ry="12" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Shirt / Shoulders -->
+  <path d="M56 202 C58 158, 86 144, 120 144 C154 144, 182 158, 184 202 Z" fill="#0D9488" stroke="#115E59" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M104 144 L120 166 L136 144" fill="none" stroke="#F0FDFA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Neck -->
+  <rect x="108" y="126" width="24" height="22" rx="8" fill="#FDBA74"/>
+  <!-- Ears -->
+  <circle cx="80" cy="96" r="9" fill="#FDBA74" stroke="#C2410C" stroke-width="3"/>
+  <circle cx="160" cy="96" r="9" fill="#FDBA74" stroke="#C2410C" stroke-width="3"/>
+  <!-- Face -->
+  <circle cx="120" cy="94" r="38" fill="#FDBA74" stroke="#C2410C" stroke-width="3.5"/>
+  <!-- Hair -->
+  <path d="M82 90 C84 52, 156 52, 158 90 Q120 72 82 90 Z" fill="#1E293B"/>
+  <!-- Eyes & Friendly Smile -->
+  <circle cx="105" cy="94" r="4.5" fill="#0F172A"/>
+  <circle cx="135" cy="94" r="4.5" fill="#0F172A"/>
+  <path d="M106 112 Q120 124 134 112" fill="none" stroke="#9A3412" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

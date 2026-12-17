@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="fishTitle">
+  <title id="fishTitle">Fish - سمكة</title>
+  <rect width="240" height="240" rx="36" fill="#E0F2FE"/>
+  <!-- Bubbles -->
+  <circle cx="48" cy="76" r="8" fill="#FFFFFF" stroke="#38BDF8" stroke-width="3"/>
+  <circle cx="62" cy="54" r="5" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.5"/>
+  <!-- Tail Fin -->
+  <path d="M162 120 L204 86 C208 110, 208 130, 204 154 Z" fill="#F97316" stroke="#C2410C" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Top & Bottom Fins -->
+  <path d="M98 78 C114 54, 138 56, 146 82 Z" fill="#FB923C" stroke="#C2410C" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M108 158 C122 178, 140 176, 146 156 Z" fill="#FB923C" stroke="#C2410C" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Fish Body -->
+  <ellipse cx="114" cy="120" rx="58" ry="42" fill="#FACC15" stroke="#C2410C" stroke-width="4.5"/>
+  <!-- Ocean stripes -->
+  <path d="M112 79 Q124 120 112 161 M136 84 Q148 120 136 156" fill="none" stroke="#EA580C" stroke-width="7" stroke-linecap="round" opacity="0.6"/>
+  <!-- Face -->
+  <circle cx="80" cy="110" r="8" fill="#FFFFFF" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="78" cy="110" r="4" fill="#0F172A"/>
+  <path d="M64 128 Q76 138 88 128" fill="none" stroke="#9A3412" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

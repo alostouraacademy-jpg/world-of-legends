@@ -1178,6 +1178,83 @@ class AcademyAudioService {
     const url = this.resolveAudioUrl(key, entry);
 
     if (url) {
+      if (key.startsWith('honey_kg1_') || key.startsWith('ocean_kg2_')) {
+        this.stopForegroundAudio();
+        const audio = this.createManagedHtmlAudio(url, entry.channel);
+        if (audio) {
+          this.activeVoiceAudio = audio;
+          this.activeClipKey = key;
+          this.activeQueueItem = item;
+
+          audio.onended = () => {
+            if (this.voiceToken !== token) return;
+            this.disposeHtmlAudio(audio);
+            if (this.activeVoiceAudio === audio) {
+              this.activeVoiceAudio = null;
+              this.activeClipKey = null;
+              this.activeQueueItem = null;
+            }
+            this.lastFinishedClip = { key, at: Date.now() };
+            this.htmlAudioUnlocked = true;
+            this.awaitingInteractionUnlock = false;
+            options?.onComplete?.();
+            this.processPhraseQueue(false);
+          };
+
+          const handleRealPlaybackFailure = () => {
+            if (this.voiceToken !== token) return;
+            this.disposeHtmlAudio(audio);
+            if (this.activeVoiceAudio === audio) {
+              this.activeVoiceAudio = null;
+              this.activeClipKey = null;
+              this.activeQueueItem = null;
+            }
+            options?.onError?.('تعذّر تحميل الملف الصوتي.');
+            this.processPhraseQueue(false);
+          };
+
+          const handlePlayRejection = (err: unknown) => {
+            if (this.voiceToken !== token) return;
+            if (this.isAutoplayBlockedError(err)) {
+              this.disposeHtmlAudio(audio);
+              if (this.activeVoiceAudio === audio) {
+                this.activeVoiceAudio = null;
+                this.activeClipKey = null;
+                this.activeQueueItem = null;
+              }
+              this.requeueDeferredItem(item);
+              return;
+            }
+            handleRealPlaybackFailure();
+          };
+
+          audio.onerror = handleRealPlaybackFailure;
+
+          try {
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.then === 'function') {
+              playPromise
+                .then(() => {
+                  if (this.voiceToken !== token) return;
+                  this.htmlAudioUnlocked = true;
+                  this.awaitingInteractionUnlock = false;
+                })
+                .catch(handlePlayRejection);
+            } else {
+              this.htmlAudioUnlocked = true;
+              this.awaitingInteractionUnlock = false;
+            }
+            return { played: true, mode: 'audio_file', key };
+          } catch (err) {
+            handlePlayRejection(err);
+            if (this.isAutoplayBlockedError(err)) {
+              return { played: true, mode: 'audio_file', key, queued: true };
+            }
+            return { played: false, mode: 'unavailable', key };
+          }
+        }
+      }
+
       const audio = this.ensureSharedVoiceAudio();
       if (audio) {
         this.sharedVoicePrimeToken++;

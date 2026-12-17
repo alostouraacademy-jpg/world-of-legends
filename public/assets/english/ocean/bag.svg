@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="bagTitle">
+  <title id="bagTitle">Bag - حقيبة</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="196" rx="68" ry="14" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Top handle -->
+  <path d="M98 62 C98 42, 142 42, 142 62" fill="none" stroke="#0369A1" stroke-width="9" stroke-linecap="round"/>
+  <!-- Side straps -->
+  <rect x="64" y="96" width="16" height="68" rx="8" fill="#0284C7" stroke="#0C4A6E" stroke-width="3"/>
+  <rect x="160" y="96" width="16" height="68" rx="8" fill="#0284C7" stroke="#0C4A6E" stroke-width="3"/>
+  <!-- Main Backpack Body -->
+  <rect x="72" y="62" width="96" height="122" rx="30" fill="#0EA5E9" stroke="#0C4A6E" stroke-width="4.5"/>
+  <!-- Top flap -->
+  <path d="M72 96 C72 68, 168 68, 168 96 L168 112 Q120 124 72 112 Z" fill="#38BDF8" stroke="#0C4A6E" stroke-width="4"/>
+  <!-- Front Pocket -->
+  <rect x="88" y="128" width="64" height="44" rx="14" fill="#FEF08A" stroke="#0C4A6E" stroke-width="4"/>
+  <line x1="94" y1="142" x2="146" y2="142" stroke="#0C4A6E" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Star badge -->
+  <polygon points="120,82 124,90 133,91 126,97 128,106 120,101 112,106 114,97 107,91 116,90" fill="#F59E0B" stroke="#92400E" stroke-width="2" stroke-linejoin="round"/>
+</svg>

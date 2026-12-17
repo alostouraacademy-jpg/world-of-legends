@@ -200,14 +200,14 @@ test('2. Honey KG1 Days 8-10 are comprehensive reviews of A-G only with zero new
   }
 });
 
-test('3. Other classrooms (ocean, fun, train) keep previous curriculum unchanged and template supports ocean KG2 later', () => {
+test('3. Fun and train classrooms keep previous curriculum unchanged while ocean uses its custom KG2 curriculum', () => {
   assert.equal(HONEY_KG1_ENGLISH_CURRICULUM.items.length, 7);
   assert.equal(TEN_DAY_CURRICULUM.length, 10);
   assert.equal(TEN_DAY_CURRICULUM[1].english.word, 'Bee');
   assert.equal(TEN_DAY_CURRICULUM[3].english.word, 'Duck');
   assert.equal(TEN_DAY_CURRICULUM[7].english.letter, 'H');
 
-  for (const clsId of ['ocean', 'fun', 'train'] as const) {
+  for (const clsId of ['fun', 'train'] as const) {
     const cur = getEnglishCurriculumForClassroom(clsId);
     assert.equal(cur.isCustomClassroomCurriculum, false);
     assert.equal(cur.totalNewLetters, 10);
@@ -328,12 +328,14 @@ test('4. Server curriculum keys match honey KG1 Days 1-10 and strictly enforce c
   });
   assert.equal(fakeWordRes.valid, false);
 
-  // Other classrooms keep legacy server validation untouched
-  const oceanDay8 = verifyAutoGradedAnswer(8, 'english', { letter: 'H' }, {
-    classroomId: 'ocean',
-  });
-  assert.equal(oceanDay8.valid, true);
-  if (oceanDay8.valid) assert.equal(oceanDay8.correct, true);
+  // Fun and train classrooms keep legacy server validation untouched
+  for (const clsId of ['fun', 'train'] as const) {
+    const legacyDay8 = verifyAutoGradedAnswer(8, 'english', { letter: 'H' }, {
+      classroomId: clsId,
+    });
+    assert.equal(legacyDay8.valid, true);
+    if (legacyDay8.valid) assert.equal(legacyDay8.correct, true);
+  }
 });
 
 test('5. tasks-submit verifies trusted session classroomId, rejects tampering, and preserves old submissions and stars', async () => {
@@ -345,11 +347,11 @@ test('5. tasks-submit verifies trusted session classroomId, rejects tampering, a
         studentId: '1001',
         classroomId: 'honey',
       },
-      uid_ocean: {
+      uid_fun: {
         role: 'student',
         active: true,
-        studentId: '2001',
-        classroomId: 'ocean',
+        studentId: '3001',
+        classroomId: 'fun',
       },
     },
     students: {
@@ -360,10 +362,10 @@ test('5. tasks-submit verifies trusted session classroomId, rejects tampering, a
         stars: 10,
         badges: ['وسام البداية'],
       },
-      '2001': {
-        id: '2001',
-        authUid: 'uid_ocean',
-        classroomId: 'ocean',
+      '3001': {
+        id: '3001',
+        authUid: 'uid_fun',
+        classroomId: 'fun',
         stars: 5,
         badges: [],
       },
@@ -457,18 +459,18 @@ test('5. tasks-submit verifies trusted session classroomId, rejects tampering, a
   assert.equal(replayJson.alreadyCompleted, true);
   assert.equal(replayJson.totalStars, 12);
 
-  // 5e. Ocean student still uses legacy Day 8 ('H') smoothly
-  const oceanHandler = createTasksSubmitHandler({
+  // 5e. Fun (KG3) student still uses legacy Day 8 ('H') smoothly
+  const funHandler = createTasksSubmitHandler({
     verifyBearerToken: async () =>
       ({
-        uid: 'uid_ocean',
+        uid: 'uid_fun',
         role: 'student',
-        studentId: '2001',
-        classroomId: 'ocean',
+        studentId: '3001',
+        classroomId: 'fun',
       }) as never,
     getAdminDb: () => fake.db,
   });
-  const oceanReq = new Request('https://example.test/api/tasks-submit', {
+  const funReq = new Request('https://example.test/api/tasks-submit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -477,10 +479,10 @@ test('5. tasks-submit verifies trusted session classroomId, rejects tampering, a
       answer: { letter: 'H' },
     }),
   });
-  const oceanRes = await oceanHandler(oceanReq);
-  assert.equal(oceanRes.status, 200);
-  const oceanJson = (await oceanRes.json()) as Record<string, unknown>;
-  assert.equal(oceanJson.approved, true);
-  assert.equal(oceanJson.starsAwarded, 2);
-  assert.equal(oceanJson.totalStars, 7);
+  const funRes = await funHandler(funReq);
+  assert.equal(funRes.status, 200);
+  const funJson = (await funRes.json()) as Record<string, unknown>;
+  assert.equal(funJson.approved, true);
+  assert.equal(funJson.starsAwarded, 2);
+  assert.equal(funJson.totalStars, 7);
 });

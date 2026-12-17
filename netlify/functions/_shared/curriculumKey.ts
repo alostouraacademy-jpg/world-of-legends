@@ -814,6 +814,460 @@ function verifyHoneyEnglishAnswer(
   };
 }
 
+export interface OceanServerEnglishDayKey {
+  day: number;
+  lessonType: 'new_letter' | 'review';
+  isReviewDay: boolean;
+  targetLetters: readonly string[];
+  targetWords: readonly string[];
+  targetLetter: string;
+  targetLowercase: string;
+  targetWord: string;
+  arabicMeaning: string;
+  allowedLetters: readonly string[];
+  allowedWords: readonly string[];
+  badgeName: string;
+  exercises: readonly HoneyServerExerciseSpec[];
+}
+
+const OCEAN_SERVER_ITEMS: readonly HoneyServerWordItem[] = [
+  { letter: 'A', lowercase: 'a', word: 'Apple', arabicMeaning: 'تفاحة' },
+  { letter: 'A', lowercase: 'a', word: 'Ant', arabicMeaning: 'نملة' },
+  { letter: 'B', lowercase: 'b', word: 'Back', arabicMeaning: 'خلف' },
+  { letter: 'B', lowercase: 'b', word: 'Bag', arabicMeaning: 'حقيبة' },
+  { letter: 'C', lowercase: 'c', word: 'Cat', arabicMeaning: 'قطة' },
+  { letter: 'C', lowercase: 'c', word: 'Car', arabicMeaning: 'سيارة' },
+  { letter: 'D', lowercase: 'd', word: 'Dog', arabicMeaning: 'كلب' },
+  { letter: 'D', lowercase: 'd', word: 'Dad', arabicMeaning: 'أب' },
+  { letter: 'E', lowercase: 'e', word: 'Egg', arabicMeaning: 'بيضة' },
+  { letter: 'F', lowercase: 'f', word: 'Fish', arabicMeaning: 'سمكة' },
+  { letter: 'G', lowercase: 'g', word: 'Goat', arabicMeaning: 'ماعز' },
+  { letter: 'H', lowercase: 'h', word: 'Hat', arabicMeaning: 'قبعة' },
+  { letter: 'I', lowercase: 'i', word: 'Ice', arabicMeaning: 'ثلج' },
+  { letter: 'J', lowercase: 'j', word: 'Jellyfish', arabicMeaning: 'قنديل البحر' },
+  { letter: 'K', lowercase: 'k', word: 'King', arabicMeaning: 'ملك' },
+  { letter: 'L', lowercase: 'l', word: 'Lap', arabicMeaning: 'حِجر' },
+  { letter: 'M', lowercase: 'm', word: 'Man', arabicMeaning: 'رجل' },
+  { letter: 'N', lowercase: 'n', word: 'Nose', arabicMeaning: 'أنف' },
+  { letter: 'O', lowercase: 'o', word: 'Orange', arabicMeaning: 'برتقالة' },
+];
+
+const OCEAN_SERVER_DAY_SPECS: ReadonlyArray<{
+  day: number;
+  letters: readonly string[];
+  matchLetters: readonly string[];
+  wordPicks: ReadonlyArray<{
+    id: string;
+    targetLetter: string;
+    correctWord: string;
+  }>;
+  caseCheck: { letter: string; priorLetter: string; expectedCase: 'capital' | 'small' };
+  isReviewDay?: boolean;
+  scopeLetters?: readonly string[];
+}> = [
+  {
+    day: 1,
+    letters: ['A', 'B'],
+    matchLetters: ['A', 'B'],
+    wordPicks: [
+      { id: 'day1_pick_word_1', targetLetter: 'A', correctWord: 'Apple' },
+      { id: 'day1_pick_word_2', targetLetter: 'B', correctWord: 'Back' },
+    ],
+    caseCheck: { letter: 'A', priorLetter: 'B', expectedCase: 'small' },
+  },
+  {
+    day: 2,
+    letters: ['C', 'D'],
+    matchLetters: ['B', 'C', 'D'],
+    wordPicks: [
+      { id: 'day2_pick_word_1', targetLetter: 'C', correctWord: 'Car' },
+      { id: 'day2_pick_word_2', targetLetter: 'D', correctWord: 'Dad' },
+    ],
+    caseCheck: { letter: 'D', priorLetter: 'C', expectedCase: 'small' },
+  },
+  {
+    day: 3,
+    letters: ['E', 'F'],
+    matchLetters: ['D', 'E', 'F'],
+    wordPicks: [
+      { id: 'day3_pick_word_1', targetLetter: 'E', correctWord: 'Egg' },
+      { id: 'day3_pick_word_2', targetLetter: 'F', correctWord: 'Fish' },
+    ],
+    caseCheck: { letter: 'F', priorLetter: 'E', expectedCase: 'capital' },
+  },
+  {
+    day: 4,
+    letters: ['G', 'H'],
+    matchLetters: ['F', 'G', 'H'],
+    wordPicks: [
+      { id: 'day4_pick_word_1', targetLetter: 'G', correctWord: 'Goat' },
+      { id: 'day4_pick_word_2', targetLetter: 'H', correctWord: 'Hat' },
+    ],
+    caseCheck: { letter: 'H', priorLetter: 'G', expectedCase: 'small' },
+  },
+  {
+    day: 5,
+    letters: ['I', 'J'],
+    matchLetters: ['H', 'I', 'J'],
+    wordPicks: [
+      { id: 'day5_pick_word_1', targetLetter: 'I', correctWord: 'Ice' },
+      { id: 'day5_pick_word_2', targetLetter: 'J', correctWord: 'Jellyfish' },
+    ],
+    caseCheck: { letter: 'J', priorLetter: 'I', expectedCase: 'capital' },
+  },
+  {
+    day: 6,
+    letters: ['K', 'L'],
+    matchLetters: ['J', 'K', 'L'],
+    wordPicks: [
+      { id: 'day6_pick_word_1', targetLetter: 'K', correctWord: 'King' },
+      { id: 'day6_pick_word_2', targetLetter: 'L', correctWord: 'Lap' },
+    ],
+    caseCheck: { letter: 'L', priorLetter: 'K', expectedCase: 'small' },
+  },
+  {
+    day: 7,
+    letters: ['M', 'N'],
+    matchLetters: ['L', 'M', 'N'],
+    wordPicks: [
+      { id: 'day7_pick_word_1', targetLetter: 'M', correctWord: 'Man' },
+      { id: 'day7_pick_word_2', targetLetter: 'N', correctWord: 'Nose' },
+    ],
+    caseCheck: { letter: 'N', priorLetter: 'M', expectedCase: 'capital' },
+  },
+  {
+    day: 8,
+    letters: ['O'],
+    matchLetters: ['M', 'N', 'O'],
+    wordPicks: [
+      { id: 'day8_pick_word', targetLetter: 'O', correctWord: 'Orange' },
+    ],
+    caseCheck: { letter: 'O', priorLetter: 'N', expectedCase: 'small' },
+  },
+  {
+    day: 9,
+    letters: [],
+    isReviewDay: true,
+    scopeLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+    matchLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
+    wordPicks: [
+      { id: 'day9_pick_word_1', targetLetter: 'A', correctWord: 'Ant' },
+      { id: 'day9_pick_word_2', targetLetter: 'B', correctWord: 'Bag' },
+    ],
+    caseCheck: { letter: 'G', priorLetter: 'F', expectedCase: 'capital' },
+  },
+  {
+    day: 10,
+    letters: [],
+    isReviewDay: true,
+    scopeLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'],
+    matchLetters: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'],
+    wordPicks: [
+      { id: 'day10_pick_word_1', targetLetter: 'C', correctWord: 'Cat' },
+      { id: 'day10_pick_word_2', targetLetter: 'D', correctWord: 'Dog' },
+    ],
+    caseCheck: { letter: 'O', priorLetter: 'N', expectedCase: 'capital' },
+  },
+];
+
+function buildOceanServerEnglishKeys(): Readonly<Record<number, OceanServerEnglishDayKey>> {
+  const keys: Record<number, OceanServerEnglishDayKey> = {};
+  const seenLetters: string[] = [];
+
+  for (const spec of OCEAN_SERVER_DAY_SPECS) {
+    const isReview = Boolean(spec.isReviewDay);
+    const scopeLetters = isReview
+      ? [...(spec.scopeLetters ?? [])]
+      : [...seenLetters, ...spec.letters];
+    const scopeItems = OCEAN_SERVER_ITEMS.filter((item) =>
+      scopeLetters.includes(item.letter)
+    );
+    const dayItems = isReview
+      ? scopeItems
+      : OCEAN_SERVER_ITEMS.filter((item) => spec.letters.includes(item.letter));
+    const allowedWords = scopeItems.map((item) => item.word);
+    const focusWordItem =
+      OCEAN_SERVER_ITEMS.find((i) => i.word === spec.wordPicks[0].correctWord) ??
+      dayItems[0];
+
+    const exercises: HoneyServerExerciseSpec[] = [
+      {
+        id: `day${spec.day}_match_case`,
+        kind: 'match_uppercase_lowercase',
+        matchPairs: spec.matchLetters.map((letter) => ({
+          uppercase: letter,
+          lowercase: letter.toLowerCase(),
+        })),
+      },
+      ...spec.wordPicks.map(
+        (pick): HoneyServerExerciseSpec => ({
+          id: pick.id,
+          kind: 'pick_word_by_letter',
+          targetLetter: pick.targetLetter,
+          correctWord: pick.correctWord,
+          allowedWords,
+        })
+      ),
+      {
+        id: `day${spec.day}_distinguish_case`,
+        kind: 'distinguish_case',
+        targetLetter: spec.caseCheck.letter,
+        expectedCase: spec.caseCheck.expectedCase,
+        allowedChars: [
+          spec.caseCheck.letter,
+          spec.caseCheck.letter.toLowerCase(),
+          spec.caseCheck.priorLetter,
+          spec.caseCheck.priorLetter.toLowerCase(),
+        ],
+        correctChar:
+          spec.caseCheck.expectedCase === 'small'
+            ? spec.caseCheck.letter.toLowerCase()
+            : spec.caseCheck.letter,
+      },
+    ];
+
+    keys[spec.day] = {
+      day: spec.day,
+      lessonType: isReview ? 'review' : 'new_letter',
+      isReviewDay: isReview,
+      targetLetters: isReview ? [focusWordItem.letter] : [...spec.letters],
+      targetWords: dayItems.map((item) => item.word),
+      targetLetter: focusWordItem.letter,
+      targetLowercase: focusWordItem.lowercase,
+      targetWord: focusWordItem.word,
+      arabicMeaning: focusWordItem.arabicMeaning,
+      allowedLetters: Array.from(new Set(scopeLetters)),
+      allowedWords,
+      badgeName: 'نجم الإنجليزية',
+      exercises,
+    };
+
+    if (!isReview) {
+      seenLetters.push(...spec.letters);
+    }
+  }
+
+  return Object.freeze(keys);
+}
+
+const OCEAN_SERVER_ENGLISH_KEYS = buildOceanServerEnglishKeys();
+
+export function getOceanEnglishServerKey(
+  day: number
+): OceanServerEnglishDayKey | undefined {
+  return OCEAN_SERVER_ENGLISH_KEYS[day];
+}
+
+export function verifyOceanEnglishAnswer(
+  day: number,
+  answerObj: Record<string, unknown>
+): VerifyAutoAnswerResult {
+  const oceanKey = OCEAN_SERVER_ENGLISH_KEYS[day];
+  if (!oceanKey) {
+    return { valid: false, error: 'اليوم المطلوب غير موجود في منهج المحيط المعتمد.' };
+  }
+
+  for (const key of Object.keys(answerObj)) {
+    if (key !== 'letter' && key !== 'mode' && key !== 'exercises') {
+      return {
+        valid: false,
+        error: 'بيانات إجابة اللغة الإنجليزية تحتوي حقولًا غير مسموح بها.',
+      };
+    }
+  }
+
+  // Mode 1: Structured KG2 interactive exercises
+  if (answerObj.mode !== undefined || answerObj.exercises !== undefined) {
+    if (answerObj.mode !== 'ocean_kg2_v1' || !Array.isArray(answerObj.exercises)) {
+      return { valid: false, error: 'صيغة تمارين منهج المحيط غير صالحة.' };
+    }
+
+    const submitted = answerObj.exercises as unknown[];
+    if (submitted.length !== oceanKey.exercises.length) {
+      return {
+        valid: false,
+        error: 'يجب إكمال جميع التمارين المطلوبة لدرس اليوم قبل الإرسال.',
+      };
+    }
+
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const rawItem of submitted) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        return { valid: false, error: 'أحد التمارين المرسلة غير صالح.' };
+      }
+      const itemObj = rawItem as Record<string, unknown>;
+      const id = typeof itemObj.id === 'string' ? itemObj.id.trim() : '';
+      if (!id || byId.has(id)) {
+        return { valid: false, error: 'معرف التمرين مفقود أو مكرر.' };
+      }
+      byId.set(id, itemObj);
+    }
+
+    for (const spec of oceanKey.exercises) {
+      const sub = byId.get(spec.id);
+      if (!sub || sub.kind !== spec.kind) {
+        return {
+          valid: false,
+          error: 'التمارين المرسلة لا تطابق هيكل تمارين درس المحيط لليوم.',
+        };
+      }
+
+      if (spec.kind === 'match_uppercase_lowercase') {
+        if (!Array.isArray(sub.pairs) || sub.pairs.length !== spec.matchPairs.length) {
+          return {
+            valid: false,
+            error: 'بيانات تمرين توصيل الحروف الكبيرة والصغيرة غير مكتملة.',
+          };
+        }
+
+        const expectedMap = new Map(
+          spec.matchPairs.map((p) => [p.uppercase, p.lowercase])
+        );
+        const allowedSmallSet = new Set(spec.matchPairs.map((p) => p.lowercase));
+        const seenUpper = new Set<string>();
+        const seenLower = new Set<string>();
+        let allMatched = true;
+
+        for (const rawPair of sub.pairs) {
+          if (!rawPair || typeof rawPair !== 'object' || Array.isArray(rawPair)) {
+            return { valid: false, error: 'بيانات زوج التوصيل غير صالحة.' };
+          }
+          const pair = rawPair as Record<string, unknown>;
+          const upper = typeof pair.uppercase === 'string' ? pair.uppercase.trim() : '';
+          const lower = typeof pair.lowercase === 'string' ? pair.lowercase.trim() : '';
+
+          if (!expectedMap.has(upper) || !allowedSmallSet.has(lower)) {
+            return {
+              valid: false,
+              error: 'توصيل الحروف يحتوي حروفًا خارج نطاق درس اليوم.',
+            };
+          }
+          if (seenUpper.has(upper) || seenLower.has(lower)) {
+            return {
+              valid: false,
+              error: 'لا يمكن تكرار الحرف في تمرين التوصيل.',
+            };
+          }
+          seenUpper.add(upper);
+          seenLower.add(lower);
+
+          if (expectedMap.get(upper) !== lower) {
+            allMatched = false;
+          }
+        }
+
+        if (!allMatched) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: oceanKey.badgeName,
+            feedback: 'راجع توصيل الحرف الكبير بالحرف الصغير المناسب له وحاول مرة أخرى.',
+          };
+        }
+      } else if (spec.kind === 'pick_word_by_letter') {
+        const targetLetter =
+          typeof sub.targetLetter === 'string' ? sub.targetLetter.trim() : '';
+        const selectedWord =
+          typeof sub.selectedWord === 'string' ? sub.selectedWord.trim() : '';
+
+        if (targetLetter !== spec.targetLetter) {
+          return {
+            valid: false,
+            error: 'الحرف المستهدف في تمرين الكلمة لا يطابق درس اليوم.',
+          };
+        }
+        if (!spec.allowedWords.includes(selectedWord)) {
+          return {
+            valid: false,
+            error: 'الكلمة المختارة لا تنتمي لقائمة كلمات منهج المحيط لهذا اليوم.',
+          };
+        }
+        if (selectedWord !== spec.correctWord) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: oceanKey.badgeName,
+            feedback: `هذه الكلمة هي ${selectedWord}، اختر الكلمة التي تبدأ بحرف ${spec.targetLetter}`,
+          };
+        }
+      } else if (spec.kind === 'distinguish_case') {
+        const targetLetter =
+          typeof sub.targetLetter === 'string' ? sub.targetLetter.trim() : '';
+        const expectedCase = sub.expectedCase;
+        const selectedChar =
+          typeof sub.selectedChar === 'string' ? sub.selectedChar.trim() : '';
+
+        if (
+          targetLetter !== spec.targetLetter ||
+          expectedCase !== spec.expectedCase
+        ) {
+          return {
+            valid: false,
+            error: 'بيانات تمرين التمييز بين الكبير والصغير غير مطابقة للدرس.',
+          };
+        }
+        if (!spec.allowedChars.includes(selectedChar)) {
+          return {
+            valid: false,
+            error: 'الحرف المختار خارج خيارات تمرين التمييز.',
+          };
+        }
+        if (selectedChar !== spec.correctChar) {
+          return {
+            valid: true,
+            correct: false,
+            badgeName: oceanKey.badgeName,
+            feedback:
+              spec.expectedCase === 'small'
+                ? `انتبه لحجم الحرف: المطلوب هو الحرف الصغير (${spec.targetLetter.toLowerCase()})`
+                : `انتبه لحجم الحرف: المطلوب هو الحرف الكبير (${spec.targetLetter})`,
+          };
+        }
+      }
+    }
+
+    return {
+      valid: true,
+      correct: true,
+      badgeName: oceanKey.badgeName,
+      feedback: oceanKey.isReviewDay
+        ? `ممتاز يا بطل المحيط! أتممت مراجعة اليوم ${day} بنجاح`
+        : `أحسنت! أتممت درس المحيط لليوم ${day} (${oceanKey.targetLetters.join(' – ')}) بنجاح`,
+    };
+  }
+
+  // Mode 2: Single-letter payload { letter } scoped strictly to ocean KG2 (A–O)
+  const rawLetter = answerObj.letter;
+  if (typeof rawLetter !== 'string') {
+    return { valid: false, error: 'يجب اختيار بطاقة الحرف الإنجليزي أولًا.' };
+  }
+  const letter = rawLetter.trim().toUpperCase();
+  if (!oceanKey.allowedLetters.includes(letter)) {
+    return {
+      valid: false,
+      error: 'الخيار المرسل لا ينتمي لحروف منهج فصل المحيط المعتمدة لهذا اليوم.',
+    };
+  }
+
+  if (!oceanKey.targetLetters.includes(letter)) {
+    return {
+      valid: true,
+      correct: false,
+      badgeName: oceanKey.badgeName,
+      feedback: `إجابة غير صحيحة، ابحث عن حرف ${oceanKey.targetLetters.join(' أو ')}`,
+    };
+  }
+
+  return {
+    valid: true,
+    correct: true,
+    badgeName: oceanKey.badgeName,
+    feedback: oceanKey.isReviewDay
+      ? `ممتاز يا بطل المحيط! أتممت مراجعة اليوم ${day} بنجاح`
+      : `أحسنت! ${oceanKey.targetLetter} / ${oceanKey.targetLowercase} مثل ${oceanKey.targetWord} (${oceanKey.arabicMeaning})`,
+  };
+}
+
 type YoungMathServerExerciseSpec =
   | {
       id: string;
@@ -2084,6 +2538,9 @@ export function verifyAutoGradedAnswer(
   if (subjectId === 'english') {
     if (options?.classroomId === 'honey') {
       return verifyHoneyEnglishAnswer(day, answerObj);
+    }
+    if (options?.classroomId === 'ocean') {
+      return verifyOceanEnglishAnswer(day, answerObj);
     }
 
     const rawLetter = answerObj.letter;

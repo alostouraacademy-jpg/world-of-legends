@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="iceTitle">
+  <title id="iceTitle">Ice - ثلج</title>
+  <rect width="240" height="240" rx="36" fill="#E0F2FE"/>
+  <ellipse cx="120" cy="192" rx="76" ry="14" fill="#93C5FD" opacity="0.55"/>
+  <!-- Back Ice Cube -->
+  <rect x="108" y="60" width="76" height="76" rx="16" fill="#BAE6FD" stroke="#0284C7" stroke-width="4" transform="rotate(10 146 98)"/>
+  <!-- Front Ice Cube -->
+  <rect x="54" y="92" width="92" height="92" rx="20" fill="#E0F2FE" stroke="#0369A1" stroke-width="4.5"/>
+  <path d="M68 112 L88 112 M68 124 L78 124" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+  <path d="M126 164 L134 156" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+  <!-- Snowflake sparkles -->
+  <path d="M64 60 L64 76 M56 68 L72 68 M58 62 L70 74 M70 62 L58 74" stroke="#0284C7" stroke-width="3" stroke-linecap="round"/>
+  <path d="M182 152 L182 168 M174 160 L190 160" stroke="#0284C7" stroke-width="3" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="orangeTitle">
+  <title id="orangeTitle">Orange - برتقالة</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="194" rx="68" ry="13" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Stem & Green Leaf -->
+  <path d="M120 68 Q122 48 134 42" fill="none" stroke="#78350F" stroke-width="6" stroke-linecap="round"/>
+  <path d="M124 58 C142 36, 174 44, 168 68 C154 78, 132 72, 124 58 Z" fill="#22C55E" stroke="#15803D" stroke-width="4" stroke-linejoin="round"/>
+  <!-- Orange Body -->
+  <circle cx="120" cy="128" r="62" fill="#F97316" stroke="#C2410C" stroke-width="5"/>
+  <!-- Highlight & Texture Dots -->
+  <path d="M84 98 C92 86, 106 80, 120 80" fill="none" stroke="#FED7AA" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="96" cy="148" r="3" fill="#C2410C" opacity="0.5"/>
+  <circle cx="144" cy="116" r="3" fill="#C2410C" opacity="0.5"/>
+  <circle cx="148" cy="142" r="3" fill="#C2410C" opacity="0.5"/>
+  <circle cx="114" cy="160" r="3" fill="#C2410C" opacity="0.5"/>
+</svg>

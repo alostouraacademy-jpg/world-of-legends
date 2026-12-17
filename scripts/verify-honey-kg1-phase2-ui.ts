@@ -122,8 +122,8 @@ test('1 & 7. Honey Lessons 1-7 render Capital, Small, SVG image, word, separate 
     assert.ok(html.includes(`src="${item.img}"`));
     assert.ok(html.includes('data-testid="btn-letter-audio"'));
     assert.ok(html.includes('data-testid="btn-word-audio"'));
-    assert.ok(html.includes('data-audio-available="false"'));
-    assert.ok(html.includes('غير متاح حاليًا'));
+    assert.ok(html.includes('data-audio-available="true"'));
+    assert.ok(html.includes('تشغيل الصوت'));
     assert.ok(!html.includes('برج اللغات'), 'Must not show 3D tower label');
 
     // No H, I, J or old replaced words (Bee, Duck, Elephant, Fish, Giraffe, House, Igloo, Joy)
@@ -299,8 +299,8 @@ test('6 & 8 & 9 & 10. Cumulative progression works, ClassroomHomeView isolates h
   assert.ok(honeyHomeDay8.includes('مراجعة شاملة (١): الحروف A – D'));
   assert.ok(!honeyHomeDay8.includes('House'));
 
-  // Other classrooms keep legacy English curriculum untouched
-  for (const clsId of ['ocean', 'fun', 'train'] as const) {
+  // Other classrooms without custom English curriculum keep legacy English curriculum untouched
+  for (const clsId of ['fun', 'train'] as const) {
     const otherHomeDay2 = renderToStaticMarkup(
       React.createElement(ClassroomHomeView, {
         student: makeStudent(clsId, 2),

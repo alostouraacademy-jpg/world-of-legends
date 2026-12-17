@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="antTitle">
+  <title id="antTitle">Ant - نملة</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="186" rx="76" ry="16" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Legs -->
+  <path d="M96 138 L76 164 L66 168 M112 142 L106 172 L96 178 M128 140 L138 172 L148 178 M142 134 L164 160 L176 164" fill="none" stroke="#451A03" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Abdomen -->
+  <ellipse cx="158" cy="126" rx="34" ry="26" fill="#B45309" stroke="#78350F" stroke-width="4"/>
+  <path d="M148 103 Q162 126 148 149 M168 104 Q180 126 168 148" fill="none" stroke="#78350F" stroke-width="3" opacity="0.45"/>
+  <!-- Thorax -->
+  <circle cx="114" cy="124" r="20" fill="#D97706" stroke="#78350F" stroke-width="4"/>
+  <!-- Head -->
+  <circle cx="76" cy="108" r="24" fill="#D97706" stroke="#78350F" stroke-width="4"/>
+  <!-- Antennae -->
+  <path d="M66 86 Q54 60 40 64 M80 84 Q82 56 96 54" fill="none" stroke="#451A03" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="40" cy="64" r="4" fill="#451A03"/>
+  <circle cx="96" cy="54" r="4" fill="#451A03"/>
+  <!-- Face -->
+  <circle cx="68" cy="103" r="4.5" fill="#1E293B"/>
+  <circle cx="84" cy="103" r="4.5" fill="#1E293B"/>
+  <circle cx="67" cy="101.5" r="1.5" fill="#FFFFFF"/>
+  <circle cx="83" cy="101.5" r="1.5" fill="#FFFFFF"/>
+  <path d="M68 116 Q76 123 84 116" fill="none" stroke="#451A03" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

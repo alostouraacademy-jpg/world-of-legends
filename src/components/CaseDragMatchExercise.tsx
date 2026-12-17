@@ -58,6 +58,7 @@ interface CaseDragMatchExerciseProps {
   onMatchSuccess: (uppercase: string, lowercase: string) => void;
   onMatchError?: (uppercase: string, targetLowercase: string) => void;
   onResetMatches: () => void;
+  theme?: 'honey' | 'ocean';
 }
 
 export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
@@ -66,7 +67,9 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
   onMatchSuccess,
   onMatchError,
   onResetMatches,
+  theme = 'honey',
 }) => {
+  const isOcean = theme === 'ocean';
   const [draggingUpper, setDraggingUpper] = useState<string | null>(null);
   const [dragCoords, setDragCoords] = useState<{ x: number; y: number } | null>(null);
   const [selectedUpper, setSelectedUpper] = useState<string | null>(null);
@@ -201,8 +204,14 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm text-amber-900 font-semibold">
-          <Hand className="w-4 h-4 text-amber-700 shrink-0" />
+        <div
+          className={`flex items-center gap-2 text-sm font-semibold ${
+            isOcean ? 'text-[#0C4A6E]' : 'text-amber-900'
+          }`}
+        >
+          <Hand
+            className={`w-4 h-4 shrink-0 ${isOcean ? 'text-[#0369A1]' : 'text-amber-700'}`}
+          />
           <span>اسحب الحرف الكبير بإصبعك وأفلته فوق الحرف الصغير المطابق له</span>
         </div>
 
@@ -214,7 +223,11 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
               setSelectedUpper(null);
               onResetMatches();
             }}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-xs font-bold text-[#4E2609] flex items-center gap-1.5 cursor-pointer"
+            className={`min-h-[40px] px-3 py-1.5 rounded-xl border bg-white text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+              isOcean
+                ? 'border-sky-300 hover:bg-sky-50 text-[#0C4A6E]'
+                : 'border-amber-300 hover:bg-amber-50 text-[#4E2609]'
+            }`}
           >
             <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>إعادة المطابقة</span>
@@ -224,8 +237,14 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
 
       {/* Capital Letters Bank */}
       <div className="space-y-2">
-        <div className="text-xs font-bold text-[#78350F]">الحروف الكبيرة (Capital):</div>
-        <div className="flex flex-wrap items-center gap-3 min-h-[72px] p-3 rounded-2xl bg-amber-50/70 border border-amber-200">
+        <div className={`text-xs font-bold ${isOcean ? 'text-[#0C4A6E]' : 'text-[#78350F]'}`}>
+          الحروف الكبيرة (Capital):
+        </div>
+        <div
+          className={`flex flex-wrap items-center gap-3 min-h-[72px] p-3 rounded-2xl border ${
+            isOcean ? 'bg-sky-50/70 border-sky-200' : 'bg-amber-50/70 border-amber-200'
+          }`}
+        >
           {unplacedCapitals.length === 0 ? (
             <div className="w-full text-center text-sm font-bold text-emerald-700 flex items-center justify-center gap-2 py-2">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -246,9 +265,15 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
                   onPointerCancel={handleCapitalPointerCancel}
                   className={`min-w-[68px] min-h-[64px] px-5 py-3 rounded-2xl border-2 text-2xl font-extrabold transition-transform touch-none select-none cursor-grab active:cursor-grabbing ${
                     isBeingDragged
-                      ? 'opacity-40 scale-95 border-amber-500 bg-amber-100 text-[#4E2609]'
+                      ? isOcean
+                        ? 'opacity-40 scale-95 border-sky-500 bg-sky-100 text-[#0C4A6E]'
+                        : 'opacity-40 scale-95 border-amber-500 bg-amber-100 text-[#4E2609]'
                       : isSelected
-                      ? 'border-[#78350F] bg-amber-300 text-[#451A03] scale-105 shadow-md'
+                      ? isOcean
+                        ? 'border-[#0369A1] bg-sky-200 text-[#0C4A6E] scale-105 shadow-md'
+                        : 'border-[#78350F] bg-amber-300 text-[#451A03] scale-105 shadow-md'
+                      : isOcean
+                      ? 'border-sky-300 bg-white hover:bg-sky-50 text-[#0C4A6E] shadow-xs'
                       : 'border-amber-400 bg-white hover:bg-amber-100 text-[#4E2609] shadow-xs'
                   }`}
                 >
@@ -262,7 +287,7 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
 
       {/* Lowercase Drop Slots */}
       <div className="space-y-2">
-        <div className="text-xs font-bold text-[#78350F]">
+        <div className={`text-xs font-bold ${isOcean ? 'text-[#0C4A6E]' : 'text-[#78350F]'}`}>
           أفلت هنا عند الحرف الصغير (Small):
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -292,7 +317,11 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
                     : isWrongSnap
                     ? 'border-rose-500 bg-rose-50 text-rose-900 scale-95'
                     : isHovered
-                    ? 'border-amber-600 bg-amber-100 text-[#451A03] scale-[1.03]'
+                    ? isOcean
+                      ? 'border-[#0369A1] bg-sky-100 text-[#0C4A6E] scale-[1.03]'
+                      : 'border-amber-600 bg-amber-100 text-[#451A03] scale-[1.03]'
+                    : isOcean
+                    ? 'border-dashed border-sky-400 bg-white hover:border-[#0369A1] text-[#0C4A6E]'
                     : 'border-dashed border-amber-400 bg-white hover:border-amber-600 text-[#4E2609]'
                 } ${selectedUpper && !matchedUpper ? 'cursor-pointer' : 'cursor-default'}`}
               >
@@ -302,7 +331,11 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
                     {matchedUpper} ↔ {lower} ✓
                   </span>
                 ) : (
-                  <span className="text-[11px] font-bold text-amber-800/70">
+                  <span
+                    className={`text-[11px] font-bold ${
+                      isOcean ? 'text-[#0369A1]/80' : 'text-amber-800/70'
+                    }`}
+                  >
                     {isHovered ? 'أفلت هنا' : 'اسحب الحرف الكبير هنا'}
                   </span>
                 )}
@@ -316,7 +349,11 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
       {draggingUpper && dragCoords && (
         <div
           aria-hidden="true"
-          className="fixed z-50 pointer-events-none w-16 h-16 rounded-2xl bg-amber-400 border-2 border-[#4E2609] text-[#451A03] shadow-xl flex items-center justify-center text-2xl font-extrabold -translate-x-1/2 -translate-y-1/2"
+          className={`fixed z-50 pointer-events-none w-16 h-16 rounded-2xl border-2 shadow-xl flex items-center justify-center text-2xl font-extrabold -translate-x-1/2 -translate-y-1/2 ${
+            isOcean
+              ? 'bg-sky-200 border-[#0369A1] text-[#0C4A6E]'
+              : 'bg-amber-400 border-[#4E2609] text-[#451A03]'
+          }`}
           style={{ left: dragCoords.x, top: dragCoords.y }}
         >
           {draggingUpper}
@@ -329,6 +366,8 @@ export const CaseDragMatchExercise: React.FC<CaseDragMatchExerciseProps> = ({
           className={`p-3.5 rounded-2xl border text-sm font-bold ${
             feedback.ok
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : isOcean
+              ? 'bg-sky-50 border-sky-300 text-[#0C4A6E]'
               : 'bg-amber-50 border-amber-300 text-[#78350F]'
           }`}
         >

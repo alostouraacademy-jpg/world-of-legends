@@ -239,6 +239,17 @@ export interface EnglishWordItem {
   imageAlt: string;
   isTemporaryAsset: boolean;
   emoji?: string;
+  letterAudioKey?: string;
+  letterNameAudioKey?: string;
+  wordAudioKey?: string;
+}
+
+export interface EnglishLetterGroup {
+  letter: string;
+  lowercase: string;
+  letterAudioKey: string;
+  letterNameAudioKey?: string;
+  words: EnglishWordItem[];
 }
 
 export interface EnglishInteractiveExercise {
@@ -269,6 +280,9 @@ export interface ClassroomEnglishDayLesson {
   titleAr: string;
   subtitleAr: string;
   targetItem?: EnglishWordItem;
+  targetItems?: EnglishWordItem[];
+  targetLetters?: string[];
+  letterGroups?: EnglishLetterGroup[];
   previousItems: EnglishWordItem[];
   activeItems: EnglishWordItem[];
   writingPractice: {
@@ -279,6 +293,13 @@ export interface ClassroomEnglishDayLesson {
   audioKeys: {
     letterAudioKey: string;
     wordAudioKey: string;
+    letterNameAudioKey?: string;
+    letterAudioKeys?: string[];
+    letterNameAudioKeys?: string[];
+    wordAudioKeys?: string[];
+    reviewPhraseKey?: string;
+    celebrationPhraseKey?: string;
+    closingPhraseKey?: string;
   };
   exercises: EnglishInteractiveExercise[];
 }
@@ -320,9 +341,15 @@ export interface HoneyEnglishStructuredAnswer {
   exercises: HoneyEnglishExerciseSubmission[];
 }
 
+export interface OceanEnglishStructuredAnswer {
+  mode: 'ocean_kg2_v1';
+  exercises: HoneyEnglishExerciseSubmission[];
+}
+
 export type EnglishAutoAnswerPayload =
   | { letter: string }
-  | HoneyEnglishStructuredAnswer;
+  | HoneyEnglishStructuredAnswer
+  | OceanEnglishStructuredAnswer;
 
 export type YoungMathLessonType = 'number_intro' | 'skills_practice';
 

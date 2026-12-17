@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-labelledby="hatTitle">
+  <title id="hatTitle">Hat - قبعة</title>
+  <rect width="240" height="240" rx="36" fill="#F0F9FF"/>
+  <ellipse cx="120" cy="182" rx="82" ry="14" fill="#BAE6FD" opacity="0.65"/>
+  <!-- Crown of the Hat -->
+  <path d="M70 136 L82 72 C86 58, 154 58, 158 72 L170 136 Z" fill="#0D9488" stroke="#115E59" stroke-width="4.5" stroke-linejoin="round"/>
+  <!-- Decorative Ribbon -->
+  <path d="M73 118 Q120 128 167 118 L170 136 Q120 146 70 136 Z" fill="#F59E0B" stroke="#92400E" stroke-width="3.5"/>
+  <!-- Wide Brim -->
+  <ellipse cx="120" cy="144" rx="84" ry="22" fill="#14B8A6" stroke="#115E59" stroke-width="4.5"/>
+  <!-- Star detail -->
+  <circle cx="120" cy="92" r="8" fill="#FEF08A" stroke="#CA8A04" stroke-width="2.5"/>
+</svg>
