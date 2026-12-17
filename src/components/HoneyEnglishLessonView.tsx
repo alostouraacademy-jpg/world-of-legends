@@ -162,16 +162,32 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
 
   const handlePlayPuckAudioSlot = (audioKey: string, slotLabelAr: string) => {
     const entry = getAudioCatalogEntry(audioKey);
-    if (entry && entry.availability === 'available') {
-      const res = audioService.playCatalogClip(audioKey, { mode: 'replace' });
-      if (res.played) {
-        setAudioNotice('');
-        return;
-      }
+    if (!entry || entry.availability !== 'available') {
+      setAudioNotice(
+        `${slotLabelAr}: الصوت غير متاح حاليًا — سيتم ربط تسجيل Puck الأصلي في هذه الخانة لاحقًا.`
+      );
+      return;
     }
-    setAudioNotice(
-      `${slotLabelAr}: الصوت غير متاح حاليًا — سيتم ربط تسجيل Puck الأصلي في هذه الخانة لاحقًا.`
-    );
+
+    setAudioNotice('');
+    let receivedError = false;
+    const res = audioService.playCatalogClip(audioKey, {
+      mode: 'replace',
+      onError: (msg) => {
+        receivedError = true;
+        setAudioNotice(
+          `${slotLabelAr}: ${msg || 'تعذّر تشغيل التسجيل الصوتي حاليًا، يرجى المحاولة مجددًا.'}`
+        );
+      },
+    });
+
+    if (!res.played && !receivedError) {
+      setAudioNotice(
+        res.mode === 'muted'
+          ? `${slotLabelAr}: الصوت مكتوم حاليًا — يرجى إلغاء الكتم للاستماع.`
+          : `${slotLabelAr}: تعذّر بدء تشغيل الصوت حاليًا، يرجى المحاولة مجددًا.`
+      );
+    }
   };
 
   const renderAudioSlotButton = (

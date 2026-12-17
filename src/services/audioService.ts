@@ -728,14 +728,18 @@ class AcademyAudioService {
   private pauseSharedVoiceAudio() {
     const audio = this.activeVoiceAudio ?? this.sharedVoiceAudio;
     if (audio) {
-      try {
-        audio.loop = false;
-        audio.onended = null;
-        audio.onerror = null;
-        audio.pause();
-        audio.currentTime = 0;
-      } catch {
-        // Ignore cleanup errors cleanly
+      if (audio !== this.sharedVoiceAudio) {
+        this.disposeHtmlAudio(audio);
+      } else {
+        try {
+          audio.loop = false;
+          audio.onended = null;
+          audio.onerror = null;
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // Ignore cleanup errors cleanly
+        }
       }
     }
     this.activeVoiceAudio = null;
@@ -1179,7 +1183,13 @@ class AcademyAudioService {
 
     if (url) {
       if (key.startsWith('honey_kg1_') || key.startsWith('ocean_kg2_')) {
-        this.stopForegroundAudio();
+        this.pauseSharedVoiceAudio();
+        if (this.quranHtmlAudio || this.quranStatus.state === 'playing') {
+          this.stopQuran();
+        }
+        this.cancelBrowserSpeech();
+        const clipToken = ++this.voiceToken;
+
         const audio = this.createManagedHtmlAudio(url, entry.channel);
         if (audio) {
           this.activeVoiceAudio = audio;
@@ -1187,13 +1197,11 @@ class AcademyAudioService {
           this.activeQueueItem = item;
 
           audio.onended = () => {
-            if (this.voiceToken !== token) return;
+            if (this.voiceToken !== clipToken || this.activeVoiceAudio !== audio) return;
             this.disposeHtmlAudio(audio);
-            if (this.activeVoiceAudio === audio) {
-              this.activeVoiceAudio = null;
-              this.activeClipKey = null;
-              this.activeQueueItem = null;
-            }
+            this.activeVoiceAudio = null;
+            this.activeClipKey = null;
+            this.activeQueueItem = null;
             this.lastFinishedClip = { key, at: Date.now() };
             this.htmlAudioUnlocked = true;
             this.awaitingInteractionUnlock = false;
@@ -1202,26 +1210,22 @@ class AcademyAudioService {
           };
 
           const handleRealPlaybackFailure = () => {
-            if (this.voiceToken !== token) return;
+            if (this.voiceToken !== clipToken || this.activeVoiceAudio !== audio) return;
             this.disposeHtmlAudio(audio);
-            if (this.activeVoiceAudio === audio) {
-              this.activeVoiceAudio = null;
-              this.activeClipKey = null;
-              this.activeQueueItem = null;
-            }
+            this.activeVoiceAudio = null;
+            this.activeClipKey = null;
+            this.activeQueueItem = null;
             options?.onError?.('تعذّر تحميل الملف الصوتي.');
             this.processPhraseQueue(false);
           };
 
           const handlePlayRejection = (err: unknown) => {
-            if (this.voiceToken !== token) return;
+            if (this.voiceToken !== clipToken || this.activeVoiceAudio !== audio) return;
             if (this.isAutoplayBlockedError(err)) {
               this.disposeHtmlAudio(audio);
-              if (this.activeVoiceAudio === audio) {
-                this.activeVoiceAudio = null;
-                this.activeClipKey = null;
-                this.activeQueueItem = null;
-              }
+              this.activeVoiceAudio = null;
+              this.activeClipKey = null;
+              this.activeQueueItem = null;
               this.requeueDeferredItem(item);
               return;
             }
@@ -1235,7 +1239,7 @@ class AcademyAudioService {
             if (playPromise && typeof playPromise.then === 'function') {
               playPromise
                 .then(() => {
-                  if (this.voiceToken !== token) return;
+                  if (this.voiceToken !== clipToken || this.activeVoiceAudio !== audio) return;
                   this.htmlAudioUnlocked = true;
                   this.awaitingInteractionUnlock = false;
                 })
