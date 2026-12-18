@@ -20,6 +20,7 @@ import {
   getStatusLabel,
   toArabicDigits,
 } from '../data/academyData';
+import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
 import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
@@ -253,7 +254,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             ? `تم اعتماد واجب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`
             : decision === 'return_for_review'
             ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
-            : `تم حفظ تقييم (${getReviewDecisionArabicLabel(decision)}) للطالب ${student.name} في التهجي (اليوم ${toArabicDigits(selectedDay)}).`,
+            : `تم حفظ تقييم (${getReviewDecisionArabicLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`,
       });
     } catch (err) {
       setActionFeedback({
@@ -399,11 +400,18 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 <strong>تقييم مادة التهجي:</strong> استمعي لتسجيل قراءة الطفل واكتبي ملاحظة اختيارية (بحد أقصى ٣٠٠ حرف) ثم اختاري التقييم المناسب: <strong>متقن</strong>، أو <strong>يحتاج تدريبًا</strong>، أو <strong>إعادة التسجيل</strong> (تفتح تسجيلًا جديدًا مع بقاء التسجيلات السابقة محفوظة دائمًا). مادة التهجي بدون احتساب نجوم.
               </div>
             ) : (
-              <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs leading-relaxed">
-                <strong>ضوابط المراجعة والنجوم:</strong> الإرسال الأول يمنح (+١
-                نجمة تسليم) دون إثبات إتقان، والاعتماد يمنح (+١ نجمة اعتماد)
-                مرة واحدة فقط دون تكرار عند التعديل أو الإعادة. الملاحظات
-                الكتابية فقط مدعومة حاليًا (بحد أقصى ٣٠٠ حرف).
+              <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs leading-relaxed space-y-1">
+                <div>
+                  <strong>ضوابط المراجعة والنجوم:</strong> الإرسال الأول يمنح (+١
+                  نجمة تسليم) دون إثبات إتقان، والاعتماد يمنح (+١ نجمة اعتماد)
+                  مرة واحدة فقط دون تكرار عند التعديل أو الإعادة. الملاحظات
+                  الكتابية فقط مدعومة حاليًا (بحد أقصى ٣٠٠ حرف).
+                </div>
+                {activeSubject === 'noor' && selectedDay === 1 && (
+                  <div className="text-amber-900 font-semibold">
+                    ملاحظة اليوم الأول (نور البيان): يدعم فصلا العسل (KG1) والمحيط (KG2) التقييم الثلاثي (متقن / يحتاج تدريبًا / إعادة التسجيل) مع حفظ جميع التسجيلات السابقة وتطبيق نظام نجوم نور البيان (+١ تسليم و+١ اعتماد).
+                  </div>
+                )}
               </div>
             )}
 
@@ -496,8 +504,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                     <option value="all">كل الحالات</option>
                     <option value="pending_review">بانتظار المراجعة</option>
                     <option value="teacher_approved">معتمد / متقن</option>
-                    <option value="needs_practice">يحتاج تدريبًا (التهجي)</option>
-                    <option value="re_record_requested">مطلوب إعادة التسجيل (التهجي)</option>
+                    <option value="needs_practice">يحتاج تدريبًا</option>
+                    <option value="re_record_requested">مطلوب إعادة التسجيل</option>
                     <option value="auto_approved">معتمد تلقائيًا</option>
                     <option value="not_started">لم يبدأ</option>
                   </select>
@@ -576,7 +584,12 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               masteredBusy ||
                               needsPracticeBusy ||
                               reRecordBusy;
-                            const spellingAttempts = isSpellingSubject
+                            const rowUsesThreeWay = usesThreeWayEvaluation(
+                              activeSubject,
+                              s.classroomId,
+                              selectedDay
+                            );
+                            const rowAttempts = rowUsesThreeWay
                               ? task.attempts ?? []
                               : [];
 
@@ -635,16 +648,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                     {task.status === 're_record_requested' && (
                                       <RefreshCw className="w-4 h-4 shrink-0" />
                                     )}
-                                    {isSpellingSubject && task.spellingEvaluation
+                                    {rowUsesThreeWay && task.spellingEvaluation
                                       ? getSpellingEvaluationLabel(task.spellingEvaluation)
                                       : getStatusLabel(task.status)}
                                   </span>
-                                  {isSpellingSubject &&
-                                    spellingAttempts.length > 0 && (
-                                      <div className="text-xs text-slate-500 tabular-nums">
-                                        عدد المحاولات: {toArabicDigits(spellingAttempts.length)}
-                                      </div>
-                                    )}
+                                  {rowUsesThreeWay && rowAttempts.length > 0 && (
+                                    <div className="text-xs text-slate-500 tabular-nums">
+                                      عدد المحاولات: {toArabicDigits(rowAttempts.length)}
+                                    </div>
+                                  )}
                                   {isManualReviewSubject &&
                                     !isSpellingSubject &&
                                     typeof task.awardedTier === 'number' &&
@@ -707,7 +719,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                             )}
                                             {isPlaying
                                               ? 'إيقاف التشغيل'
-                                              : isSpellingSubject
+                                              : rowUsesThreeWay
                                               ? 'استمع لأحدث تسجيل'
                                               : 'استمع للتسجيل'}
                                           </button>
@@ -731,15 +743,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       </div>
                                     )}
 
-                                  {isSpellingSubject &&
-                                    spellingAttempts.length > 0 && (
+                                  {rowUsesThreeWay &&
+                                    rowAttempts.length > 0 && (
                                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
                                         <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
                                           <History className="w-3 h-3" />
-                                          <span>سجل المحاولات ({toArabicDigits(spellingAttempts.length)})</span>
+                                          <span>سجل المحاولات ({toArabicDigits(rowAttempts.length)})</span>
                                         </div>
-                                        {spellingAttempts.map((att) => {
-                                          const attKey = `${s.id}_${selectedDay}_spelling_att${att.attemptNumber}`;
+                                        {rowAttempts.map((att) => {
+                                          const attKey = `${s.id}_${selectedDay}_${activeSubject}_att${att.attemptNumber}`;
                                           const attPlaying =
                                             playbackState.status === 'playing' &&
                                             playbackState.key === attKey;
@@ -818,7 +830,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                     <span className="text-xs text-slate-400">
                                       بانتظار إرسال الطالب
                                     </span>
-                                  ) : isSpellingSubject ? (
+                                  ) : rowUsesThreeWay ? (
                                     <div className="flex flex-col items-stretch gap-1.5 min-w-[140px]">
                                       <button
                                         type="button"

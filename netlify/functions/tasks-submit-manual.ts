@@ -15,6 +15,10 @@ import {
   type ManualSubjectId,
 } from './_shared/curriculumKey';
 import { assertSpellingDayOpen } from './_shared/spellingAccess';
+import {
+  getYoungLearnersNoorDay1TitleAr,
+  isYoungLearnersNoorDay1,
+} from './_shared/noorDay1YoungLearners';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -212,14 +216,20 @@ export function createTasksSubmitManualHandler(
           submissionMeta: Record<string, unknown>;
         };
 
+    const rawSubObj =
+      body.submission &&
+      typeof body.submission === 'object' &&
+      !Array.isArray(body.submission)
+        ? (body.submission as Record<string, unknown>)
+        : null;
+    const isNoorYoungLearnersModeRequest =
+      subjectId === 'noor' &&
+      rawSubObj !== null &&
+      (rawSubObj.mode === 'young_learners_day1_v1' ||
+        rawSubObj.tappedSyllables === undefined);
+
     if (subjectId === 'spelling') {
-      const rawSub = body.submission;
-      if (
-        !rawSub ||
-        typeof rawSub !== 'object' ||
-        Array.isArray(rawSub) ||
-        (rawSub as Record<string, unknown>).confirmedComplete !== true
-      ) {
+      if (!rawSubObj || rawSubObj.confirmedComplete !== true) {
         return jsonResponse(req, 400, {
           submitted: false,
           starsAwarded: 0,
@@ -231,6 +241,47 @@ export function createTasksSubmitManualHandler(
         feedback: 'أحسنت يا بطل! تم إرسال تسجيل التهجي إلى المعلمة للمراجعة',
         submissionMeta: {
           kind: 'spelling',
+          recitationMode: 'recorded',
+        },
+      };
+    } else if (isNoorYoungLearnersModeRequest) {
+      if (!isYoungLearnersNoorDay1(classroomId, day)) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'مسار نور البيان الصوتي المحدّث متاح حاليًا لليوم الأول في فصلي العسل والمحيط فقط.',
+        });
+      }
+      if (
+        rawSubObj.mode !== undefined &&
+        rawSubObj.mode !== 'young_learners_day1_v1'
+      ) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'نمط تسليم درس نور البيان غير صالح.',
+        });
+      }
+      const isOceanClassroom = classroomId === 'ocean';
+      if (rawSubObj.confirmedComplete !== true) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: isOceanClassroom
+            ? 'يجب تأكيد إتمام تسجيل قراءة حرفي الألف والباء قبل الإرسال للمعلمة.'
+            : 'يجب تأكيد إتمام تسجيل قراءة حرف الألف قبل الإرسال للمعلمة.',
+        });
+      }
+      verification = {
+        valid: true,
+        feedback: isOceanClassroom
+          ? 'أحسنت يا بطل! تم إرسال قراءة حرفي الألف والباء إلى المعلمة للمراجعة'
+          : 'أحسنت يا بطل! تم إرسال قراءة حرف الألف إلى المعلمة للمراجعة',
+        submissionMeta: {
+          kind: 'noor',
+          lessonMode: 'young_learners_day1_v1',
+          lessonTitle: getYoungLearnersNoorDay1TitleAr(classroomId),
           recitationMode: 'recorded',
         },
       };
@@ -290,7 +341,16 @@ export function createTasksSubmitManualHandler(
         const prevStatus =
           typeof subData?.status === 'string' ? subData.status : 'not_started';
 
-        if (subjectId === 'spelling') {
+        const hasYoungLearnersNoorDay1Progress =
+          subjectId === 'noor' &&
+          isYoungLearnersNoorDay1(classroomId, day) &&
+          (isNoorYoungLearnersModeRequest ||
+            subData?.spellingLocked === true ||
+            prevStatus === 'needs_practice' ||
+            prevStatus === 're_record_requested' ||
+            (Array.isArray(subData?.attempts) && subData.attempts.length > 0));
+
+        if (subjectId === 'spelling' || hasYoungLearnersNoorDay1Progress) {
           if (
             subData?.spellingLocked === true ||
             prevStatus === 'pending_review' ||
@@ -303,20 +363,22 @@ export function createTasksSubmitManualHandler(
             );
           }
 
-          const spellingRecCheck = validateSavedRecordingMeta({
+          const recCheck = validateSavedRecordingMeta({
             submissionDocExists: subSnap.exists,
             submissionData: subData as Record<string, unknown> | undefined,
             expectedStudentId: studentId,
             expectedAuthUid: uid,
             expectedClassroomId: classroomId,
             expectedDay: day,
-            expectedSubjectId: 'spelling',
+            expectedSubjectId: subjectId === 'spelling' ? 'spelling' : 'noor',
           });
-          if (!spellingRecCheck.valid) {
+          if (!recCheck.valid) {
             throw new AuthGuardError(
               400,
-              spellingRecCheck.error ||
-                'يجب تسجيل قراءة درس التهجي ورفعها قبل إرسالها للمعلمة.'
+              recCheck.error ||
+                (subjectId === 'spelling'
+                  ? 'يجب تسجيل قراءة درس التهجي ورفعها قبل إرسالها للمعلمة.'
+                  : 'يجب تسجيل قراءة درس نور البيان ورفعها قبل إرسالها للمعلمة.')
             );
           }
 
@@ -347,6 +409,61 @@ export function createTasksSubmitManualHandler(
             };
           }
 
+          const currentStars =
+            typeof studentData.stars === 'number' && Number.isInteger(studentData.stars)
+              ? studentData.stars
+              : 0;
+
+          if (subjectId === 'spelling') {
+            const submissionPayload: Record<string, unknown> = {
+              studentId,
+              authUid: uid,
+              classroomId,
+              day,
+              subjectId,
+              status: 'pending_review',
+              spellingLocked: true,
+              spellingEvaluation: FieldValue.delete(),
+              reviewDecision: FieldValue.delete(),
+              teacherNote: '',
+              awardedTier: 0,
+              masteryVerified: false,
+              submissionMeta: verification.submissionMeta,
+              attempts: existingAttempts,
+              lastSubmittedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            };
+
+            if (!subData?.submittedAt) {
+              submissionPayload.submittedAt = FieldValue.serverTimestamp();
+            }
+
+            tx.set(subRef, submissionPayload, { merge: true });
+
+            return {
+              submitted: true,
+              status: 'pending_review' as const,
+              spellingLocked: true,
+              masteryVerified: false,
+              awardedTier: 0,
+              starsAwarded: 0,
+              totalStars: currentStars,
+              alreadySubmitted: false,
+              rewardMeaning: 'تم إرسال تسجيل قراءة التهجي للمعلمة للمراجعة.',
+            };
+          }
+
+          // Noor Al-Bayan Day 1 (Young Learners): preserve Noor's +1 submission star on first submit only.
+          let prevTier = 0;
+          if (typeof subData?.awardedTier === 'number') {
+            prevTier = Math.max(0, Math.min(2, Math.floor(subData.awardedTier)));
+          } else if (prevStatus === 'pending_review') {
+            prevTier = 1;
+          }
+          const starsDelta = Math.max(0, 1 - prevTier);
+          const nextTier = Math.max(prevTier, 1);
+          const nextStars = currentStars + starsDelta;
+
           const submissionPayload: Record<string, unknown> = {
             studentId,
             authUid: uid,
@@ -358,8 +475,9 @@ export function createTasksSubmitManualHandler(
             spellingEvaluation: FieldValue.delete(),
             reviewDecision: FieldValue.delete(),
             teacherNote: '',
-            awardedTier: 0,
+            awardedTier: nextTier,
             masteryVerified: false,
+            submissionRewardNote: SUBMISSION_REWARD_MEANING,
             submissionMeta: verification.submissionMeta,
             attempts: existingAttempts,
             lastSubmittedAt: FieldValue.serverTimestamp(),
@@ -372,21 +490,22 @@ export function createTasksSubmitManualHandler(
 
           tx.set(subRef, submissionPayload, { merge: true });
 
-          const currentStars =
-            typeof studentData.stars === 'number' && Number.isInteger(studentData.stars)
-              ? studentData.stars
-              : 0;
+          if (starsDelta > 0) {
+            tx.update(studentRef, {
+              stars: nextStars,
+            });
+          }
 
           return {
             submitted: true,
             status: 'pending_review' as const,
             spellingLocked: true,
             masteryVerified: false,
-            awardedTier: 0,
-            starsAwarded: 0,
-            totalStars: currentStars,
-            alreadySubmitted: false,
-            rewardMeaning: 'تم إرسال تسجيل قراءة التهجي للمعلمة للمراجعة.',
+            awardedTier: nextTier,
+            starsAwarded: starsDelta,
+            totalStars: nextStars,
+            alreadySubmitted: starsDelta === 0,
+            rewardMeaning: SUBMISSION_REWARD_MEANING,
           };
         }
 

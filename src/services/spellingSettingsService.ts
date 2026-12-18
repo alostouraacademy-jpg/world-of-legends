@@ -59,6 +59,48 @@ export function isSpellingDayOpen(
   return day <= maxOpenDay;
 }
 
+export type SpellingSettingsErrorCode =
+  | 'permission-denied'
+  | 'unavailable'
+  | 'config-error'
+  | 'unknown';
+
+export interface SpellingSettingsSyncError {
+  code: SpellingSettingsErrorCode;
+  message: string;
+}
+
+export function classifySpellingSettingsError(
+  err: unknown
+): SpellingSettingsSyncError {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+
+  if (rawCode === 'permission-denied') {
+    return {
+      code: 'permission-denied',
+      message:
+        'تعذر قراءة حالة فتح أيام التهجي بسبب نقص الصلاحيات (permission-denied). يرجى المحاولة مجددًا أو مراجعة المشرفة.',
+    };
+  }
+
+  if (rawCode === 'unavailable') {
+    return {
+      code: 'unavailable',
+      message:
+        'تعذر الاتصال بقاعدة البيانات لتحميل حالة فتح أيام التهجي (unavailable). تحققي من الإنترنت وأعيدي المحاولة.',
+    };
+  }
+
+  return {
+    code: 'unknown',
+    message:
+      'تعذر تحميل حالة فتح أيام التهجي من السحابة بسبب خطأ في الاتصال. يرجى إعادة المحاولة.',
+  };
+}
+
 export interface SpellingSettingsServiceDeps {
   getDb?: () => Firestore;
   doc?: typeof doc;
@@ -75,7 +117,7 @@ export function createSpellingSettingsService(
   return {
     subscribeToSpellingAccessSettings(params: {
       onData: (settings: SpellingAccessSettings) => void;
-      onError?: (message: string) => void;
+      onError?: (message: string, error?: SpellingSettingsSyncError) => void;
     }): Unsubscribe {
       const { onData, onError } = params;
       let db: Firestore;
@@ -83,6 +125,14 @@ export function createSpellingSettingsService(
         db = resolveDb();
       } catch {
         onData({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+        if (onError) {
+          const configErr: SpellingSettingsSyncError = {
+            code: 'config-error',
+            message:
+              'تعذر تهيئة الاتصال لقراءة حالة فتح أيام التهجي. يرجى إعادة المحاولة.',
+          };
+          onError(configErr.message, configErr);
+        }
         return () => undefined;
       }
 
@@ -105,9 +155,10 @@ export function createSpellingSettingsService(
             )
           );
         },
-        () => {
+        (err) => {
           if (onError) {
-            onError('تعذر مزامنة حالة أيام التهجي المفتوحة من السحابة.');
+            const classified = classifySpellingSettingsError(err);
+            onError(classified.message, classified);
           }
         }
       );

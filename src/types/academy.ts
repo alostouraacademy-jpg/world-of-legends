@@ -72,6 +72,8 @@ export interface CloudRecordingSummary {
 
 export interface SubmissionMetaSummary {
   recitationMode?: 'recorded' | 'oral_direct';
+  lessonMode?: 'young_learners_day1_v1';
+  lessonTitle?: string;
   surahId?: string;
   ayahNumber?: number;
   ayahRange?: string;

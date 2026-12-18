@@ -96,10 +96,15 @@ export type ManualTaskSubmitRequest =
   | {
       day: number;
       subjectId: 'noor';
-      submission: {
-        confirmedComplete: true;
-        tappedSyllables: number[];
-      };
+      submission:
+        | {
+            confirmedComplete: true;
+            tappedSyllables: number[];
+          }
+        | {
+            confirmedComplete: true;
+            mode: 'young_learners_day1_v1';
+          };
     }
   | {
       day: number;
@@ -137,8 +142,15 @@ export type TaskReviewRequest =
   | {
       studentId: string;
       day: number;
-      subjectId: 'noor' | 'quran';
+      subjectId: 'quran';
       decision: 'approve' | 'return_for_review';
+      teacherNote?: string;
+    }
+  | {
+      studentId: string;
+      day: number;
+      subjectId: 'noor';
+      decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
       teacherNote?: string;
     }
   | {

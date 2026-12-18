@@ -36,6 +36,7 @@ import {
   getStatusLabel,
   toArabicDigits,
 } from '../data/academyData';
+import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
 import {
   apiClient,
   type CreateStudentRequest,
@@ -571,7 +572,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
             ? `تم الاعتماد الإشرافي لواجب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
             : decision === 'return_for_review'
             ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
-            : `تم حفظ التقييم الإشرافي (${getSupervisorDecisionLabel(decision)}) للطالب ${student.name} في التهجي (اليوم ${toArabicDigits(selectedDay)}).`,
+            : `تم حفظ التقييم الإشرافي (${getSupervisorDecisionLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`,
       });
     } catch (err) {
       setActionFeedback({
@@ -1669,8 +1670,8 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                     <option value="all">كل الحالات</option>
                     <option value="pending_review">بانتظار المراجعة</option>
                     <option value="teacher_approved">معتمد / متقن</option>
-                    <option value="needs_practice">يحتاج تدريبًا (التهجي)</option>
-                    <option value="re_record_requested">مطلوب إعادة التسجيل (التهجي)</option>
+                    <option value="needs_practice">يحتاج تدريبًا</option>
+                    <option value="re_record_requested">مطلوب إعادة التسجيل</option>
                     <option value="auto_approved">معتمد تلقائيًا</option>
                     <option value="not_started">لم يبدأ</option>
                   </select>
@@ -1696,6 +1697,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 ) : isSpellingSubject ? (
                   <div className="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200 text-rose-950 text-xs font-medium">
                     مادة <strong>التهجي</strong> تدعم التقييم الإشرافي الثلاثي (متقن / يحتاج تدريبًا / إعادة التسجيل) مع حفظ جميع المحاولات السابقة ودون احتساب نجوم.
+                  </div>
+                ) : subjectFilter === 'noor' && selectedDay === 1 ? (
+                  <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-950 text-xs font-medium">
+                    مادة <strong>نور البيان — اليوم الأول</strong> لفصلي الصغرى (العسل والمحيط) تدعم التقييم الثلاثي (متقن / يحتاج تدريبًا / إعادة التسجيل) مع حفظ جميع المحاولات وتطبيق نظام نجوم نور البيان (+١ تسليم، +١ اعتماد ووسام «قارئ نور البيان»).
                   </div>
                 ) : null}
 
@@ -1760,7 +1765,12 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                               masteredBusy ||
                               needsPracticeBusy ||
                               reRecordBusy;
-                            const spellingAttempts = isSpellingSubject
+                            const rowUsesThreeWay = usesThreeWayEvaluation(
+                              subjectFilter,
+                              s.classroomId,
+                              selectedDay
+                            );
+                            const rowAttempts = rowUsesThreeWay
                               ? task.attempts ?? []
                               : [];
 
@@ -1820,14 +1830,14 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                     {task.status === 're_record_requested' && (
                                       <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                                     )}
-                                    {isSpellingSubject && task.spellingEvaluation
+                                    {rowUsesThreeWay && task.spellingEvaluation
                                       ? getSpellingEvaluationLabel(task.spellingEvaluation)
                                       : getStatusLabel(task.status)}
                                   </span>
-                                  {isSpellingSubject &&
-                                    spellingAttempts.length > 0 && (
+                                  {rowUsesThreeWay &&
+                                    rowAttempts.length > 0 && (
                                       <div className="text-[11px] text-slate-500 tabular-nums">
-                                        المحاولات: {toArabicDigits(spellingAttempts.length)}
+                                        المحاولات: {toArabicDigits(rowAttempts.length)}
                                       </div>
                                     )}
                                   {isManualReviewSubject &&
@@ -1896,15 +1906,15 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         )}
                                       </div>
                                     )}
-                                  {isSpellingSubject &&
-                                    spellingAttempts.length > 0 && (
+                                  {rowUsesThreeWay &&
+                                    rowAttempts.length > 0 && (
                                       <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
                                         <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
                                           <History className="w-3 h-3" />
-                                          <span>سجل المحاولات ({toArabicDigits(spellingAttempts.length)})</span>
+                                          <span>سجل المحاولات ({toArabicDigits(rowAttempts.length)})</span>
                                         </div>
-                                        {spellingAttempts.map((att) => {
-                                          const attKey = `${s.id}_${selectedDay}_spelling_att${att.attemptNumber}`;
+                                        {rowAttempts.map((att) => {
+                                          const attKey = `${s.id}_${selectedDay}_${subjectFilter}_att${att.attemptNumber}`;
                                           const attPlaying =
                                             playbackState.status === 'playing' &&
                                             playbackState.key === attKey;
@@ -1982,7 +1992,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                     <span className="text-xs text-slate-400">
                                       لم يرسل الطالب بعد
                                     </span>
-                                  ) : isSpellingSubject ? (
+                                  ) : rowUsesThreeWay ? (
                                     <div className="flex flex-col items-stretch gap-1 min-w-[130px]">
                                       <button
                                         type="button"

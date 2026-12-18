@@ -2814,7 +2814,7 @@ export function validateSavedRecordingMeta(params: {
   expectedAuthUid: string;
   expectedClassroomId: string;
   expectedDay: number;
-  expectedSubjectId: 'quran' | 'spelling';
+  expectedSubjectId: 'quran' | 'noor' | 'spelling';
 }): SavedQuranRecordingCheckResult {
   const {
     submissionDocExists,
@@ -2827,10 +2827,16 @@ export function validateSavedRecordingMeta(params: {
   } = params;
 
   const subjectLabel =
-    expectedSubjectId === 'spelling' ? 'مادة التهجي' : 'مادة القرآن الكريم';
+    expectedSubjectId === 'spelling'
+      ? 'مادة التهجي'
+      : expectedSubjectId === 'noor'
+      ? 'مادة نور البيان'
+      : 'مادة القرآن الكريم';
   const missingMsg =
     expectedSubjectId === 'spelling'
       ? 'يجب تسجيل قراءة درس التهجي ورفعها بنجاح قبل إرسالها للمعلمة.'
+      : expectedSubjectId === 'noor'
+      ? 'يجب تسجيل قراءة درس نور البيان ورفعها بنجاح قبل إرسالها للمعلمة.'
       : 'يجب تسجيل تلاوة الآية ورفعها وحفظها في السحابة أولًا قبل إرسال واجب القرآن للمعلمة.';
 
   if (!submissionDocExists || !submissionData) {

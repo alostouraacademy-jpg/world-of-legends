@@ -191,11 +191,22 @@ function mapSubmissionMetaSummary(
       )
     : undefined;
 
+  const lessonMode =
+    meta.lessonMode === 'young_learners_day1_v1'
+      ? 'young_learners_day1_v1'
+      : undefined;
+  const lessonTitle =
+    typeof meta.lessonTitle === 'string' && meta.lessonTitle.trim()
+      ? meta.lessonTitle.trim()
+      : undefined;
+
   if (
     !recitationMode &&
     !surahId &&
     ayahNumber === undefined &&
     !ayahRange &&
+    !lessonMode &&
+    !lessonTitle &&
     (!tappedSyllables || tappedSyllables.length === 0)
   ) {
     return undefined;
@@ -207,6 +218,8 @@ function mapSubmissionMetaSummary(
     ayahNumber,
     ayahRange,
     tappedSyllables,
+    lessonMode,
+    lessonTitle,
   };
 }
 
@@ -959,6 +972,63 @@ export function getUnseenSpellingNotifications(
     });
   }
   return list.sort((a, b) => b.day - a.day);
+}
+
+const NOOR_DAY1_SEEN_PREFIX = 'wol_noor_day1_review_seen_v1_';
+
+export function loadSeenNoorDay1ReviewStamp(studentId: string): string | null {
+  if (typeof window === 'undefined' || !('localStorage' in window)) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(`${NOOR_DAY1_SEEN_PREFIX}${studentId}`);
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function markNoorDay1ReviewSeen(
+  studentId: string,
+  reviewedAt: string
+): string | null {
+  const clean = typeof reviewedAt === 'string' ? reviewedAt.trim() : '';
+  if (!clean) return loadSeenNoorDay1ReviewStamp(studentId);
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      window.localStorage.setItem(`${NOOR_DAY1_SEEN_PREFIX}${studentId}`, clean);
+    } catch {
+      // Ignore storage quota issues safely
+    }
+  }
+  return clean;
+}
+
+export function getUnseenNoorDay1Notification(
+  student: StudentRecord,
+  seenStamp: string | null
+): SpellingStudentNotification | null {
+  if (student.classroomId !== 'honey' && student.classroomId !== 'ocean') {
+    return null;
+  }
+  const task = student.days[1]?.noor;
+  if (!task || !task.spellingEvaluation) return null;
+  const stamp =
+    task.reviewedAt ||
+    task.updatedAt ||
+    (task.reviewHistory && task.reviewHistory.length > 0
+      ? task.reviewHistory[task.reviewHistory.length - 1]?.reviewedAt
+      : undefined);
+  if (!stamp || seenStamp === stamp) return null;
+
+  return {
+    day: 1,
+    status: task.status,
+    evaluation: task.spellingEvaluation,
+    reviewedAt: stamp,
+    reviewedBy: task.reviewedBy,
+    teacherNote: task.teacherNote,
+  };
 }
 
 export const studentFirestoreService = createStudentFirestoreService();

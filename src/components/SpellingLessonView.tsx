@@ -208,6 +208,8 @@ export interface SpellingLessonViewProps {
   student: StudentRecord;
   initialDay?: number;
   spellingSettings?: SpellingAccessSettings;
+  spellingSettingsError?: string | null;
+  onRetrySpellingSettings?: () => void;
   unlockedDays?: readonly number[];
   isSupervisorPreview?: boolean;
   lessonOverrides?: Partial<Record<number, Partial<SpellingDayLesson>>>;
@@ -230,6 +232,8 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   student,
   initialDay,
   spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
+  spellingSettingsError = null,
+  onRetrySpellingSettings,
   unlockedDays,
   isSupervisorPreview,
   lessonOverrides,
@@ -247,10 +251,14 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     [classroomId]
   );
 
+  const hasSettingsSyncError = Boolean(spellingSettingsError) && !isSupervisorPreview;
+
   const openDays = useMemo(
     () =>
       isSupervisorPreview
         ? Array.from({ length: 10 }, (_, i) => i + 1)
+        : hasSettingsSyncError
+        ? []
         : curriculum.days
             .filter((d) =>
               isSpellingDayUnlocked({
@@ -260,7 +268,13 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
               })
             )
             .map((d) => d.day),
-    [curriculum.days, spellingSettings, unlockedDays, isSupervisorPreview]
+    [
+      curriculum.days,
+      spellingSettings,
+      unlockedDays,
+      isSupervisorPreview,
+      hasSettingsSyncError,
+    ]
   );
 
   const hasAnyOpenDay = openDays.length > 0;
@@ -941,11 +955,14 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
         aria-label="أيام منهج التهجي العشرة"
       >
         {curriculum.days.map((d) => {
-          const isUnlocked = isSpellingDayUnlocked({
-            day: d.day,
-            spellingSettings,
-            unlockedDays,
-          });
+          const isUnlocked =
+            isSupervisorPreview ||
+            (!hasSettingsSyncError &&
+              isSpellingDayUnlocked({
+                day: d.day,
+                spellingSettings,
+                unlockedDays,
+              }));
           const isSelected = isUnlocked && activeDay === d.day;
           const dayTask = student.days[d.day]?.spelling;
           const dayStatus = dayTask?.status ?? 'not_started';
@@ -989,35 +1006,75 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
         })}
       </div>
 
-      {/* Locked State: All 10 Days Closed by Default */}
+      {/* Error or Locked State: Never display days as open when Firestore settings failed */}
       {(!hasAnyOpenDay || !currentDayLesson || activeDay === null) && (
-        <div
-          data-spelling-locked-state="true"
-          className={`w-full max-w-xl mx-auto p-8 rounded-3xl border-2 ${theme.cardBorderClass} ${theme.cardSurfaceClass} text-center space-y-4`}
-        >
+        hasSettingsSyncError ? (
           <div
-            className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center text-white shadow-md"
-            style={{ backgroundColor: theme.buttonBgColor }}
+            role="alert"
+            data-spelling-settings-error="true"
+            className="w-full max-w-xl mx-auto p-8 rounded-3xl border-2 border-rose-300 bg-rose-50 text-center space-y-4"
           >
-            <Lock className="w-8 h-8" />
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-md">
+              <AlertCircle className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-lg sm:text-xl font-extrabold text-rose-950 font-display">
+                تعذر تحميل حالة فتح أيام التهجي
+              </h3>
+              <p className="text-xs sm:text-sm text-rose-800 font-semibold leading-relaxed max-w-md mx-auto">
+                {spellingSettingsError}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {onRetrySpellingSettings && (
+                <button
+                  type="button"
+                  data-spelling-settings-retry="true"
+                  onClick={onRetrySpellingSettings}
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>إعادة المحاولة</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-6 py-2.5 rounded-xl text-sm font-bold bg-white border border-rose-200 text-rose-900 shadow-sm cursor-pointer hover:bg-rose-100"
+              >
+                العودة إلى صفحة الفصل
+              </button>
+            </div>
           </div>
-          <div className="space-y-2">
-            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display">
-              أيام التهجي مغلقة حاليًا
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-md mx-auto">
-              تبدأ جميع أيام مادة التهجي العشرة مغلقة. سيتم فتح اليوم الأول ثم الأيام التالية يدويًا بواسطة المشرفة العامة لجميع الفصول.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-2.5 rounded-xl text-sm font-bold text-white shadow-sm cursor-pointer hover:opacity-90"
-            style={{ backgroundColor: theme.buttonBgColor }}
+        ) : (
+          <div
+            data-spelling-locked-state="true"
+            className={`w-full max-w-xl mx-auto p-8 rounded-3xl border-2 ${theme.cardBorderClass} ${theme.cardSurfaceClass} text-center space-y-4`}
           >
-            العودة إلى صفحة الفصل
-          </button>
-        </div>
+            <div
+              className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center text-white shadow-md"
+              style={{ backgroundColor: theme.buttonBgColor }}
+            >
+              <Lock className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display">
+                أيام التهجي مغلقة حاليًا
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-md mx-auto">
+                تبدأ جميع أيام مادة التهجي العشرة مغلقة. سيتم فتح اليوم الأول ثم الأيام التالية يدويًا بواسطة المشرفة العامة لجميع الفصول.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-6 py-2.5 rounded-xl text-sm font-bold text-white shadow-sm cursor-pointer hover:opacity-90"
+              style={{ backgroundColor: theme.buttonBgColor }}
+            >
+              العودة إلى صفحة الفصل
+            </button>
+          </div>
+        )
       )}
 
       {/* Slide 1: Video Slide (Only rendered when activeDay is centrally opened) */}

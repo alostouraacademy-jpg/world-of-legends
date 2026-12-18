@@ -29,11 +29,16 @@ import {
   SubjectId,
 } from '../types/academy';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
+import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
 import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { BuildingActivityModal } from './BuildingActivityModal';
+import {
+  isYoungLearnersNoorDay1,
+  usesThreeWayEvaluation,
+} from '../data/noorYoungLearnersDay1';
 
 function formatModalReviewDecision(
   decision: 'approve' | 'return_for_review' | SpellingReviewDecision
@@ -245,7 +250,11 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                                 <Clock className="w-3.5 h-3.5 shrink-0" />
                               )}
                               <span>
-                                {subj === 'spelling' && task?.spellingEvaluation
+                                {usesThreeWayEvaluation(
+                                  subj,
+                                  student.classroomId,
+                                  day
+                                ) && task?.spellingEvaluation
                                   ? getSpellingEvaluationLabel(task.spellingEvaluation)
                                   : getStatusLabel(status)}
                               </span>
@@ -296,7 +305,11 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                               </button>
                             )}
 
-                            {subj === 'spelling' &&
+                            {usesThreeWayEvaluation(
+                              subj,
+                              student.classroomId,
+                              day
+                            ) &&
                               task?.attempts &&
                               task.attempts.length > 1 && (
                                 <div className="space-y-0.5 pt-0.5">
@@ -307,7 +320,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                                       onClick={() =>
                                         void handleTogglePlay(
                                           day,
-                                          'spelling',
+                                          subj as RecordingSubjectId,
                                           att.attemptNumber
                                         )
                                       }
@@ -470,7 +483,20 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
               />
             )
           )}
-          {(previewSubject === 'quran' || previewSubject === 'noor') && (
+          {previewSubject === 'noor' &&
+            isYoungLearnersNoorDay1(student.classroomId, previewDay) && (
+              <YoungLearnersNoorDay1LessonView
+                student={student}
+                isSupervisorPreview={true}
+                onClose={() => {
+                  setPreviewSubject(null);
+                  setPreviewDay(null);
+                }}
+              />
+            )}
+          {(previewSubject === 'quran' ||
+            (previewSubject === 'noor' &&
+              !isYoungLearnersNoorDay1(student.classroomId, previewDay))) && (
             <BuildingActivityModal
               buildingId={previewSubject === 'quran' ? 'dome_of_light' : 'reading_house'}
               student={{ ...student, currentDay: previewDay }}

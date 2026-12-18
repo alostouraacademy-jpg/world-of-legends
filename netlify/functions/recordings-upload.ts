@@ -21,6 +21,7 @@ import {
   type RecordingSubjectId,
 } from './_shared/supabaseStorage';
 import { assertSpellingDayOpen } from './_shared/spellingAccess';
+import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
 
 const MAX_DURATION_SECONDS = 180;
 const MULTIPART_ENVELOPE_OVERHEAD_BYTES = 128_000;
@@ -604,6 +605,10 @@ export function createRecordingsUploadHandler(
     }
 
     classroomId = studentClassroom as ClassroomId;
+    const isAttemptTrackedNoorDay1 =
+      subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day);
+    const usesAttemptTracking =
+      subjectId === 'spelling' || isAttemptTrackedNoorDay1;
 
     const subData = subSnap.exists ? subSnap.data() : undefined;
     if (subData) {
@@ -619,7 +624,7 @@ export function createRecordingsUploadHandler(
         });
       }
 
-      if (subjectId === 'spelling') {
+      if (usesAttemptTracking) {
         if (isSpellingSubmissionLocked(subData as Record<string, unknown>)) {
           return jsonResponse(req, 409, {
             uploaded: false,
@@ -642,7 +647,7 @@ export function createRecordingsUploadHandler(
         | Partial<UploadedRecordingMeta>
         | undefined;
       const allowSameHashDedupe =
-        subjectId !== 'spelling' || subData.status !== 're_record_requested';
+        !usesAttemptTracking || subData.status !== 're_record_requested';
       if (
         allowSameHashDedupe &&
         prevMeta &&
@@ -690,7 +695,7 @@ export function createRecordingsUploadHandler(
               : tokenRole,
         };
       }
-    } else if (subjectId === 'spelling') {
+    } else if (usesAttemptTracking) {
       nextAttemptNumber = 1;
     }
   } catch (err) {
@@ -836,6 +841,10 @@ export function createRecordingsUploadHandler(
         }
       }
 
+      const usesAttemptTrackingInTx =
+        subjectId === 'spelling' ||
+        (subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day));
+
       const subData = subSnap.exists ? subSnap.data() : undefined;
       if (subData) {
         if (
@@ -847,7 +856,7 @@ export function createRecordingsUploadHandler(
           throw new AuthGuardError(409, 'تعارض في بيانات سجل الواجب.');
         }
 
-        if (subjectId === 'spelling') {
+        if (usesAttemptTrackingInTx) {
           if (isSpellingSubmissionLocked(subData as Record<string, unknown>)) {
             throw new AuthGuardError(
               409,
@@ -865,7 +874,7 @@ export function createRecordingsUploadHandler(
           | Partial<UploadedRecordingMeta>
           | undefined;
         const allowSameHashDedupeInTx =
-          subjectId !== 'spelling' || subData.status !== 're_record_requested';
+          !usesAttemptTrackingInTx || subData.status !== 're_record_requested';
         if (
           allowSameHashDedupeInTx &&
           prevMeta &&
@@ -916,7 +925,7 @@ export function createRecordingsUploadHandler(
         }
 
         if (
-          subjectId !== 'spelling' &&
+          !usesAttemptTrackingInTx &&
           prevMeta &&
           typeof prevMeta.storagePath === 'string' &&
           prevMeta.storagePath.trim() &&
@@ -947,7 +956,7 @@ export function createRecordingsUploadHandler(
         updatedAt: FieldValue.serverTimestamp(),
       };
 
-      if (subjectId === 'spelling') {
+      if (usesAttemptTrackingInTx) {
         const existingAttempts = Array.isArray(subData?.attempts)
           ? [...(subData.attempts as Record<string, unknown>[])]
           : [];
@@ -977,6 +986,8 @@ export function createRecordingsUploadHandler(
         eventType:
           subjectId === 'spelling'
             ? 'spelling_recording_uploaded'
+            : usesAttemptTrackingInTx
+            ? 'noor_day1_recording_uploaded'
             : previousStoragePath
             ? 'recording_replaced'
             : 'recording_uploaded',
@@ -1030,7 +1041,10 @@ export function createRecordingsUploadHandler(
   }
 
   let replacedPrevious = false;
-  if (subjectId !== 'spelling' && previousStoragePath) {
+  const preserveAllAttempts =
+    subjectId === 'spelling' ||
+    (subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day));
+  if (!preserveAllAttempts && previousStoragePath) {
     const deleteResult = await deleteObjectFn({
       objectPath: previousStoragePath,
     }).catch(() => null);

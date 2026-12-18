@@ -12,6 +12,7 @@ import {
   getBadgeNameForSubject,
   type ManualSubjectId,
 } from './_shared/curriculumKey';
+import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
 
 const VALID_SUBJECTS: ReadonlySet<string> = new Set([
   'english',
@@ -215,6 +216,21 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           'قرار التقييم المسموح لمادة التهجي هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، أو إعادة التسجيل (re_record).',
       });
     }
+  } else if (subjectId === 'noor' && day === 1) {
+    if (
+      decision !== 'mastered' &&
+      decision !== 'needs_practice' &&
+      decision !== 're_record' &&
+      decision !== 'approve' &&
+      decision !== 'return_for_review'
+    ) {
+      return jsonResponse(req, 400, {
+        reviewed: false,
+        starsAwarded: 0,
+        error:
+          'قرار التقييم غير صالح لدرس اليوم الأول في نور البيان.',
+      });
+    }
   } else if (decision !== 'approve' && decision !== 'return_for_review') {
     return jsonResponse(req, 400, {
       reviewed: false,
@@ -364,24 +380,47 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           ? subData.submissionRewardNote
           : SUBMISSION_REWARD_MEANING;
 
-      if (subjectId === 'spelling') {
-        const spellingDecision = decision as
+      const isYoungLearnersNoorDay1Target =
+        subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day);
+
+      if (isYoungLearnersNoorDay1Target) {
+        if (
+          decision !== 'mastered' &&
+          decision !== 'needs_practice' &&
+          decision !== 're_record'
+        ) {
+          throw new AuthGuardError(
+            400,
+            'قرار التقييم المسموح لليوم الأول في نور البيان للصغرى هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، أو إعادة التسجيل (re_record).'
+          );
+        }
+      } else if (subjectId === 'noor' && day === 1) {
+        if (decision !== 'approve' && decision !== 'return_for_review') {
+          throw new AuthGuardError(
+            400,
+            'القرار المسموح لبقية الفصول في نور البيان هو الاعتماد (approve) أو الإعادة للمراجعة (return_for_review) فقط.'
+          );
+        }
+      }
+
+      if (subjectId === 'spelling' || isYoungLearnersNoorDay1Target) {
+        const threeWayDecision = decision as
           | 'mastered'
           | 'needs_practice'
           | 're_record';
         const nextStatus =
-          spellingDecision === 'mastered'
+          threeWayDecision === 'mastered'
             ? ('teacher_approved' as const)
-            : spellingDecision === 'needs_practice'
+            : threeWayDecision === 'needs_practice'
             ? ('needs_practice' as const)
             : ('re_record_requested' as const);
-        const spellingLocked = spellingDecision !== 're_record';
-        const masteryVerified = spellingDecision === 'mastered';
+        const spellingLocked = threeWayDecision !== 're_record';
+        const masteryVerified = threeWayDecision === 'mastered';
         const finalNote =
           noteResult.value ||
-          (spellingDecision === 'mastered'
+          (threeWayDecision === 'mastered'
             ? 'أحسنت يا بطل! قراءة متقنة ورائعة'
-            : spellingDecision === 'needs_practice'
+            : threeWayDecision === 'needs_practice'
             ? 'قراءة جميلة، يحتاج البطل إلى مزيد من التدريب'
             : 'يرجى إعادة تسجيل قراءة الدرس وإرسالها للمعلمة');
         const reviewedAtIso = new Date().toISOString();
@@ -403,7 +442,7 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           const lastIdx = existingAttempts.length - 1;
           existingAttempts[lastIdx] = {
             ...existingAttempts[lastIdx],
-            evaluation: spellingDecision,
+            evaluation: threeWayDecision,
             teacherNote: finalNote,
             reviewedBy: reviewerName,
             reviewedByStaffId: tokenStaffId,
@@ -417,7 +456,7 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           : [];
         existingHistory.push({
           attemptNumber: activeAttemptNumber,
-          decision: spellingDecision,
+          decision: threeWayDecision,
           status: nextStatus,
           teacherNote: finalNote,
           reviewedBy: reviewerName,
@@ -426,20 +465,64 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           reviewedAt: reviewedAtIso,
         });
 
+        // Noor Day 1 keeps Noor's +1 submission star + +1 mastery star + badge on mastered.
+        // Spelling remains 0 stars.
+        let starsDelta = 0;
+        let nextTier = prevTier;
+        let nextStars = currentStars;
+        let nextBadges = existingBadges;
+        let alreadyApproved = false;
+
+        if (isYoungLearnersNoorDay1Target) {
+          if (threeWayDecision === 'mastered') {
+            starsDelta = Math.max(0, 2 - prevTier);
+            nextTier = Math.max(prevTier, 2);
+            nextStars = currentStars + starsDelta;
+            const badgeName = getBadgeNameForSubject('noor');
+            const badgeSet = new Set<string>(existingBadges);
+            const hadBadge = badgeSet.has(badgeName);
+            badgeSet.add(badgeName);
+            nextBadges = Array.from(badgeSet);
+            alreadyApproved = starsDelta === 0;
+
+            if (starsDelta > 0 || !hadBadge) {
+              tx.update(studentRef, {
+                stars: nextStars,
+                badges: nextBadges,
+              });
+            }
+          } else {
+            nextTier = prevTier;
+            starsDelta = 0;
+          }
+        } else {
+          nextTier = 0;
+        }
+
         tx.set(
           subRef,
           {
             status: nextStatus,
-            spellingEvaluation: spellingDecision,
+            spellingEvaluation: threeWayDecision,
             spellingLocked,
             masteryVerified,
-            reviewDecision: spellingDecision,
+            reviewDecision: threeWayDecision,
             reviewedBy: reviewerName,
             reviewedByUid: uid,
             reviewedByStaffId: tokenStaffId,
             reviewedByRole: tokenRole,
             reviewedAt: FieldValue.serverTimestamp(),
             teacherNote: finalNote,
+            ...(isYoungLearnersNoorDay1Target
+              ? {
+                  awardedTier: nextTier,
+                  submissionRewardNote: existingRewardNote,
+                  approvalStatusMeaning:
+                    threeWayDecision === 'mastered'
+                      ? APPROVAL_STATUS_MEANING
+                      : RETURNED_STATUS_MEANING,
+                }
+              : {}),
             attempts: existingAttempts,
             reviewHistory: existingHistory,
             updatedAt: FieldValue.serverTimestamp(),
@@ -448,7 +531,9 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
         );
 
         tx.set(auditRef, {
-          eventType: 'spelling_submission_reviewed',
+          eventType: isYoungLearnersNoorDay1Target
+            ? 'noor_day1_submission_reviewed'
+            : 'spelling_submission_reviewed',
           submissionId,
           studentId,
           classroomId,
@@ -460,10 +545,16 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           actorName: reviewerName,
           previousStatus: prevStatus,
           newStatus: nextStatus,
-          spellingEvaluation: spellingDecision,
+          spellingEvaluation: threeWayDecision,
           spellingLocked,
           attemptNumber: activeAttemptNumber,
-          starsDelta: 0,
+          ...(isYoungLearnersNoorDay1Target
+            ? {
+                previousAwardedTier: prevTier,
+                newAwardedTier: nextTier,
+              }
+            : {}),
+          starsDelta,
           masteryVerified,
           teacherNote: finalNote,
           createdAt: FieldValue.serverTimestamp(),
@@ -471,18 +562,18 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
 
         return {
           reviewed: true,
-          decision: spellingDecision,
+          decision: threeWayDecision,
           status: nextStatus,
-          spellingEvaluation: spellingDecision,
+          spellingEvaluation: threeWayDecision,
           spellingLocked,
           masteryVerified,
-          awardedTier: 0,
-          starsAwarded: 0,
-          totalStars: currentStars,
-          badges: existingBadges,
+          awardedTier: nextTier,
+          starsAwarded: starsDelta,
+          totalStars: nextStars,
+          badges: nextBadges,
           reviewedBy: reviewerName,
           teacherNote: finalNote,
-          alreadyApproved: false,
+          alreadyApproved,
         };
       }
 

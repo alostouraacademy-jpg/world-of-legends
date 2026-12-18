@@ -17,6 +17,7 @@ import {
 import { SupervisorDashboard } from './components/SupervisorDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { SUBJECTS } from './data/academyData';
+import { usesThreeWayEvaluation } from './data/noorYoungLearnersDay1';
 import {
   apiClient,
   ApiClientError,
@@ -100,6 +101,11 @@ export default function App() {
       ...DEFAULT_SPELLING_ACCESS_SETTINGS,
       openedDays: [],
     }));
+  const [spellingSettingsLoaded, setSpellingSettingsLoaded] = useState(false);
+  const [spellingSettingsError, setSpellingSettingsError] = useState<string | null>(
+    null
+  );
+  const [spellingSettingsRetrySeq, setSpellingSettingsRetrySeq] = useState(0);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const conflictCheckedStudentIdRef = useRef<string | null>(null);
   const autoSubmitInFlightRef = useRef<
@@ -182,6 +188,8 @@ export default function App() {
         setLegacyConflictMessage(null);
         conflictCheckedStudentIdRef.current = null;
         setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+        setSpellingSettingsLoaded(false);
+        setSpellingSettingsError(null);
         resetStaffDashboardState();
         setAuthState(nextState);
       }
@@ -199,6 +207,9 @@ export default function App() {
       setStudentSyncReady(false);
       setLegacyConflictMessage(null);
       conflictCheckedStudentIdRef.current = null;
+      setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+      setSpellingSettingsLoaded(false);
+      setSpellingSettingsError(null);
       resetStaffDashboardState();
       setStorageWarning(null);
       setAuthState({ status: 'unauthenticated', error: reason });
@@ -327,19 +338,37 @@ export default function App() {
       return;
     }
 
+    setSpellingSettingsLoaded(false);
+    setSpellingSettingsError(null);
+
     const unsubscribe = spellingSettingsService.subscribeToSpellingAccessSettings({
       onData: (nextSettings) => {
         setSpellingSettings(nextSettings);
+        setSpellingSettingsLoaded(true);
+        setSpellingSettingsError(null);
       },
-      onError: () => {
-        // Preserve safe default/last-known central Spelling settings without disrupting other subjects
+      onError: (message) => {
+        // Enforce safe closed default (maxOpenDay = 0) and expose explicit error + retry
+        setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+        setSpellingSettingsLoaded(false);
+        setSpellingSettingsError(
+          message ||
+            'تعذر تحميل حالة فتح أيام التهجي من السحابة. يرجى إعادة المحاولة.'
+        );
       },
     });
 
     return () => {
       unsubscribe();
     };
-  }, [isAuthenticatedUser, authenticatedUid]);
+  }, [isAuthenticatedUser, authenticatedUid, spellingSettingsRetrySeq]);
+
+  const handleRetrySpellingSettings = useCallback(() => {
+    setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+    setSpellingSettingsLoaded(false);
+    setSpellingSettingsError(null);
+    setSpellingSettingsRetrySeq((prev) => prev + 1);
+  }, []);
 
   const handleLogout = useCallback(async () => {
     // Clear session, playback & temporary recording blobs without deleting saved child progress
@@ -350,6 +379,8 @@ export default function App() {
     setLegacyConflictMessage(null);
     conflictCheckedStudentIdRef.current = null;
     setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
+    setSpellingSettingsLoaded(false);
+    setSpellingSettingsError(null);
     resetStaffDashboardState();
     setStorageWarning(null);
     setAuthState({ status: 'unauthenticated' });
@@ -567,8 +598,13 @@ export default function App() {
             if (!prev || prev.id !== currentStudent.id) return prev;
             const prevDay = prev.days[targetDay];
             const prevTask = prevDay[subjectId];
+            const isThreeWayTarget = usesThreeWayEvaluation(
+              subjectId,
+              prev.classroomId,
+              targetDay
+            );
             let nextAttempts = prevTask.attempts;
-            if (subjectId === 'spelling' && Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0) {
+            if (isThreeWayTarget && Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0) {
               nextAttempts = [...prevTask.attempts];
               const lastIdx = nextAttempts.length - 1;
               nextAttempts[lastIdx] = {
@@ -589,7 +625,7 @@ export default function App() {
                     awardedTier: res.awardedTier,
                     masteryVerified: res.masteryVerified,
                     submissionRewardNote: res.rewardMeaning,
-                    ...(subjectId === 'spelling'
+                    ...(isThreeWayTarget
                       ? {
                           spellingLocked: res.spellingLocked ?? true,
                           spellingEvaluation: undefined,
@@ -663,9 +699,14 @@ export default function App() {
             if (!prev || prev.id !== currentStudent.id) return prev;
             const prevDay = prev.days[targetDay];
             const prevTask = prevDay[subjectId];
+            const isThreeWayTarget = usesThreeWayEvaluation(
+              subjectId,
+              prev.classroomId,
+              targetDay
+            );
             let nextAttempts = prevTask.attempts;
             let nextLastAttemptNumber = prevTask.lastAttemptNumber;
-            if (subjectId === 'spelling' && !res.deduplicated) {
+            if (isThreeWayTarget && !res.deduplicated) {
               const existing = Array.isArray(prevTask.attempts)
                 ? prevTask.attempts
                 : [];
@@ -698,7 +739,7 @@ export default function App() {
                   [subjectId]: {
                     ...prevTask,
                     recording: res.recording,
-                    ...(subjectId === 'spelling'
+                    ...(isThreeWayTarget
                       ? {
                           spellingLocked: false,
                           attempts: nextAttempts,
@@ -763,9 +804,14 @@ export default function App() {
             if (s.id !== student.id) return s;
             const prevDay = s.days[day];
             const prevTask = prevDay[subjectId];
+            const isThreeWayTarget = usesThreeWayEvaluation(
+              subjectId,
+              s.classroomId,
+              day
+            );
             let nextAttempts = prevTask.attempts;
             let nextReviewHistory = prevTask.reviewHistory;
-            if (subjectId === 'spelling' && res.spellingEvaluation) {
+            if (isThreeWayTarget && res.spellingEvaluation) {
               const attemptNum =
                 prevTask.lastAttemptNumber ??
                 (Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0
@@ -813,14 +859,12 @@ export default function App() {
                     awardedTier: res.awardedTier,
                     masteryVerified: res.masteryVerified,
                     reviewDecision: res.decision,
-                    spellingEvaluation:
-                      subjectId === 'spelling'
-                        ? res.spellingEvaluation
-                        : prevTask.spellingEvaluation,
-                    spellingLocked:
-                      subjectId === 'spelling'
-                        ? res.spellingLocked
-                        : prevTask.spellingLocked,
+                    spellingEvaluation: isThreeWayTarget
+                      ? res.spellingEvaluation
+                      : prevTask.spellingEvaluation,
+                    spellingLocked: isThreeWayTarget
+                      ? res.spellingLocked
+                      : prevTask.spellingLocked,
                     attempts: nextAttempts,
                     reviewHistory: nextReviewHistory,
                     reviewedBy: res.reviewedBy,
@@ -887,6 +931,8 @@ export default function App() {
           updatedAt: res.updatedAt,
           updatedByName: res.updatedByName,
         });
+        setSpellingSettingsLoaded(true);
+        setSpellingSettingsError(null);
         return res;
       } catch (err) {
         if (isApiClientError(err)) {
@@ -1020,6 +1066,11 @@ export default function App() {
         ? activeStudent
         : session.student;
 
+    const safeStudentSpellingSettings: SpellingAccessSettings =
+      spellingSettingsLoaded && !spellingSettingsError
+        ? spellingSettings
+        : { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] };
+
     return (
       <>
         {warningBanner}
@@ -1027,7 +1078,9 @@ export default function App() {
         <ClassroomHomeView
           key={session.uid}
           student={studentToRender}
-          spellingSettings={spellingSettings}
+          spellingSettings={safeStudentSpellingSettings}
+          spellingSettingsError={spellingSettingsError}
+          onRetrySpellingSettings={handleRetrySpellingSettings}
           onUpdateAvatar={handleStudentUpdateAvatar}
           onSelectDay={handleStudentSelectDay}
           onSubmitAutoTask={handleStudentSubmitAutoTask}

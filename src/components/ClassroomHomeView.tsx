@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Award,
   Bell,
   BookMarked,
@@ -64,9 +65,16 @@ import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
+import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
 import { getSpellingDayLesson } from '../data/spellingCurriculum';
 import {
+  getYoungLearnersNoorDay1Config,
+  isYoungLearnersNoorDay1,
+} from '../data/noorYoungLearnersDay1';
+import {
+  getUnseenNoorDay1Notification,
   getUnseenSpellingNotifications,
+  loadSeenNoorDay1ReviewStamp,
   loadSeenSpellingReviewsMap,
 } from '../services/studentFirestoreService';
 
@@ -258,6 +266,8 @@ export const CLASSROOM_SUBJECT_BUTTONS: ClassroomSubjectButtonSpec[] = [
 export interface ClassroomHomeViewProps {
   student: StudentRecord;
   spellingSettings?: SpellingAccessSettings;
+  spellingSettingsError?: string | null;
+  onRetrySpellingSettings?: () => void;
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
@@ -523,6 +533,9 @@ function getSubjectTodaySummary(
     case 'english':
       return `حرف ${curriculum.english.letter} — ${curriculum.english.word} (${curriculum.english.arabicMeaning})`;
     case 'noor':
+      if (isYoungLearnersNoorDay1(classroomId, dayIndex)) {
+        return getYoungLearnersNoorDay1Config(classroomId).titleAr;
+      }
       return `${curriculum.noor.lessonTitle} · ${curriculum.noor.sampleWord}`;
     case 'quran':
       return `${curriculum.quran.surahName} (${curriculum.quran.ayahRange})`;
@@ -555,6 +568,8 @@ function getRecordingStatusSummary(
 export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   student,
   spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
+  spellingSettingsError = null,
+  onRetrySpellingSettings,
   onUpdateAvatar,
   onSelectDay,
   onSubmitAutoTask,
@@ -572,6 +587,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const [seenSpellingReviews, setSeenSpellingReviews] = useState<
     Record<number, string>
   >(() => loadSeenSpellingReviewsMap(student.id));
+  const [seenNoorDay1Stamp, setSeenNoorDay1Stamp] = useState<string | null>(() =>
+    loadSeenNoorDay1ReviewStamp(student.id)
+  );
 
   useEffect(() => {
     setIsMuted(audioService.getMuted());
@@ -579,6 +597,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
   useEffect(() => {
     setSeenSpellingReviews(loadSeenSpellingReviewsMap(student.id));
+    setSeenNoorDay1Stamp(loadSeenNoorDay1ReviewStamp(student.id));
   }, [student.id]);
 
   // Automatically resolved from authenticated student's classroomId only — never switchable
@@ -591,6 +610,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const unseenSpellingNotifications = getUnseenSpellingNotifications(
     student,
     seenSpellingReviews
+  );
+  const unseenNoorDay1Notification = getUnseenNoorDay1Notification(
+    student,
+    seenNoorDay1Stamp
   );
 
   // Keep 4-core-subject progress counters strictly separate from Spelling
@@ -725,6 +748,8 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     );
     const unseenKey = unseenMastered
       ? `${student.id}:spelling:${unseenMastered.day}:${unseenMastered.reviewedAt}`
+      : unseenNoorDay1Notification?.evaluation === 'mastered'
+      ? `${student.id}:noor:1:${unseenNoorDay1Notification.reviewedAt}`
       : null;
 
     if (unseenKey && !announcedSpellingApprovalKeysRef.current.has(unseenKey)) {
@@ -748,6 +773,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     dayTasks?.noor?.status,
     dayTasks?.quran?.status,
     unseenSpellingNotifications,
+    unseenNoorDay1Notification,
     isHomeScreenVisible,
   ]);
 
@@ -1037,6 +1063,45 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               );
             })}
 
+            {/* Unseen Noor Day 1 (Young Learners) Evaluation Notification */}
+            {unseenNoorDay1Notification && (
+              <div
+                data-noor-day1-unseen-notification="true"
+                className="sm:col-span-2 p-4 sm:p-5 rounded-3xl border-2 border-amber-300 bg-amber-50/90 space-y-2.5"
+              >
+                <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-amber-950">
+                  <Bell className="w-5 h-5 text-amber-700 shrink-0" />
+                  <span>لديك تقييم جديد من معلمة نور البيان (اليوم الأول)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioService.playClick();
+                    if (dayIndex !== 1) {
+                      void onSelectDay(1);
+                    }
+                    setActiveBuilding('reading_house');
+                  }}
+                  className="w-full text-right p-3.5 rounded-2xl bg-white border border-amber-200 hover:border-amber-400 transition-colors cursor-pointer space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+                    <span>
+                      {getYoungLearnersNoorDay1Config(student.classroomId).titleAr} —{' '}
+                      {getSpellingEvaluationLabel(
+                        unseenNoorDay1Notification.evaluation
+                      )}
+                    </span>
+                    <span className="text-amber-800">عرض الآن</span>
+                  </div>
+                  {unseenNoorDay1Notification.teacherNote && (
+                    <p className="text-xs text-slate-600 line-clamp-2">
+                      ملاحظة المعلمة: {unseenNoorDay1Notification.teacherNote}
+                    </p>
+                  )}
+                </button>
+              </div>
+            )}
+
             {/* Unseen Spelling Review Notification Banner */}
             {unseenSpellingNotifications.length > 0 && (
               <div
@@ -1084,9 +1149,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
             {/* Unified Spelling Curriculum Card (All 4 Classrooms — Classroom-Themed) */}
             {(() => {
+              const hasSpellingSyncError = Boolean(spellingSettingsError);
+              const safeSettings = hasSpellingSyncError
+                ? { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] }
+                : spellingSettings;
               const effectiveSpellingDay =
-                spellingSettings.maxOpenDay > 0
-                  ? Math.min(dayIndex, spellingSettings.maxOpenDay)
+                safeSettings.maxOpenDay > 0
+                  ? Math.min(dayIndex, safeSettings.maxOpenDay)
                   : null;
               const spellingTask =
                 effectiveSpellingDay !== null
@@ -1094,80 +1163,121 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                   : undefined;
 
               return (
-                <button
-                  type="button"
-                  data-subject-button="spelling"
-                  onClick={() => {
-                    audioService.playClick();
-                    setSpellingInitialDay(effectiveSpellingDay ?? undefined);
-                    setShowSpellingLesson(true);
-                  }}
-                  className="group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 bg-white border-rose-200 hover:border-rose-500 hover:bg-rose-50/40 transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 sm:col-span-2"
-                >
-                  <div className="flex items-start justify-between gap-4 w-full">
-                    <div className="flex items-start gap-3.5 min-w-0">
-                      <div className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 bg-rose-100 text-rose-700">
-                        {renderSubjectIcon('spelling')}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
-                          التهجي
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                          {effectiveSpellingDay !== null
-                            ? getSubjectTodaySummary(
-                                effectiveSpellingDay,
-                                'spelling',
-                                student.classroomId
-                              )
-                            : 'جميع أيام التهجي مغلقة حاليًا بانتظار فتح اليوم الأول من المشرفة'}
-                        </p>
-                        {spellingTask?.teacherNote && (
-                          <p className="text-xs font-bold text-rose-800 pt-0.5">
-                            ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay!)}):{' '}
-                            {spellingTask.teacherNote}
+                <div className="sm:col-span-2 space-y-2.5">
+                  <button
+                    type="button"
+                    data-subject-button="spelling"
+                    onClick={() => {
+                      audioService.playClick();
+                      setSpellingInitialDay(effectiveSpellingDay ?? undefined);
+                      setShowSpellingLesson(true);
+                    }}
+                    className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 bg-white transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 ${
+                      hasSpellingSyncError
+                        ? 'border-rose-300 hover:border-rose-500 hover:bg-rose-50/40'
+                        : 'border-rose-200 hover:border-rose-500 hover:bg-rose-50/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-4 w-full">
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 bg-rose-100 text-rose-700">
+                          {renderSubjectIcon('spelling')}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
+                            التهجي
+                          </h3>
+                          <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                            {hasSpellingSyncError
+                              ? 'تعذر تحميل حالة فتح أيام التهجي من السحابة حاليًا — تبقى الأيام مغلقة احتياطيًا'
+                              : effectiveSpellingDay !== null
+                              ? getSubjectTodaySummary(
+                                  effectiveSpellingDay,
+                                  'spelling',
+                                  student.classroomId
+                                )
+                              : 'جميع أيام التهجي مغلقة حاليًا بانتظار فتح اليوم الأول من المشرفة'}
                           </p>
-                        )}
+                          {spellingTask?.teacherNote && (
+                            <p className="text-xs font-bold text-rose-800 pt-0.5">
+                              ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay!)}):{' '}
+                              {spellingTask.teacherNote}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-1">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                        {spellingSettings.maxOpenDay > 0 ? (
-                          <>
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span>
-                              متاح حتى اليوم {toArabicDigits(spellingSettings.maxOpenDay)} من ١٠ ({theme.name})
-                            </span>
-                          </>
+                    <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                          {hasSpellingSyncError ? (
+                            <>
+                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span className="text-rose-800">
+                                تعذر التحقق من حالة الفتح ({theme.name})
+                              </span>
+                            </>
+                          ) : safeSettings.maxOpenDay > 0 ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span>
+                                متاح حتى اليوم {toArabicDigits(safeSettings.maxOpenDay)} من ١٠ ({theme.name})
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                              <span>مغلق حاليًا لجميع الفصول ({theme.name})</span>
+                            </>
+                          )}
+                        </span>
+                        {spellingTask && spellingTask.status !== 'not_started' ? (
+                          <div>{renderTaskStatusBadge(spellingTask.status)}</div>
                         ) : (
-                          <>
-                            <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-                            <span>مغلق حاليًا لجميع الفصول ({theme.name})</span>
-                          </>
+                          <div className="text-xs text-slate-500">
+                            منهج التهجي الموحد للأيام العشرة — يُفتح تدريجيًا من المشرفة العامة
+                          </div>
                         )}
+                      </div>
+
+                      <span className="inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap text-rose-700">
+                        <span>
+                          {hasSpellingSyncError
+                            ? 'عرض تفاصيل الحالة'
+                            : safeSettings.maxOpenDay > 0
+                            ? 'افتح الدرس والتسجيل الصوتي'
+                            : 'عرض حالة الأيام'}
+                        </span>
+                        <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
                       </span>
-                      {spellingTask && spellingTask.status !== 'not_started' ? (
-                        <div>{renderTaskStatusBadge(spellingTask.status)}</div>
-                      ) : (
-                        <div className="text-xs text-slate-500">
-                          منهج التهجي الموحد للأيام العشرة — يُفتح تدريجيًا من المشرفة العامة
-                        </div>
+                    </div>
+                  </button>
+
+                  {hasSpellingSyncError && (
+                    <div
+                      role="alert"
+                      data-spelling-settings-error-banner="true"
+                      className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-rose-900"
+                    >
+                      <div className="flex items-start gap-2.5 text-xs sm:text-sm font-bold leading-relaxed">
+                        <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                        <span>{spellingSettingsError}</span>
+                      </div>
+                      {onRetrySpellingSettings && (
+                        <button
+                          type="button"
+                          data-spelling-settings-retry="true"
+                          onClick={onRetrySpellingSettings}
+                          className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                          <span>إعادة المحاولة</span>
+                        </button>
                       )}
                     </div>
-
-                    <span className="inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap text-rose-700">
-                      <span>
-                        {spellingSettings.maxOpenDay > 0
-                          ? 'افتح الدرس والتسجيل الصوتي'
-                          : 'عرض حالة الأيام'}
-                      </span>
-                      <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
-                    </span>
-                  </div>
-                </button>
+                  )}
+                </div>
               );
             })()}
           </div>
@@ -1408,7 +1518,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         <SpellingLessonView
           student={student}
           initialDay={spellingInitialDay}
-          spellingSettings={spellingSettings}
+          spellingSettings={
+            spellingSettingsError
+              ? { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] }
+              : spellingSettings
+          }
+          spellingSettingsError={spellingSettingsError}
+          onRetrySpellingSettings={onRetrySpellingSettings}
           onSelectDay={onSelectDay}
           onUploadRecording={onUploadRecording}
           onSubmitManualTask={onSubmitManualTask}
@@ -1422,9 +1538,27 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         />
       )}
 
+      {/* Dedicated Noor Al-Bayan Day 1 Interactive Lesson View for Honey KG1 & Ocean KG2 only */}
+      {activeBuilding === 'reading_house' &&
+        isYoungLearnersNoorDay1(student.classroomId, dayIndex) && (
+          <YoungLearnersNoorDay1LessonView
+            student={student}
+            onUploadRecording={onUploadRecording}
+            onSubmitManualTask={onSubmitManualTask}
+            onMarkNotificationSeen={(reviewedAt) =>
+              setSeenNoorDay1Stamp(reviewedAt)
+            }
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+
       {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
       {activeBuilding &&
         activeBuilding !== 'castle' &&
+        !(
+          activeBuilding === 'reading_house' &&
+          isYoungLearnersNoorDay1(student.classroomId, dayIndex)
+        ) &&
         !(
           activeBuilding === 'languages_tower' &&
           (student.classroomId === 'honey' || student.classroomId === 'ocean')
