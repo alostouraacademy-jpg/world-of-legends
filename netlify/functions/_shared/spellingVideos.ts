@@ -1,5 +1,5 @@
 export const SECURE_SPELLING_VIDEOS: Record<number, string> = {
-  1: 'https://drive.google.com/file/d/SPELLING_DAY_1_DRIVE_ID/view',
+  1: 'https://drive.google.com/file/d/15FCqo2RkFh-bdzV-vo5iscbOTMsrRyc7/view',
   2: 'https://drive.google.com/file/d/SPELLING_DAY_2_DRIVE_ID/view',
   3: 'https://drive.google.com/file/d/SPELLING_DAY_3_DRIVE_ID/view',
   4: 'https://drive.google.com/file/d/SPELLING_DAY_4_DRIVE_ID/view',
