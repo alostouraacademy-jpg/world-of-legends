@@ -23,6 +23,7 @@ import {
   Sparkles,
   Square,
   Unlock,
+  UserCheck,
   UserPlus,
   Volume2,
   X,
@@ -42,6 +43,8 @@ import {
   type CreateStudentRequest,
   type CreateStudentResponse,
   type SyncTeacherClaimsResponse,
+  type UpdateStudentProfileRequest,
+  type UpdateStudentProfileResponse,
 } from '../services/apiClient';
 import {
   type CloudPlaybackState,
@@ -74,6 +77,10 @@ import {
 import { StudentDetailModal } from './StudentDetailModal';
 import { getSpellingEvaluationLabel } from './SpellingLessonView';
 import {
+  StudentProfileCorrectionModal,
+  isSupervisorProfileCorrectionAuthorized,
+} from './StudentProfileCorrectionModal';
+import {
   VoiceTestingDrawer,
   isSupervisorVoiceTestingAuthorized,
 } from './VoiceTestingDrawer';
@@ -96,6 +103,9 @@ interface SupervisorDashboardProps {
   onCreateStudent?: (
     payload: CreateStudentRequest
   ) => Promise<CreateStudentResponse>;
+  onUpdateStudentProfile?: (
+    payload: UpdateStudentProfileRequest
+  ) => Promise<UpdateStudentProfileResponse>;
   onSyncTeacherClaims?: (staffId: string) => Promise<SyncTeacherClaimsResponse>;
   onLogout: () => void;
 }
@@ -195,6 +205,8 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   academySettings = DEFAULT_ACADEMY_ACCESS_SETTINGS,
   onReviewTask,
   onCreateStudent = (payload) => apiClient.createStudentBySupervisor(payload),
+  onUpdateStudentProfile = (payload) =>
+    apiClient.updateStudentProfileBySupervisor(payload),
   onSyncTeacherClaims = (staffId) => apiClient.syncTeacherClaims({ staffId }),
   onLogout,
 }) => {
@@ -254,6 +266,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     recordingService.getPlaybackState()
   );
   const [showAddStudentPanel, setShowAddStudentPanel] = useState(false);
+  const [showProfileCorrectionModal, setShowProfileCorrectionModal] =
+    useState(false);
+  const canCorrectStudentProfile =
+    isSupervisorProfileCorrectionAuthorized(supervisor);
   const [newStudentName, setNewStudentName] = useState('');
   const [newStudentId, setNewStudentId] = useState('');
   const [newClassroomId, setNewClassroomId] = useState<ClassroomId>('honey');
@@ -1425,14 +1441,28 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                         أنشئي حساب الطالب واختر الفصل ونوع الشخصية مع توليد رمز سري آمن تلقائيًا دون الحاجة لكمبيوتر.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={openAddStudentPanel}
-                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                      فتح نموذج إضافة طالب
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {canCorrectStudentProfile && (
+                        <button
+                          type="button"
+                          data-testid="btn-open-profile-correction"
+                          disabled={!syncReady}
+                          onClick={() => setShowProfileCorrectionModal(true)}
+                          className="min-h-[44px] px-4 py-2.5 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-50 disabled:opacity-50 text-indigo-800 text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                        >
+                          <UserCheck className="w-4 h-4" />
+                          تصحيح اسم/شخصية طالب (4011)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={openAddStudentPanel}
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        فتح نموذج إضافة طالب
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <section
@@ -2792,6 +2822,17 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
           visibleSubjects={ALL_SUBJECT_IDS}
           playbackState={playbackState}
           onClose={() => setDetailStudentId(null)}
+        />
+      )}
+
+      {canCorrectStudentProfile && (
+        <StudentProfileCorrectionModal
+          isOpen={showProfileCorrectionModal}
+          actor={supervisor}
+          students={students}
+          syncReady={syncReady}
+          onConfirmUpdate={onUpdateStudentProfile}
+          onClose={() => setShowProfileCorrectionModal(false)}
         />
       )}
 
