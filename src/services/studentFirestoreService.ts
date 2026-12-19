@@ -1031,4 +1031,131 @@ export function getUnseenNoorDay1Notification(
   };
 }
 
+export interface NoorStudentNotification {
+  day: number;
+  status: TaskStatus;
+  evaluation?: SpellingEvaluation;
+  reviewDecision?: TaskProgress['reviewDecision'];
+  reviewedAt: string;
+  reviewedBy?: string;
+  teacherNote?: string;
+  isThreeWay: boolean;
+}
+
+const NOOR_SEEN_PREFIX = 'wol_noor_review_seen_v1_';
+
+export function getNoorReviewStamp(
+  task: TaskProgress | undefined
+): string | null {
+  if (!task) return null;
+  const hasEvaluation = Boolean(task.spellingEvaluation);
+  const hasLegacyReview =
+    task.reviewDecision === 'approve' ||
+    task.reviewDecision === 'return_for_review' ||
+    task.status === 'teacher_approved' ||
+    task.status === 'needs_practice' ||
+    task.status === 're_record_requested';
+  if (!hasEvaluation && !hasLegacyReview) return null;
+
+  const stamp =
+    task.reviewedAt ||
+    task.updatedAt ||
+    (task.reviewHistory && task.reviewHistory.length > 0
+      ? task.reviewHistory[task.reviewHistory.length - 1]?.reviewedAt
+      : undefined);
+  return typeof stamp === 'string' && stamp.trim() ? stamp.trim() : null;
+}
+
+export function loadSeenNoorReviewsMap(
+  studentId: string
+): Record<number, string> {
+  const result: Record<number, string> = {};
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      const raw = window.localStorage.getItem(`${NOOR_SEEN_PREFIX}${studentId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          for (const [k, v] of Object.entries(parsed)) {
+            const dayNum = Number(k);
+            if (
+              Number.isInteger(dayNum) &&
+              dayNum >= 1 &&
+              dayNum <= 10 &&
+              typeof v === 'string' &&
+              v.trim()
+            ) {
+              result[dayNum] = v.trim();
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore storage parsing errors safely
+    }
+  }
+  if (!result[1]) {
+    const legacyDay1 = loadSeenNoorDay1ReviewStamp(studentId);
+    if (legacyDay1) {
+      result[1] = legacyDay1;
+    }
+  }
+  return result;
+}
+
+export function markNoorReviewSeen(
+  studentId: string,
+  day: number,
+  reviewedAt: string
+): Record<number, string> {
+  const clean = typeof reviewedAt === 'string' ? reviewedAt.trim() : '';
+  const existing = loadSeenNoorReviewsMap(studentId);
+  if (!clean || !Number.isInteger(day) || day < 1 || day > 10) {
+    return existing;
+  }
+  if (day === 1) {
+    markNoorDay1ReviewSeen(studentId, clean);
+  }
+  if (existing[day] === clean) {
+    return existing;
+  }
+  const next = { ...existing, [day]: clean };
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      window.localStorage.setItem(
+        `${NOOR_SEEN_PREFIX}${studentId}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore storage quota issues safely
+    }
+  }
+  return next;
+}
+
+export function getUnseenNoorNotifications(
+  student: StudentRecord,
+  seenByDay: Record<number, string>
+): NoorStudentNotification[] {
+  const list: NoorStudentNotification[] = [];
+  for (let d = 1; d <= 10; d++) {
+    const task = student.days[d]?.noor;
+    const stamp = getNoorReviewStamp(task);
+    if (!task || !stamp) continue;
+    if (seenByDay[d] === stamp) continue;
+
+    list.push({
+      day: d,
+      status: task.status,
+      evaluation: task.spellingEvaluation,
+      reviewDecision: task.reviewDecision,
+      reviewedAt: stamp,
+      reviewedBy: task.reviewedBy,
+      teacherNote: task.teacherNote,
+      isThreeWay: Boolean(task.spellingEvaluation),
+    });
+  }
+  return list.sort((a, b) => b.day - a.day);
+}
+
 export const studentFirestoreService = createStudentFirestoreService();

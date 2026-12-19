@@ -50,38 +50,51 @@ test('2. spelling-video Netlify function authoritatively enforces day access and
     ['sup_uid_1', { active: true, role: 'supervisor', staffId: 'sup_main' }],
   ]);
 
-  const fakeSettingsStore = {
-    maxOpenDay: 2,
-    openedDays: [1, 2],
-  };
+  const fakeSettingsStore = new Map<string, Record<string, unknown>>([
+    ['academy', { openedDays: [1, 2], updatedAt: '2026-12-18T00:00:00.000Z', updatedByName: 'أ. رقية أحمد' }],
+  ]);
+
+  const makeRef = (col: string, id: string) => ({
+    col,
+    id,
+    async get() {
+      if (col === 'users') {
+        const data = fakeUsersStore.get(id);
+        return { exists: data !== undefined, data: () => (data ? structuredClone(data) : undefined) };
+      }
+      if (col === 'academySettings') {
+        const data = fakeSettingsStore.get(id);
+        return { exists: data !== undefined, data: () => (data ? structuredClone(data) : undefined) };
+      }
+      throw new Error(`Unexpected collection ${col}`);
+    },
+  });
 
   const fakeDb = {
     collection(col: string) {
-      if (col === 'users') {
-        return {
-          doc(uid: string) {
-            return {
-              async get() {
-                const data = fakeUsersStore.get(uid);
-                return { exists: data !== undefined, data: () => data };
-              },
-            };
-          },
-        };
+      return {
+        doc(id: string) {
+          return makeRef(col, id);
+        },
+      };
+    },
+    async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+      const stagedSets: Array<{ col: string; id: string; data: Record<string, unknown> }> = [];
+      const tx = {
+        async get(ref: { col: string; id: string; get: () => Promise<unknown> }) {
+          return ref.get();
+        },
+        set(ref: { col: string; id: string }, data: Record<string, unknown>) {
+          stagedSets.push({ col: ref.col, id: ref.id, data: structuredClone(data) });
+        },
+      };
+      const result = await fn(tx);
+      for (const item of stagedSets) {
+        if (item.col === 'academySettings') {
+          fakeSettingsStore.set(item.id, item.data);
+        }
       }
-      if (col === 'academySettings') {
-        return {
-          doc(id: string) {
-            assert.equal(id, 'spelling');
-            return {
-              async get() {
-                return { exists: true, data: () => fakeSettingsStore };
-              },
-            };
-          },
-        };
-      }
-      throw new Error(`Unexpected collection ${col}`);
+      return result;
     },
   };
 
@@ -109,7 +122,7 @@ test('2. spelling-video Netlify function authoritatively enforces day access and
       body: JSON.stringify(body),
     });
 
-  // A) Student requesting open day (Day 2 <= maxOpenDay 2) -> success & returns ONLY requested day URL
+  // A) Student requesting open day (Day 2 in openedDays [1, 2]) -> success & returns ONLY requested day URL
   const resOpen = await handler(makeReq('student_token', { day: 2 }));
   assert.equal(resOpen.status, 200);
   const dataOpen = await resOpen.json() as any;
@@ -117,18 +130,26 @@ test('2. spelling-video Netlify function authoritatively enforces day access and
   assert.equal(dataOpen.googleDriveVideoUrl, SECURE_SPELLING_VIDEOS[2]);
   assert.equal(Object.keys(dataOpen).length, 2, 'Response must contain ONLY day and googleDriveVideoUrl');
 
-  // B) Student requesting locked day (Day 5 > maxOpenDay 2) -> 403 Forbidden
+  // B) Student requesting locked day (Day 5 not in openedDays [1, 2]) -> 403 Forbidden
   const resLocked = await handler(makeReq('student_token', { day: 5 }));
   assert.equal(resLocked.status, 403);
   const dataLocked = await resLocked.json() as any;
   assert.ok(dataLocked.error);
 
-  // C) Supervisor requesting locked day (Day 5 > maxOpenDay 2) -> success (preview allowed)
+  // C) Supervisor requesting locked day (Day 5 not in openedDays [1, 2]) -> success (preview allowed)
   const resSup = await handler(makeReq('supervisor_token', { day: 5 }));
   assert.equal(resSup.status, 200);
   const dataSup = await resSup.json() as any;
   assert.equal(dataSup.day, 5);
   assert.equal(dataSup.googleDriveVideoUrl, SECURE_SPELLING_VIDEOS[5]);
+
+  // D) Lazy migration works if only legacy academySettings/spelling exists
+  fakeSettingsStore.clear();
+  fakeSettingsStore.set('spelling', { maxOpenDay: 1, openedDays: [1] });
+  const resMigOpen = await handler(makeReq('student_token', { day: 1 }));
+  assert.equal(resMigOpen.status, 200);
+  assert.deepEqual(fakeSettingsStore.get('academy')?.openedDays, [1]);
+  assert.equal((await handler(makeReq('student_token', { day: 2 }))).status, 403);
 });
 
 test('3. SpellingLessonView fetches secure video URL via apiClientService and renders successfully', async () => {
@@ -146,7 +167,8 @@ test('3. SpellingLessonView fetches secure video URL via apiClientService and re
     React.createElement(SpellingLessonView, {
       student,
       initialDay: 2,
-      spellingSettings: { maxOpenDay: 2, openedDays: [1, 2], updatedAt: null, updatedByName: null },
+      academySettings: { openedDays: [1, 2], updatedAt: null, updatedByName: null },
+      academySettingsLoaded: true,
       apiClientService: mockApiClient as any,
       onClose: () => undefined,
     })

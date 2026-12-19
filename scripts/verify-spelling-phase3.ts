@@ -1386,12 +1386,12 @@ test('Test 11: Existing 4 core subjects (Quran, Noor, English, Math) stars and 4
   const homeHtml = renderToStaticMarkup(
     React.createElement(ClassroomHomeView, {
       student: s,
-      spellingSettings: {
-        maxOpenDay: 1,
+      academySettings: {
         openedDays: [1],
         updatedAt: '2026-12-15T00:00:00.000Z',
         updatedByName: 'أ. رقية أحمد',
       },
+      academySettingsLoaded: true,
       onUpdateAvatar: async () => undefined,
       onSelectDay: async () => undefined,
       onSubmitAutoTask: async () => ({
@@ -1539,12 +1539,12 @@ test('Test 12: Completing or mastering Day 1 does NOT auto-unlock Day 2; closed 
   const html = renderToStaticMarkup(
     React.createElement(SpellingLessonView, {
       student: makeStudent('1001', 'honey'),
-      spellingSettings: {
-        maxOpenDay: 1,
+      academySettings: {
         openedDays: [1],
         updatedAt: '2026-12-15T00:00:00Z',
         updatedByName: 'أ. رقية أحمد',
       },
+      academySettingsLoaded: true,
       onClose: () => undefined,
     })
   );

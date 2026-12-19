@@ -456,6 +456,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
             ) : (
               <HoneyEnglishLessonView
                 student={{ ...student, currentDay: previewDay }}
+                isSupervisorPreview={true}
                 onSelectDay={() => undefined}
                 onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
                 onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
@@ -468,6 +469,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                 student={{ ...student, currentDay: previewDay }}
                 classroomId={student.classroomId}
                 dayIndex={previewDay}
+                isSupervisorPreview={true}
                 onSelectDay={() => undefined}
                 onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
                 onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
@@ -477,6 +479,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                 student={{ ...student, currentDay: previewDay }}
                 classroomId={student.classroomId === 'ocean' ? 'ocean' : 'honey'}
                 dayIndex={previewDay}
+                isSupervisorPreview={true}
                 onSelectDay={() => undefined}
                 onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
                 onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
@@ -500,6 +503,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
             <BuildingActivityModal
               buildingId={previewSubject === 'quran' ? 'dome_of_light' : 'reading_house'}
               student={{ ...student, currentDay: previewDay }}
+              isSupervisorPreview={true}
               onUpdateAvatar={() => undefined}
               onSubmitAutoTask={async () => ({ approved: false, score: 0, starsAwarded: 0, totalStars: student.stars, feedback: 'معاينة إشرافية' })}
               onSubmitManualTask={async () => ({ submitted: false, status: 'pending_review', starsAwarded: 0, totalStars: student.stars, awardedTier: 0, masteryVerified: false, alreadySubmitted: false, rewardMeaning: '', feedback: 'معاينة إشرافية' })}

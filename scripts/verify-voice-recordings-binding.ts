@@ -395,9 +395,17 @@ test('5. Directive phrase buttons and voice testing drawer are removed from chil
   assert.ok(!tasksModalHtml.includes('الاستعداد للتعلم'));
   assert.ok(!tasksModalHtml.includes('استمع لتهنئة إكمال الدرس'));
 
+  const openDay1Settings = {
+    openedDays: [1],
+    updatedAt: '2026-12-18T00:00:00.000Z',
+    updatedByName: 'أ. رقية أحمد',
+  };
+
   const honeyHtml = renderToStaticMarkup(
     React.createElement(HoneyEnglishLessonView, {
       student: makeStudent('honey', 1),
+      academySettings: openDay1Settings,
+      academySettingsLoaded: true,
       onSelectDay: noopAsync,
       onSubmitAutoTask: noopAuto,
       onClose: () => undefined,
@@ -413,6 +421,8 @@ test('5. Directive phrase buttons and voice testing drawer are removed from chil
       student: makeStudent('honey', 1),
       classroomId: 'honey',
       dayIndex: 1,
+      academySettings: openDay1Settings,
+      academySettingsLoaded: true,
       onSelectDay: noopAsync,
       onClose: () => undefined,
     })
@@ -424,6 +434,8 @@ test('5. Directive phrase buttons and voice testing drawer are removed from chil
       student: makeStudent('fun', 1),
       classroomId: 'fun',
       dayIndex: 1,
+      academySettings: openDay1Settings,
+      academySettingsLoaded: true,
       onSelectDay: noopAsync,
       onClose: () => undefined,
     })
@@ -434,6 +446,8 @@ test('5. Directive phrase buttons and voice testing drawer are removed from chil
     React.createElement(BuildingActivityModal, {
       buildingId: 'dome_of_light',
       student: makeStudent('honey', 1),
+      academySettings: openDay1Settings,
+      academySettingsLoaded: true,
       onUpdateAvatar: noopAsync,
       onSubmitAutoTask: noopAuto,
       onSubmitManualTask: noopManual,
@@ -465,7 +479,8 @@ test('5. Directive phrase buttons and voice testing drawer are removed from chil
     React.createElement(SpellingLessonView, {
       student: studentCompleted,
       initialDay: 1,
-      unlockedDays: [1],
+      academySettings: openDay1Settings,
+      academySettingsLoaded: true,
       onClose: () => undefined,
     })
   );

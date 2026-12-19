@@ -583,3 +583,13 @@ export interface OpenSpellingDayResponse {
   updatedAt: string | null;
   updatedByName: string | null;
 }
+
+export interface SupervisorAcademyDaysResponse {
+  success: boolean;
+  action: 'open_day' | 'close_day' | 'get_status';
+  day?: number;
+  openedDays: number[];
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+

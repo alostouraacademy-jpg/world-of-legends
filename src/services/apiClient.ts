@@ -4,9 +4,9 @@ import type {
   EnglishAutoAnswerPayload,
   Gender,
   MathAutoAnswerPayload,
-  OpenSpellingDayResponse,
   SpellingEvaluation,
   SpellingReviewDecision,
+  SupervisorAcademyDaysResponse,
   TaskStatus,
 } from '../types/academy';
 import {
@@ -720,11 +720,11 @@ export function createApiClient(deps: ApiClientDeps = {}) {
       });
     },
 
-    openSpellingDayBySupervisor(payload: {
+    openAcademyDay(payload: {
       day: number;
-    }): Promise<OpenSpellingDayResponse> {
-      return request<OpenSpellingDayResponse>({
-        path: '/supervisor-spelling-days',
+    }): Promise<SupervisorAcademyDaysResponse> {
+      return request<SupervisorAcademyDaysResponse>({
+        path: '/supervisor-academy-days',
         requiresAuth: true,
         jsonBody: {
           action: 'open_day',
@@ -732,6 +732,30 @@ export function createApiClient(deps: ApiClientDeps = {}) {
         },
       });
     },
+
+    closeAcademyDay(payload: {
+      day: number;
+    }): Promise<SupervisorAcademyDaysResponse> {
+      return request<SupervisorAcademyDaysResponse>({
+        path: '/supervisor-academy-days',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'close_day',
+          day: payload.day,
+        },
+      });
+    },
+
+    getAcademyDays(): Promise<SupervisorAcademyDaysResponse> {
+      return request<SupervisorAcademyDaysResponse>({
+        path: '/supervisor-academy-days',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'get_status',
+        },
+      });
+    },
+
 
     getSpellingVideoUrl(day: number): Promise<{ day: number; googleDriveVideoUrl: string }> {
       return request<{ day: number; googleDriveVideoUrl: string }>({

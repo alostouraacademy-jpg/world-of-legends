@@ -18,6 +18,7 @@ import {
   TaskStatus,
   TeacherUserSummary,
 } from '../types/academy';
+import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
 import { apiClient, type TaskReviewResponse } from './apiClient';
 import { createEmptyDaysMap } from './authSessionService';
 import { getFirebaseDb } from './firebaseClient';
@@ -956,7 +957,7 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
         );
       }
 
-      if (subjectId === 'spelling') {
+      if (usesThreeWayEvaluation(subjectId, student.classroomId, day)) {
         if (
           decision !== 'mastered' &&
           decision !== 'needs_practice' &&
@@ -964,19 +965,24 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
         ) {
           throw new StaffFirestoreError(
             'INVALID_DECISION',
-            'قرار التقييم لمادة التهجي يجب أن يكون: متقن، يحتاج تدريبًا، أو إعادة التسجيل.'
+            subjectId === 'spelling'
+              ? 'قرار التقييم لمادة التهجي يجب أن يكون: متقن، يحتاج تدريبًا، أو إعادة التسجيل.'
+              : 'قرار التقييم المسموح لليوم الأول في نور البيان للصغرى هو: متقن، يحتاج تدريبًا، أو إعادة التسجيل.'
           );
         }
         return await doReviewStudentTask({
           studentId: student.id,
           day,
-          subjectId: 'spelling',
+          subjectId: subjectId === 'spelling' ? 'spelling' : 'noor',
           decision,
           teacherNote: cleanedNote || undefined,
         });
       }
 
-      if (decision !== 'approve' && decision !== 'return_for_review') {
+      if (
+        subjectId === 'spelling' ||
+        (decision !== 'approve' && decision !== 'return_for_review')
+      ) {
         throw new StaffFirestoreError(
           'INVALID_DECISION',
           'قرار المراجعة المسموح هو الاعتماد أو الإعادة للمراجعة فقط.'

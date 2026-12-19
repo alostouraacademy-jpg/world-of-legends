@@ -8,7 +8,11 @@ import type { Firestore } from 'firebase/firestore';
 import { ClassroomHomeView } from '../src/components/ClassroomHomeView.tsx';
 import { SpellingLessonView } from '../src/components/SpellingLessonView.tsx';
 import {
-  DEFAULT_SPELLING_ACCESS_SETTINGS,
+  DEFAULT_ACADEMY_ACCESS_SETTINGS,
+  classifyAcademySettingsError,
+  type AcademyAccessSettings,
+} from '../src/services/academySettingsService.ts';
+import {
   classifySpellingSettingsError,
   createSpellingSettingsService,
   type SpellingSettingsSyncError,
@@ -53,16 +57,18 @@ function makeStudent(classroomId: ClassroomId, currentDay = 1): StudentRecord {
 const noopAsync = async () => undefined;
 
 function renderHome(params: {
-  spellingSettings: SpellingAccessSettings;
-  spellingSettingsError?: string | null;
-  onRetrySpellingSettings?: () => void;
+  academySettings: AcademyAccessSettings;
+  academySettingsLoaded?: boolean;
+  academySettingsError?: string | null;
+  onRetryAcademySettings?: () => void;
 }) {
   return renderToStaticMarkup(
     React.createElement(ClassroomHomeView, {
       student: makeStudent('honey', 2),
-      spellingSettings: params.spellingSettings,
-      spellingSettingsError: params.spellingSettingsError,
-      onRetrySpellingSettings: params.onRetrySpellingSettings,
+      academySettings: params.academySettings,
+      academySettingsLoaded: params.academySettingsLoaded ?? true,
+      academySettingsError: params.academySettingsError,
+      onRetryAcademySettings: params.onRetryAcademySettings,
       onUpdateAvatar: noopAsync,
       onSelectDay: noopAsync,
       onSubmitAutoTask: async () => ({
@@ -218,26 +224,25 @@ test('spellingSettingsService surfaces onSnapshot errors and config errors inste
   assert.deepEqual(successEvents[1].openedDays, [1, 2]);
 });
 
-test('App.tsx handles spellingSettingsService errors without silent swallowing and gates student view safely', () => {
+test('App.tsx handles academySettingsService errors without silent swallowing and gates student view safely', () => {
   const appSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/App.tsx'),
     'utf8'
   );
-  assert.ok(appSrc.includes('spellingSettingsLoaded'));
-  assert.ok(appSrc.includes('spellingSettingsError'));
-  assert.ok(appSrc.includes('spellingSettingsRetrySeq'));
-  assert.ok(appSrc.includes('handleRetrySpellingSettings'));
-  assert.ok(appSrc.includes('safeStudentSpellingSettings'));
+  assert.ok(appSrc.includes('academySettingsLoaded'));
+  assert.ok(appSrc.includes('academySettingsError'));
+  assert.ok(appSrc.includes('academySettingsRetrySeq'));
+  assert.ok(appSrc.includes('handleRetryAcademySettings'));
+  assert.ok(appSrc.includes('safeStudentAcademySettings'));
   assert.ok(!appSrc.includes('onError: () => {'));
 });
 
 test('Student UI keeps all Spelling days closed and displays error + retry when Firestore fails', () => {
-  const permErr = classifySpellingSettingsError({
+  const permErr = classifyAcademySettingsError({
     code: 'permission-denied',
   }).message;
 
-  const staleOpenSettings: SpellingAccessSettings = {
-    maxOpenDay: 3,
+  const staleOpenSettings: AcademyAccessSettings = {
     openedDays: [1, 2, 3],
     updatedAt: '2026-12-18T00:00:00.000Z',
     updatedByName: 'أ. رقية أحمد',
@@ -245,41 +250,44 @@ test('Student UI keeps all Spelling days closed and displays error + retry when 
 
   // ClassroomHomeView hides open-day claim and displays retry banner on error
   const errorHomeHtml = renderHome({
-    spellingSettings: staleOpenSettings,
-    spellingSettingsError: permErr,
-    onRetrySpellingSettings: () => undefined,
+    academySettings: staleOpenSettings,
+    academySettingsLoaded: true,
+    academySettingsError: permErr,
+    onRetryAcademySettings: () => undefined,
   });
-  assert.ok(!errorHomeHtml.includes('متاح حتى اليوم'));
+  assert.ok(!errorHomeHtml.includes('الأيام المفتوحة الآن:'));
   assert.ok(errorHomeHtml.includes('تعذر التحقق من حالة الفتح'));
-  assert.ok(errorHomeHtml.includes('data-spelling-settings-error-banner="true"'));
-  assert.ok(errorHomeHtml.includes('data-spelling-settings-retry="true"'));
+  assert.ok(errorHomeHtml.includes('data-academy-settings-status="error"'));
+  assert.ok(errorHomeHtml.includes('data-academy-settings-retry="true"'));
   assert.ok(errorHomeHtml.includes('إعادة المحاولة'));
   assert.ok(errorHomeHtml.includes('permission-denied'));
 
   // ClassroomHomeView normal state still displays open status with no error banner
   const okHomeHtml = renderHome({
-    spellingSettings: {
+    academySettings: {
       ...staleOpenSettings,
-      maxOpenDay: 1,
       openedDays: [1],
     },
-    spellingSettingsError: null,
+    academySettingsLoaded: true,
+    academySettingsError: null,
   });
-  assert.ok(okHomeHtml.includes('متاح حتى اليوم ١ من ١٠'));
-  assert.ok(!okHomeHtml.includes('data-spelling-settings-error-banner="true"'));
+  assert.ok(okHomeHtml.includes('الأيام المفتوحة الآن: ١'));
+  assert.ok(!okHomeHtml.includes('data-academy-settings-status="error"'));
 
   // SpellingLessonView keeps all 10 days locked and renders error alert with retry
   const errorLessonHtml = renderToStaticMarkup(
     React.createElement(SpellingLessonView, {
       student: makeStudent('ocean', 2),
-      spellingSettings: staleOpenSettings,
-      spellingSettingsError: permErr,
-      onRetrySpellingSettings: () => undefined,
+      academySettings: staleOpenSettings,
+      academySettingsLoaded: true,
+      academySettingsError: permErr,
+      onRetryAcademySettings: () => undefined,
       onClose: () => undefined,
     })
   );
   assert.ok(errorLessonHtml.includes('data-spelling-settings-error="true"'));
   assert.ok(errorLessonHtml.includes('data-spelling-settings-retry="true"'));
+  assert.ok(errorLessonHtml.includes('data-academy-settings-retry="true"'));
   assert.ok(errorLessonHtml.includes('إعادة المحاولة'));
   assert.ok(!errorLessonHtml.includes('data-spelling-slide="video"'));
   assert.ok(!errorLessonHtml.includes('<iframe'));
@@ -290,12 +298,13 @@ test('Student UI keeps all Spelling days closed and displays error + retry when 
     );
   }
 
-  // Normal locked state (no error, maxOpenDay = 0) renders standard locked card without error alert
+  // Normal locked state (no error, openedDays = []) renders standard locked card without error alert
   const normalLockedHtml = renderToStaticMarkup(
     React.createElement(SpellingLessonView, {
       student: makeStudent('ocean', 1),
-      spellingSettings: DEFAULT_SPELLING_ACCESS_SETTINGS,
-      spellingSettingsError: null,
+      academySettings: DEFAULT_ACADEMY_ACCESS_SETTINGS,
+      academySettingsLoaded: true,
+      academySettingsError: null,
       onClose: () => undefined,
     })
   );

@@ -114,6 +114,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [rowFeedbackMap, setRowFeedbackMap] = useState<
+    Record<string, { type: 'success' | 'error'; message: string }>
+  >({});
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
   const [playbackState, setPlaybackState] = useState<CloudPlaybackState>(() =>
     recordingService.getPlaybackState()
@@ -238,6 +241,12 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     const rowKey = `${student.id}_${selectedDay}_${activeSubject}_${decision}`;
 
     setActionFeedback(null);
+    setRowFeedbackMap((prev) => {
+      if (!(noteKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[noteKey];
+      return next;
+    });
     setSubmittingKey(rowKey);
     try {
       await onReviewTask(
@@ -247,23 +256,44 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         decision,
         noteToSend || undefined
       );
+      const successMessage =
+        decision === 'approve'
+          ? `تم اعتماد واجب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`
+          : decision === 'return_for_review'
+          ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
+          : `تم حفظ تقييم (${getReviewDecisionArabicLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`;
       setActionFeedback({
         type: 'success',
-        message:
-          decision === 'approve'
-            ? `تم اعتماد واجب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`
-            : decision === 'return_for_review'
-            ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
-            : `تم حفظ تقييم (${getReviewDecisionArabicLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[activeSubject].name} (اليوم ${toArabicDigits(selectedDay)}).`,
+        message: successMessage,
       });
+      setRowFeedbackMap((prev) => ({
+        ...prev,
+        [noteKey]: {
+          type: 'success',
+          message:
+            decision === 'approve'
+              ? 'تم حفظ الاعتماد بنجاح.'
+              : decision === 'return_for_review'
+              ? 'تمت إعادة الواجب للمراجعة بنجاح.'
+              : `تم حفظ (${getReviewDecisionArabicLabel(decision)}) بنجاح.`,
+        },
+      }));
     } catch (err) {
+      const errorMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر حفظ قرار المراجعة، يرجى المحاولة مرة أخرى.';
       setActionFeedback({
         type: 'error',
-        message:
-          err instanceof Error && err.message
-            ? err.message
-            : 'تعذر حفظ قرار المراجعة، يرجى المحاولة مرة أخرى.',
+        message: errorMessage,
       });
+      setRowFeedbackMap((prev) => ({
+        ...prev,
+        [noteKey]: {
+          type: 'error',
+          message: errorMessage,
+        },
+      }));
     } finally {
       setSubmittingKey(null);
     }
@@ -913,6 +943,28 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                         )}
                                         إعادة للمراجعة
                                       </button>
+                                    </div>
+                                  )}
+                                  {rowFeedbackMap[noteKey] && (
+                                    <div
+                                      role={
+                                        rowFeedbackMap[noteKey].type === 'error'
+                                          ? 'alert'
+                                          : 'status'
+                                      }
+                                      data-row-feedback={rowFeedbackMap[noteKey].type}
+                                      className={`mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-start gap-1.5 max-w-[220px] ${
+                                        rowFeedbackMap[noteKey].type === 'error'
+                                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                      }`}
+                                    >
+                                      {rowFeedbackMap[noteKey].type === 'error' ? (
+                                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                      ) : (
+                                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                      )}
+                                      <span>{rowFeedbackMap[noteKey].message}</span>
                                     </div>
                                   )}
                                 </td>

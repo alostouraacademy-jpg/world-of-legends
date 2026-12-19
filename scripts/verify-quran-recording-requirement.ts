@@ -15,7 +15,15 @@ function createFakeAdminDb(initialCollections: {
   users?: Record<string, StoredDoc>;
   students?: Record<string, StoredDoc>;
   submissions?: Record<string, StoredDoc>;
+  academySettings?: Record<string, StoredDoc>;
 }) {
+  const defaultAcademySettings: Record<string, StoredDoc> = {
+    academy: {
+      openedDays: [1, 6],
+      updatedAt: '2026-12-15T00:00:00.000Z',
+      updatedByName: 'أ. رقية أحمد',
+    },
+  };
   const store = new Map<string, Map<string, StoredDoc>>([
     ['users', new Map(Object.entries(structuredClone(initialCollections.users ?? {})))],
     [
@@ -26,6 +34,14 @@ function createFakeAdminDb(initialCollections: {
       'submissions',
       new Map(
         Object.entries(structuredClone(initialCollections.submissions ?? {}))
+      ),
+    ],
+    [
+      'academySettings',
+      new Map(
+        Object.entries(
+          structuredClone(initialCollections.academySettings ?? defaultAcademySettings)
+        )
       ),
     ],
   ]);
@@ -765,4 +781,19 @@ test('8. Other subjects (Noor, English, Math) remain completely unaffected', asy
   if (englishRes.valid) {
     assert.equal(englishRes.correct, true);
   }
+
+  // Closed day (Day 3 not in openedDays [1, 6]) is rejected with 403 and zero writes
+  const writesBeforeClosed = fakeDb.getWriteCount();
+  const closedDayRes = await handler(
+    makePostRequest({
+      day: 3,
+      subjectId: 'noor',
+      submission: {
+        confirmedComplete: true,
+        tappedSyllables: [0, 1, 2],
+      },
+    })
+  );
+  assert.equal(closedDayRes.status, 403);
+  assert.equal(fakeDb.getWriteCount(), writesBeforeClosed);
 });

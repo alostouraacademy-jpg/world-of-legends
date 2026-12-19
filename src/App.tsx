@@ -39,9 +39,11 @@ import {
 } from './services/recordingService';
 import { staffFirestoreService } from './services/staffFirestoreService';
 import {
-  DEFAULT_SPELLING_ACCESS_SETTINGS,
-  spellingSettingsService,
-} from './services/spellingSettingsService';
+  DEFAULT_ACADEMY_ACCESS_SETTINGS,
+  academySettingsService,
+  isAcademyDayOpen,
+  type AcademyAccessSettings,
+} from './services/academySettingsService';
 import {
   inspectLegacyLocalStudentConflict,
   studentFirestoreService,
@@ -50,8 +52,6 @@ import {
   AvatarConfig,
   EnglishAutoAnswerPayload,
   MathAutoAnswerPayload,
-  OpenSpellingDayResponse,
-  SpellingAccessSettings,
   SpellingReviewDecision,
   StaffSessionReviewEvent,
   StudentRecord,
@@ -96,16 +96,16 @@ export default function App() {
   const [sessionReviewEvents, setSessionReviewEvents] = useState<
     StaffSessionReviewEvent[]
   >([]);
-  const [spellingSettings, setSpellingSettings] =
-    useState<SpellingAccessSettings>(() => ({
-      ...DEFAULT_SPELLING_ACCESS_SETTINGS,
+  const [academySettings, setAcademySettings] =
+    useState<AcademyAccessSettings>(() => ({
+      ...DEFAULT_ACADEMY_ACCESS_SETTINGS,
       openedDays: [],
     }));
-  const [spellingSettingsLoaded, setSpellingSettingsLoaded] = useState(false);
-  const [spellingSettingsError, setSpellingSettingsError] = useState<string | null>(
+  const [academySettingsLoaded, setAcademySettingsLoaded] = useState(false);
+  const [academySettingsError, setAcademySettingsError] = useState<string | null>(
     null
   );
-  const [spellingSettingsRetrySeq, setSpellingSettingsRetrySeq] = useState(0);
+  const [academySettingsRetrySeq, setAcademySettingsRetrySeq] = useState(0);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const conflictCheckedStudentIdRef = useRef<string | null>(null);
   const autoSubmitInFlightRef = useRef<
@@ -187,9 +187,9 @@ export default function App() {
         setStudentSyncReady(false);
         setLegacyConflictMessage(null);
         conflictCheckedStudentIdRef.current = null;
-        setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
-        setSpellingSettingsLoaded(false);
-        setSpellingSettingsError(null);
+        setAcademySettings({ ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] });
+        setAcademySettingsLoaded(false);
+        setAcademySettingsError(null);
         resetStaffDashboardState();
         setAuthState(nextState);
       }
@@ -207,9 +207,9 @@ export default function App() {
       setStudentSyncReady(false);
       setLegacyConflictMessage(null);
       conflictCheckedStudentIdRef.current = null;
-      setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
-      setSpellingSettingsLoaded(false);
-      setSpellingSettingsError(null);
+      setAcademySettings({ ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] });
+      setAcademySettingsLoaded(false);
+      setAcademySettingsError(null);
       resetStaffDashboardState();
       setStorageWarning(null);
       setAuthState({ status: 'unauthenticated', error: reason });
@@ -338,22 +338,22 @@ export default function App() {
       return;
     }
 
-    setSpellingSettingsLoaded(false);
-    setSpellingSettingsError(null);
+    setAcademySettingsLoaded(false);
+    setAcademySettingsError(null);
 
-    const unsubscribe = spellingSettingsService.subscribeToSpellingAccessSettings({
+    const unsubscribe = academySettingsService.subscribeToAcademyAccessSettings({
       onData: (nextSettings) => {
-        setSpellingSettings(nextSettings);
-        setSpellingSettingsLoaded(true);
-        setSpellingSettingsError(null);
+        setAcademySettings(nextSettings);
+        setAcademySettingsLoaded(true);
+        setAcademySettingsError(null);
       },
       onError: (message) => {
-        // Enforce safe closed default (maxOpenDay = 0) and expose explicit error + retry
-        setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
-        setSpellingSettingsLoaded(false);
-        setSpellingSettingsError(
+        // Enforce safe closed default (openedDays = []) and expose explicit error + retry
+        setAcademySettings({ ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] });
+        setAcademySettingsLoaded(false);
+        setAcademySettingsError(
           message ||
-            'تعذر تحميل حالة فتح أيام التهجي من السحابة. يرجى إعادة المحاولة.'
+            'تعذر تحميل حالة فتح الأيام الدراسية من السحابة. يرجى إعادة المحاولة.'
         );
       },
     });
@@ -361,13 +361,13 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [isAuthenticatedUser, authenticatedUid, spellingSettingsRetrySeq]);
+  }, [isAuthenticatedUser, authenticatedUid, academySettingsRetrySeq]);
 
-  const handleRetrySpellingSettings = useCallback(() => {
-    setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
-    setSpellingSettingsLoaded(false);
-    setSpellingSettingsError(null);
-    setSpellingSettingsRetrySeq((prev) => prev + 1);
+  const handleRetryAcademySettings = useCallback(() => {
+    setAcademySettings({ ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] });
+    setAcademySettingsLoaded(false);
+    setAcademySettingsError(null);
+    setAcademySettingsRetrySeq((prev) => prev + 1);
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -378,9 +378,9 @@ export default function App() {
     setStudentSyncReady(false);
     setLegacyConflictMessage(null);
     conflictCheckedStudentIdRef.current = null;
-    setSpellingSettings({ ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] });
-    setSpellingSettingsLoaded(false);
-    setSpellingSettingsError(null);
+    setAcademySettings({ ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] });
+    setAcademySettingsLoaded(false);
+    setAcademySettingsError(null);
     resetStaffDashboardState();
     setStorageWarning(null);
     setAuthState({ status: 'unauthenticated' });
@@ -431,6 +431,14 @@ export default function App() {
         return;
       }
       const clamped = Math.max(1, Math.min(10, Math.round(day)));
+      // Strictly reject switching to any day not confirmed open in academySettings/academy.openedDays
+      if (
+        !academySettingsLoaded ||
+        Boolean(academySettingsError) ||
+        !isAcademyDayOpen(clamped, academySettings)
+      ) {
+        return;
+      }
       const studentId = authState.session.student.id;
       const previousDay = activeStudent?.currentDay;
 
@@ -457,7 +465,13 @@ export default function App() {
         );
       }
     },
-    [authState, activeStudent?.currentDay]
+    [
+      authState,
+      activeStudent?.currentDay,
+      academySettings,
+      academySettingsLoaded,
+      academySettingsError,
+    ]
   );
 
   const handleStudentSubmitAutoTask = useCallback(
@@ -474,6 +488,13 @@ export default function App() {
           ? activeStudent
           : authState.session.student;
       const targetDay = currentStudent.currentDay;
+      if (
+        !academySettingsLoaded ||
+        Boolean(academySettingsError) ||
+        !isAcademyDayOpen(targetDay, academySettings)
+      ) {
+        throw new Error(`اليوم ${targetDay} مغلق حاليًا في الأكاديمية.`);
+      }
       const flightKey = `${currentStudent.id}:${targetDay}:${subjectId}`;
 
       // Deduplicate concurrent identical submissions (e.g., double-tap) without blocking retries after errors
@@ -544,7 +565,14 @@ export default function App() {
       autoSubmitInFlightRef.current.set(flightKey, runSubmission);
       return runSubmission;
     },
-    [authState, activeStudent, forceInvalidSessionLogout]
+    [
+      authState,
+      activeStudent,
+      forceInvalidSessionLogout,
+      academySettings,
+      academySettingsLoaded,
+      academySettingsError,
+    ]
   );
 
   const handleStudentSubmitManualTask = useCallback(
@@ -568,6 +596,13 @@ export default function App() {
         typeof dayOverride === 'number' && Number.isInteger(dayOverride)
           ? Math.max(1, Math.min(10, dayOverride))
           : currentStudent.currentDay;
+      if (
+        !academySettingsLoaded ||
+        Boolean(academySettingsError) ||
+        !isAcademyDayOpen(targetDay, academySettings)
+      ) {
+        throw new Error(`اليوم ${targetDay} مغلق حاليًا في الأكاديمية.`);
+      }
 
       try {
         const payload =
@@ -655,7 +690,14 @@ export default function App() {
         throw err;
       }
     },
-    [authState, activeStudent, forceInvalidSessionLogout]
+    [
+      authState,
+      activeStudent,
+      forceInvalidSessionLogout,
+      academySettings,
+      academySettingsLoaded,
+      academySettingsError,
+    ]
   );
 
   const handleStudentUploadRecording = useCallback(
@@ -673,6 +715,13 @@ export default function App() {
           ? activeStudent
           : authState.session.student;
       const targetDay = pending.day;
+      if (
+        !academySettingsLoaded ||
+        Boolean(academySettingsError) ||
+        !isAcademyDayOpen(targetDay, academySettings)
+      ) {
+        throw new Error(`اليوم ${targetDay} مغلق حاليًا في الأكاديمية.`);
+      }
 
       try {
         const res = await recordingService.uploadPendingRecording({
@@ -766,7 +815,14 @@ export default function App() {
         throw err;
       }
     },
-    [authState, activeStudent, forceInvalidSessionLogout]
+    [
+      authState,
+      activeStudent,
+      forceInvalidSessionLogout,
+      academySettings,
+      academySettingsLoaded,
+      academySettingsError,
+    ]
   );
 
   const handleStaffReviewTask = useCallback(
@@ -914,40 +970,6 @@ export default function App() {
     [authState, forceInvalidSessionLogout]
   );
 
-  const handleSupervisorOpenSpellingDay = useCallback(
-    async (day: number): Promise<OpenSpellingDayResponse> => {
-      if (
-        authState.status !== 'authenticated' ||
-        authState.session.role !== 'supervisor'
-      ) {
-        throw new Error('فتح أيام التهجي متاح للمشرفة العامة فقط.');
-      }
-
-      try {
-        const res = await apiClient.openSpellingDayBySupervisor({ day });
-        setSpellingSettings({
-          maxOpenDay: res.maxOpenDay,
-          openedDays: res.openedDays,
-          updatedAt: res.updatedAt,
-          updatedByName: res.updatedByName,
-        });
-        setSpellingSettingsLoaded(true);
-        setSpellingSettingsError(null);
-        return res;
-      } catch (err) {
-        if (isApiClientError(err)) {
-          if (err.status === 401) {
-            await forceInvalidSessionLogout(err.message);
-          } else if (err.status === 403) {
-            setStorageWarning(err.message);
-          }
-        }
-        throw err;
-      }
-    },
-    [authState, forceInvalidSessionLogout]
-  );
-
   const handleSupervisorSyncTeacherClaims = useCallback(
     async (staffId: string) => {
       if (
@@ -1066,10 +1088,10 @@ export default function App() {
         ? activeStudent
         : session.student;
 
-    const safeStudentSpellingSettings: SpellingAccessSettings =
-      spellingSettingsLoaded && !spellingSettingsError
-        ? spellingSettings
-        : { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] };
+    const safeStudentAcademySettings: AcademyAccessSettings =
+      academySettingsLoaded && !academySettingsError
+        ? academySettings
+        : { ...DEFAULT_ACADEMY_ACCESS_SETTINGS, openedDays: [] };
 
     return (
       <>
@@ -1078,9 +1100,10 @@ export default function App() {
         <ClassroomHomeView
           key={session.uid}
           student={studentToRender}
-          spellingSettings={safeStudentSpellingSettings}
-          spellingSettingsError={spellingSettingsError}
-          onRetrySpellingSettings={handleRetrySpellingSettings}
+          academySettings={safeStudentAcademySettings}
+          academySettingsLoaded={academySettingsLoaded}
+          academySettingsError={academySettingsError}
+          onRetryAcademySettings={handleRetryAcademySettings}
           onUpdateAvatar={handleStudentUpdateAvatar}
           onSelectDay={handleStudentSelectDay}
           onSubmitAutoTask={handleStudentSubmitAutoTask}
@@ -1104,8 +1127,7 @@ export default function App() {
           syncReady={staffSyncReady}
           syncError={staffSyncError}
           sessionReviewEvents={sessionReviewEvents}
-          spellingSettings={spellingSettings}
-          onOpenSpellingDay={handleSupervisorOpenSpellingDay}
+          academySettings={academySettings}
           onSyncTeacherClaims={handleSupervisorSyncTeacherClaims}
           onReviewTask={handleStaffReviewTask}
           onLogout={handleLogout}

@@ -48,6 +48,12 @@ import {
   toArabicNumberDisplay,
 } from './NumberOrderDragExercise';
 import { SlideLessonContainer } from './SlideLessonContainer';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 
 export function evaluateLocalMathExercisesPreview(
   _lesson: ClassroomMathDayLesson,
@@ -148,7 +154,8 @@ export const YOUNG_MATH_THEMES: Record<
   },
 };
 
-export interface YoungLearnersMathLessonViewProps {
+export interface YoungLearnersMathLessonViewProps
+  extends AcademyDayGateProps {
   student: StudentRecord;
   classroomId?: MathClassroomThemeId;
   teacher?: TeacherUserSummary;
@@ -278,10 +285,22 @@ export const YoungLearnersMathLessonView: React.FC<
   classroomId: explicitClassroomId,
   teacher,
   dayIndex: explicitDayIndex,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onSelectDay,
   onClose,
   onSubmitAutoTask,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
   const resolvedClassroomId: MathClassroomThemeId =
     student.classroomId === 'ocean'
       ? 'ocean'
@@ -295,6 +314,8 @@ export const YoungLearnersMathLessonView: React.FC<
     1,
     Math.min(10, Math.round(explicitDayIndex ?? (student.currentDay || 1)))
   );
+  const gateMode = getAcademyDayAccessMode(gateProps);
+  const isDayAllowed = isAcademyDayAccessAllowed(dayIndex, gateProps);
 
   const curriculum = useMemo(
     () => getMathCurriculumForClassroom(resolvedClassroomId),
@@ -537,6 +558,7 @@ export const YoungLearnersMathLessonView: React.FC<
   };
 
   const handleSubmit = async () => {
+    if (!isDayAllowed) return;
     if (submitInFlightRef.current || isSubmitting) return;
     if (!onSubmitAutoTask) return;
 
@@ -643,6 +665,7 @@ export const YoungLearnersMathLessonView: React.FC<
               (d) => {
                 const dLesson = getMathDayLesson(resolvedClassroomId, d);
                 const isSelected = d === activeDay;
+                const isDayOpen = isAcademyDayAccessAllowed(d, gateProps);
                 const dStatus = student.days[d]?.math?.status;
                 const done =
                   dStatus === 'auto_approved' || dStatus === 'teacher_approved';
@@ -654,23 +677,30 @@ export const YoungLearnersMathLessonView: React.FC<
                   <button
                     key={d}
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !isDayOpen}
+                    aria-disabled={!isDayOpen}
                     data-math-day={d}
+                    data-day-locked={!isDayOpen ? 'true' : 'false'}
                     onClick={() => {
-                      if (isSubmitting) return;
+                      if (isSubmitting || !isDayOpen) return;
                       setActiveDay(d);
                       void onSelectDay(d);
                     }}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 tabular-nums ${
-                      isSelected
-                        ? theme.dayBtnSelected
+                    className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
+                      !isDayOpen
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                        : isSelected
+                        ? `${theme.dayBtnSelected} cursor-pointer`
                         : done
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                        : theme.dayBtnIdle
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
+                        : `${theme.dayBtnIdle} cursor-pointer`
                     }`}
                   >
-                    اليوم {toArabicDigits(d)}: {label}
-                    {done ? ' ✓' : ''}
+                    {!isDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                    <span>
+                      اليوم {toArabicDigits(d)}: {label}
+                      {done ? ' ✓' : ''}
+                    </span>
                   </button>
                 );
               }
@@ -679,6 +709,18 @@ export const YoungLearnersMathLessonView: React.FC<
         </section>
 
         {/* Slide Lesson Container Container */}
+        {!isDayAllowed ? (
+          <div className="py-6">
+            <AcademyDayGateNotice
+              mode={gateMode}
+              day={dayIndex}
+              subjectLabelAr={`عالم الأرقام — ${theme.classroomLabelAr}`}
+              errorMessage={academySettingsError}
+              onRetry={onRetryAcademySettings}
+              onClose={onClose}
+            />
+          </div>
+        ) : (
         <div className="flex-1 flex flex-col relative min-h-[450px]">
           <SlideLessonContainer
             titleAr={theme.classroomLabelAr}
@@ -1322,6 +1364,7 @@ export const YoungLearnersMathLessonView: React.FC<
             )}
           </SlideLessonContainer>
         </div>
+        )}
       </main>
     </div>
   );

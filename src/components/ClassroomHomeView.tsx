@@ -57,7 +57,11 @@ import type {
   TaskProgress,
   TaskStatus,
 } from '../types/academy';
-import { DEFAULT_SPELLING_ACCESS_SETTINGS } from '../services/spellingSettingsService';
+import {
+  getOpenAcademyDays,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 import { BuildingActivityModal } from './BuildingActivityModal';
 import { DailyTasksModal } from './DailyTasksModal';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
@@ -72,10 +76,11 @@ import {
   isYoungLearnersNoorDay1,
 } from '../data/noorYoungLearnersDay1';
 import {
-  getUnseenNoorDay1Notification,
+  getUnseenNoorNotifications,
   getUnseenSpellingNotifications,
-  loadSeenNoorDay1ReviewStamp,
+  loadSeenNoorReviewsMap,
   loadSeenSpellingReviewsMap,
+  markNoorReviewSeen,
 } from '../services/studentFirestoreService';
 
 type NoorSubmissionPayload = Extract<
@@ -263,10 +268,13 @@ export const CLASSROOM_SUBJECT_BUTTONS: ClassroomSubjectButtonSpec[] = [
   },
 ];
 
-export interface ClassroomHomeViewProps {
+export interface ClassroomHomeViewProps extends AcademyDayGateProps {
   student: StudentRecord;
+  /** @deprecated Kept for backward compatibility; ignored operationally in favor of academySettings. */
   spellingSettings?: SpellingAccessSettings;
+  /** @deprecated Kept for backward compatibility; ignored operationally in favor of academySettingsError. */
   spellingSettingsError?: string | null;
+  /** @deprecated Kept for backward compatibility; ignored operationally in favor of onRetryAcademySettings. */
   onRetrySpellingSettings?: () => void;
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
   onSelectDay: (day: number) => void | Promise<void>;
@@ -567,9 +575,11 @@ function getRecordingStatusSummary(
 
 export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   student,
-  spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
-  spellingSettingsError = null,
-  onRetrySpellingSettings,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError = null,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onUpdateAvatar,
   onSelectDay,
   onSubmitAutoTask,
@@ -577,6 +587,19 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   onUploadRecording,
   onLogout,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
+  const isSettingsLoading =
+    academySettingsLoaded === false && !academySettingsError;
+  const hasSettingsError = Boolean(academySettingsError);
+  const openDays = getOpenAcademyDays(gateProps);
+  const hasAnyOpenDay = openDays.length > 0;
+
   const [activeBuilding, setActiveBuilding] = useState<BuildingId | null>(null);
   const [showSpellingLesson, setShowSpellingLesson] = useState(false);
   const [spellingInitialDay, setSpellingInitialDay] = useState<number | undefined>(
@@ -587,9 +610,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const [seenSpellingReviews, setSeenSpellingReviews] = useState<
     Record<number, string>
   >(() => loadSeenSpellingReviewsMap(student.id));
-  const [seenNoorDay1Stamp, setSeenNoorDay1Stamp] = useState<string | null>(() =>
-    loadSeenNoorDay1ReviewStamp(student.id)
-  );
+  const [seenNoorReviews, setSeenNoorReviews] = useState<
+    Record<number, string>
+  >(() => loadSeenNoorReviewsMap(student.id));
 
   useEffect(() => {
     setIsMuted(audioService.getMuted());
@@ -597,23 +620,40 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
   useEffect(() => {
     setSeenSpellingReviews(loadSeenSpellingReviewsMap(student.id));
-    setSeenNoorDay1Stamp(loadSeenNoorDay1ReviewStamp(student.id));
+    setSeenNoorReviews(loadSeenNoorReviewsMap(student.id));
   }, [student.id]);
 
   // Automatically resolved from authenticated student's classroomId only — never switchable
   const theme = getClassroomThemeConfig(student.classroomId);
-  const dayIndex = Math.max(1, Math.min(10, student.currentDay || 1));
+  const rawRequestedDay = Math.max(1, Math.min(10, student.currentDay || 1));
+  const isRequestedDayOpen = isAcademyDayAccessAllowed(rawRequestedDay, gateProps);
+  const effectiveDayIndex = isRequestedDayOpen
+    ? rawRequestedDay
+    : openDays.length > 0
+    ? openDays[openDays.length - 1]
+    : null;
+  const isActiveDayOpen = effectiveDayIndex !== null;
+  const dayIndex = effectiveDayIndex ?? rawRequestedDay;
+  const effectiveStudent: StudentRecord =
+    effectiveDayIndex !== null && effectiveDayIndex !== student.currentDay
+      ? { ...student, currentDay: effectiveDayIndex }
+      : student;
   const curriculum =
     TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   const dayTasks = student.days[dayIndex] || student.days[1];
+  const formatOpenDaysSummary = () =>
+    openDays.map((d) => toArabicDigits(d)).join('، ');
 
   const unseenSpellingNotifications = getUnseenSpellingNotifications(
     student,
     seenSpellingReviews
   );
-  const unseenNoorDay1Notification = getUnseenNoorDay1Notification(
+  const unseenNoorNotifications = getUnseenNoorNotifications(
     student,
-    seenNoorDay1Stamp
+    seenNoorReviews
+  );
+  const hasUnseenYoungLearnersNoorDay1 = unseenNoorNotifications.some((n) =>
+    isYoungLearnersNoorDay1(student.classroomId, n.day)
   );
 
   // Keep 4-core-subject progress counters strictly separate from Spelling
@@ -746,10 +786,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     const unseenMastered = unseenSpellingNotifications.find(
       (n) => n.evaluation === 'mastered'
     );
+    const unseenNoorApproved = unseenNoorNotifications.find(
+      (n) => n.evaluation === 'mastered' || n.status === 'teacher_approved'
+    );
     const unseenKey = unseenMastered
       ? `${student.id}:spelling:${unseenMastered.day}:${unseenMastered.reviewedAt}`
-      : unseenNoorDay1Notification?.evaluation === 'mastered'
-      ? `${student.id}:noor:1:${unseenNoorDay1Notification.reviewedAt}`
+      : unseenNoorApproved
+      ? `${student.id}:noor:${unseenNoorApproved.day}:${unseenNoorApproved.reviewedAt}`
       : null;
 
     if (unseenKey && !announcedSpellingApprovalKeysRef.current.has(unseenKey)) {
@@ -773,7 +816,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     dayTasks?.noor?.status,
     dayTasks?.quran?.status,
     unseenSpellingNotifications,
-    unseenNoorDay1Notification,
+    unseenNoorNotifications,
     isHomeScreenVisible,
   ]);
 
@@ -802,6 +845,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
   const handleOpenBuilding = (buildingId: BuildingId) => {
     if (buildingId === 'castle') return;
+    if (buildingId !== 'heroes_arena' && !isActiveDayOpen) return;
     audioService.playClick();
     setActiveBuilding(buildingId);
   };
@@ -943,6 +987,56 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           </div>
         </section>
 
+        {/* Central Academy Day Status Banner (Loading / Error / All Closed) */}
+        {(isSettingsLoading || hasSettingsError || !hasAnyOpenDay) && (
+          <div
+            role={hasSettingsError ? 'alert' : 'status'}
+            data-academy-settings-status={
+              isSettingsLoading
+                ? 'loading'
+                : hasSettingsError
+                ? 'error'
+                : 'all_closed'
+            }
+            className={`rounded-3xl border-2 px-5 py-4 flex flex-wrap items-center justify-between gap-3 ${
+              hasSettingsError
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : isSettingsLoading
+                ? 'bg-sky-50 border-sky-200 text-sky-900'
+                : 'bg-slate-50 border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="flex items-start gap-3 text-xs sm:text-sm font-bold leading-relaxed">
+              {hasSettingsError ? (
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              ) : isSettingsLoading ? (
+                <RefreshCw className="w-5 h-5 text-sky-600 shrink-0 mt-0.5 animate-spin" />
+              ) : (
+                <Lock className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+              )}
+              <div>
+                {isSettingsLoading
+                  ? 'جارٍ التحقق من حالة فتح الأيام الدراسية من السحابة...'
+                  : hasSettingsError
+                  ? academySettingsError ||
+                    'تعذر تحميل حالة فتح الأيام الدراسية حاليًا — تبقى جميع الدروس مغلقة احتياطيًا لحين إعادة الاتصال.'
+                  : 'جميع الأيام الدراسية مغلقة حاليًا بانتظار فتحها من المشرفة العامة. جميع نجومك وتسجيلاتك وتقييماتك محفوظة بأمان.'}
+              </div>
+            </div>
+            {hasSettingsError && onRetryAcademySettings && (
+              <button
+                type="button"
+                data-academy-settings-retry="true"
+                onClick={onRetryAcademySettings}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>إعادة المحاولة</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* 2. 10-Day Selector Strip */}
         <section
           aria-label="اختيار اليوم الدراسي"
@@ -953,13 +1047,20 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               الأيام التعليمية (١ – ١٠)
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              اختر اليوم لمتابعة دروسه وواجباته والتسجيلات الصوتية
+              {isSettingsLoading
+                ? 'جارٍ مزامنة الأيام المفتوحة من المشرفة العامة...'
+                : hasSettingsError
+                ? 'تبقى الأيام مغلقة مؤقتًا حتى يتم التحقق من الاتصال'
+                : hasAnyOpenDay
+                ? `الأيام المفتوحة الآن: ${formatOpenDaysSummary()}`
+                : 'لا توجد أيام مفتوحة حاليًا — بانتظار فتحها من المشرفة العامة'}
             </p>
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {TEN_DAY_CURRICULUM.map((d) => {
-              const isSelected = d.day === dayIndex;
+              const isDayOpen = isAcademyDayAccessAllowed(d.day, gateProps);
+              const isSelected = isDayOpen && d.day === effectiveDayIndex;
               const dTasks = student.days[d.day];
               const doneCount = dTasks
                 ? CORE_SUBJECT_IDS.filter((subjId) => {
@@ -971,18 +1072,28 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                 <button
                   key={d.day}
                   type="button"
+                  disabled={!isDayOpen}
+                  aria-disabled={!isDayOpen}
+                  data-home-day={d.day}
+                  data-day-locked={!isDayOpen ? 'true' : 'false'}
                   onClick={() => {
+                    if (!isDayOpen) return;
                     audioService.playClick();
                     void onSelectDay(d.day);
                   }}
                   aria-pressed={isSelected}
-                  className={`min-h-[46px] px-4 py-2 rounded-2xl border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
-                    isSelected
-                      ? theme.activeDayClass
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  className={`min-h-[46px] px-4 py-2 rounded-2xl border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
+                    !isDayOpen
+                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                      : isSelected
+                      ? `${theme.activeDayClass} cursor-pointer`
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer'
                   }`}
                 >
-                  اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+                  {!isDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                  <span>
+                    اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+                  </span>
                 </button>
               );
             })}
@@ -994,10 +1105,18 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
-                المواد الدراسية — اليوم {toArabicDigits(dayIndex)}
+                {isActiveDayOpen
+                  ? `المواد الدراسية — اليوم ${toArabicDigits(dayIndex)}`
+                  : 'المواد الدراسية'}
               </h2>
               <p className="text-sm text-slate-600 mt-0.5">
-                اضغط على المادة التي تريد البدء بها الآن
+                {isActiveDayOpen
+                  ? 'اضغط على المادة التي تريد البدء بها الآن'
+                  : isSettingsLoading
+                  ? 'جارٍ التحقق من حالة فتح الأيام الدراسية...'
+                  : hasSettingsError
+                  ? 'تعذر التحقق من فتح الأيام — اضغط «إعادة المحاولة» بالأعلى'
+                  : 'المواد مغلقة حاليًا بانتظار فتح اليوم من المشرفة العامة'}
               </p>
             </div>
             <div className="text-xs sm:text-sm font-bold text-slate-600 tabular-nums">
@@ -1012,26 +1131,47 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                 student.classroomId,
                 btn.subjectId
               );
-              const todaySummary = getSubjectTodaySummary(
-                dayIndex,
-                btn.subjectId,
-                student.classroomId
-              );
+              const todaySummary = isActiveDayOpen
+                ? getSubjectTodaySummary(
+                    dayIndex,
+                    btn.subjectId,
+                    student.classroomId
+                  )
+                : isSettingsLoading
+                ? 'جارٍ التحقق من حالة فتح اليوم...'
+                : hasSettingsError
+                ? 'تعذر التحقق من حالة فتح اليوم حاليًا'
+                : 'مغلق حاليًا بانتظار فتح اليوم من المشرفة العامة';
 
               return (
                 <button
                   key={btn.subjectId}
                   type="button"
+                  disabled={!isActiveDayOpen}
+                  aria-disabled={!isActiveDayOpen}
                   data-subject-button={btn.subjectId}
+                  data-subject-locked={!isActiveDayOpen ? 'true' : 'false'}
                   onClick={() => handleOpenBuilding(btn.buildingId)}
-                  className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 ${btn.cardSurfaceClass}`}
+                  className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 transition-all shadow-xs flex flex-col justify-between gap-4 ${
+                    isActiveDayOpen
+                      ? `active:scale-[0.99] cursor-pointer ${btn.cardSurfaceClass}`
+                      : 'bg-slate-50 border-slate-200 text-slate-500 cursor-not-allowed opacity-85'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-4 w-full">
                     <div className="flex items-start gap-3.5 min-w-0">
                       <div
-                        className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${btn.iconBgClass}`}
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+                          isActiveDayOpen
+                            ? btn.iconBgClass
+                            : 'bg-slate-200 text-slate-500'
+                        }`}
                       >
-                        {renderSubjectIcon(btn.subjectId)}
+                        {isActiveDayOpen ? (
+                          renderSubjectIcon(btn.subjectId)
+                        ) : (
+                          <Lock className="w-6 h-6" />
+                        )}
                       </div>
                       <div className="min-w-0 space-y-1">
                         <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
@@ -1053,52 +1193,117 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                     </div>
 
                     <span
-                      className={`inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap ${btn.actionTextClass}`}
+                      className={`inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap ${
+                        isActiveDayOpen ? btn.actionTextClass : 'text-slate-500'
+                      }`}
                     >
-                      <span>افتح الدرس</span>
-                      <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                      {isActiveDayOpen ? (
+                        <>
+                          <span>افتح الدرس</span>
+                          <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 shrink-0" />
+                          <span>
+                            {isSettingsLoading
+                              ? 'جارٍ التحقق...'
+                              : hasSettingsError
+                              ? 'تعذر التحقق'
+                              : 'مغلق حاليًا'}
+                          </span>
+                        </>
+                      )}
                     </span>
                   </div>
                 </button>
               );
             })}
 
-            {/* Unseen Noor Day 1 (Young Learners) Evaluation Notification */}
-            {unseenNoorDay1Notification && (
+            {/* Unified Unseen Noor Al-Bayan Review Notifications (All Days & Classrooms) */}
+            {unseenNoorNotifications.length > 0 && (
               <div
-                data-noor-day1-unseen-notification="true"
-                className="sm:col-span-2 p-4 sm:p-5 rounded-3xl border-2 border-amber-300 bg-amber-50/90 space-y-2.5"
+                data-noor-unseen-notifications="true"
+                {...(hasUnseenYoungLearnersNoorDay1
+                  ? { 'data-noor-day1-unseen-notification': 'true' }
+                  : {})}
+                className="sm:col-span-2 p-4 sm:p-5 rounded-3xl border-2 border-amber-300 bg-amber-50/90 space-y-3"
               >
                 <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-amber-950">
                   <Bell className="w-5 h-5 text-amber-700 shrink-0" />
-                  <span>لديك تقييم جديد من معلمة نور البيان (اليوم الأول)</span>
+                  <span>
+                    لديك تقييم جديد من معلمة نور البيان (
+                    {toArabicDigits(unseenNoorNotifications.length)})
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioService.playClick();
-                    if (dayIndex !== 1) {
-                      void onSelectDay(1);
-                    }
-                    setActiveBuilding('reading_house');
-                  }}
-                  className="w-full text-right p-3.5 rounded-2xl bg-white border border-amber-200 hover:border-amber-400 transition-colors cursor-pointer space-y-1"
+                <div
+                  className={`grid grid-cols-1 ${
+                    unseenNoorNotifications.length > 1 ? 'sm:grid-cols-2' : ''
+                  } gap-2.5`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
-                    <span>
-                      {getYoungLearnersNoorDay1Config(student.classroomId).titleAr} —{' '}
-                      {getSpellingEvaluationLabel(
-                        unseenNoorDay1Notification.evaluation
-                      )}
-                    </span>
-                    <span className="text-amber-800">عرض الآن</span>
-                  </div>
-                  {unseenNoorDay1Notification.teacherNote && (
-                    <p className="text-xs text-slate-600 line-clamp-2">
-                      ملاحظة المعلمة: {unseenNoorDay1Notification.teacherNote}
-                    </p>
-                  )}
-                </button>
+                  {unseenNoorNotifications.map((notif) => {
+                    const isNotifDayOpen = isAcademyDayAccessAllowed(
+                      notif.day,
+                      gateProps
+                    );
+                    const isYoungDay1 = isYoungLearnersNoorDay1(
+                      student.classroomId,
+                      notif.day
+                    );
+                    const headingText = isYoungDay1
+                      ? getYoungLearnersNoorDay1Config(student.classroomId).titleAr
+                      : `اليوم ${toArabicDigits(notif.day)}`;
+                    const evaluationLabel = notif.evaluation
+                      ? getSpellingEvaluationLabel(notif.evaluation)
+                      : notif.reviewDecision === 'return_for_review'
+                      ? 'إعادة للمراجعة'
+                      : notif.status === 'teacher_approved'
+                      ? 'تم الاعتماد من المعلمة'
+                      : getStatusLabel(notif.status);
+
+                    return (
+                      <button
+                        key={notif.day}
+                        type="button"
+                        disabled={!isNotifDayOpen}
+                        aria-disabled={!isNotifDayOpen}
+                        onClick={() => {
+                          if (!isNotifDayOpen) return;
+                          audioService.playClick();
+                          if (dayIndex !== notif.day) {
+                            void onSelectDay(notif.day);
+                          }
+                          setActiveBuilding('reading_house');
+                        }}
+                        className={`w-full text-right p-3.5 rounded-2xl bg-white border border-amber-200 transition-colors space-y-1 ${
+                          isNotifDayOpen
+                            ? 'hover:border-amber-400 cursor-pointer'
+                            : 'opacity-80 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+                          <span>
+                            {headingText} — {evaluationLabel}
+                          </span>
+                          <span
+                            className={
+                              isNotifDayOpen ? 'text-amber-800' : 'text-slate-500'
+                            }
+                          >
+                            {isNotifDayOpen
+                              ? 'عرض الآن'
+                              : 'مغلق حاليًا — تقييمك محفوظ'}
+                          </span>
+                        </div>
+                        {notif.teacherNote && (
+                          <p className="text-xs text-slate-600 line-clamp-2">
+                            ملاحظة المعلمة: {notif.teacherNote}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -1118,45 +1323,53 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {unseenSpellingNotifications.map((notif) => (
-                    <button
-                      key={notif.day}
-                      type="button"
-                      onClick={() => {
-                        audioService.playClick();
-                        setSpellingInitialDay(notif.day);
-                        setShowSpellingLesson(true);
-                      }}
-                      className="text-right p-3.5 rounded-2xl bg-white border border-rose-200 hover:border-rose-400 transition-colors cursor-pointer space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
-                        <span>
-                          اليوم {toArabicDigits(notif.day)} —{' '}
-                          {getSpellingEvaluationLabel(notif.evaluation)}
-                        </span>
-                        <span className="text-rose-700">عرض الآن</span>
-                      </div>
-                      {notif.teacherNote && (
-                        <p className="text-xs text-slate-600 line-clamp-2">
-                          ملاحظة المعلمة: {notif.teacherNote}
-                        </p>
-                      )}
-                    </button>
-                  ))}
+                  {unseenSpellingNotifications.map((notif) => {
+                    const isNotifDayOpen = isAcademyDayAccessAllowed(
+                      notif.day,
+                      gateProps
+                    );
+                    return (
+                      <button
+                        key={notif.day}
+                        type="button"
+                        disabled={!isNotifDayOpen}
+                        aria-disabled={!isNotifDayOpen}
+                        onClick={() => {
+                          if (!isNotifDayOpen) return;
+                          audioService.playClick();
+                          setSpellingInitialDay(notif.day);
+                          setShowSpellingLesson(true);
+                        }}
+                        className={`text-right p-3.5 rounded-2xl bg-white border border-rose-200 transition-colors space-y-1 ${
+                          isNotifDayOpen
+                            ? 'hover:border-rose-400 cursor-pointer'
+                            : 'opacity-80 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+                          <span>
+                            اليوم {toArabicDigits(notif.day)} —{' '}
+                            {getSpellingEvaluationLabel(notif.evaluation)}
+                          </span>
+                          <span className={isNotifDayOpen ? 'text-rose-700' : 'text-slate-500'}>
+                            {isNotifDayOpen ? 'عرض الآن' : 'مغلق حاليًا — تقييمك محفوظ'}
+                          </span>
+                        </div>
+                        {notif.teacherNote && (
+                          <p className="text-xs text-slate-600 line-clamp-2">
+                            ملاحظة المعلمة: {notif.teacherNote}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Unified Spelling Curriculum Card (All 4 Classrooms — Classroom-Themed) */}
+            {/* Unified Spelling Curriculum Card (All 4 Classrooms — Central academySettings/academy) */}
             {(() => {
-              const hasSpellingSyncError = Boolean(spellingSettingsError);
-              const safeSettings = hasSpellingSyncError
-                ? { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] }
-                : spellingSettings;
-              const effectiveSpellingDay =
-                safeSettings.maxOpenDay > 0
-                  ? Math.min(dayIndex, safeSettings.maxOpenDay)
-                  : null;
+              const effectiveSpellingDay = effectiveDayIndex;
               const spellingTask =
                 effectiveSpellingDay !== null
                   ? student.days[effectiveSpellingDay]?.spelling
@@ -1166,41 +1379,59 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                 <div className="sm:col-span-2 space-y-2.5">
                   <button
                     type="button"
+                    disabled={!isActiveDayOpen}
+                    aria-disabled={!isActiveDayOpen}
                     data-subject-button="spelling"
+                    data-subject-locked={!isActiveDayOpen ? 'true' : 'false'}
                     onClick={() => {
+                      if (!isActiveDayOpen) return;
                       audioService.playClick();
                       setSpellingInitialDay(effectiveSpellingDay ?? undefined);
                       setShowSpellingLesson(true);
                     }}
-                    className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 bg-white transition-all shadow-xs active:scale-[0.99] cursor-pointer flex flex-col justify-between gap-4 ${
-                      hasSpellingSyncError
-                        ? 'border-rose-300 hover:border-rose-500 hover:bg-rose-50/40'
-                        : 'border-rose-200 hover:border-rose-500 hover:bg-rose-50/40'
+                    className={`group text-right w-full min-h-[156px] p-5 sm:p-6 rounded-3xl border-2 transition-all shadow-xs flex flex-col justify-between gap-4 ${
+                      !isActiveDayOpen
+                        ? hasSettingsError
+                          ? 'bg-rose-50/40 border-rose-300 cursor-not-allowed opacity-90'
+                          : 'bg-slate-50 border-slate-200 cursor-not-allowed opacity-85'
+                        : 'bg-white border-rose-200 hover:border-rose-500 hover:bg-rose-50/40 active:scale-[0.99] cursor-pointer'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-4 w-full">
                       <div className="flex items-start gap-3.5 min-w-0">
-                        <div className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 bg-rose-100 text-rose-700">
-                          {renderSubjectIcon('spelling')}
+                        <div
+                          className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+                            isActiveDayOpen
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-slate-200 text-slate-500'
+                          }`}
+                        >
+                          {isActiveDayOpen ? (
+                            renderSubjectIcon('spelling')
+                          ) : (
+                            <Lock className="w-6 h-6" />
+                          )}
                         </div>
                         <div className="min-w-0 space-y-1">
                           <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 font-display">
                             التهجي
                           </h3>
                           <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                            {hasSpellingSyncError
-                              ? 'تعذر تحميل حالة فتح أيام التهجي من السحابة حاليًا — تبقى الأيام مغلقة احتياطيًا'
+                            {isSettingsLoading
+                              ? 'جارٍ التحقق من حالة فتح الأيام الدراسية من السحابة...'
+                              : hasSettingsError
+                              ? 'تعذر تحميل حالة فتح الأيام الدراسية من السحابة حاليًا — تبقى الأيام مغلقة احتياطيًا'
                               : effectiveSpellingDay !== null
                               ? getSubjectTodaySummary(
                                   effectiveSpellingDay,
                                   'spelling',
                                   student.classroomId
                                 )
-                              : 'جميع أيام التهجي مغلقة حاليًا بانتظار فتح اليوم الأول من المشرفة'}
+                              : 'جميع أيام الدراسة مغلقة حاليًا بانتظار فتحها من المشرفة العامة'}
                           </p>
-                          {spellingTask?.teacherNote && (
+                          {spellingTask?.teacherNote && effectiveSpellingDay !== null && (
                             <p className="text-xs font-bold text-rose-800 pt-0.5">
-                              ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay!)}):{' '}
+                              ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay)}):{' '}
                               {spellingTask.teacherNote}
                             </p>
                           )}
@@ -1211,18 +1442,23 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                     <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
                       <div className="space-y-1">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                          {hasSpellingSyncError ? (
+                          {isSettingsLoading ? (
+                            <>
+                              <RefreshCw className="w-4 h-4 text-sky-600 shrink-0 animate-spin" />
+                              <span>جارٍ التحقق من حالة الفتح ({theme.name})</span>
+                            </>
+                          ) : hasSettingsError ? (
                             <>
                               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                               <span className="text-rose-800">
                                 تعذر التحقق من حالة الفتح ({theme.name})
                               </span>
                             </>
-                          ) : safeSettings.maxOpenDay > 0 ? (
+                          ) : hasAnyOpenDay ? (
                             <>
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                               <span>
-                                متاح حتى اليوم {toArabicDigits(safeSettings.maxOpenDay)} من ١٠ ({theme.name})
+                                الأيام المفتوحة: {formatOpenDaysSummary()} ({theme.name})
                               </span>
                             </>
                           ) : (
@@ -1236,47 +1472,36 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                           <div>{renderTaskStatusBadge(spellingTask.status)}</div>
                         ) : (
                           <div className="text-xs text-slate-500">
-                            منهج التهجي الموحد للأيام العشرة — يُفتح تدريجيًا من المشرفة العامة
+                            منهج التهجي الموحد للأيام العشرة — يُفتح من المشرفة العامة ضمن جدول الأكاديمية الموحد
                           </div>
                         )}
                       </div>
 
-                      <span className="inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap text-rose-700">
-                        <span>
-                          {hasSpellingSyncError
-                            ? 'عرض تفاصيل الحالة'
-                            : safeSettings.maxOpenDay > 0
-                            ? 'افتح الدرس والتسجيل الصوتي'
-                            : 'عرض حالة الأيام'}
-                        </span>
-                        <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                      <span
+                        className={`inline-flex items-center gap-1 text-sm font-extrabold whitespace-nowrap ${
+                          isActiveDayOpen ? 'text-rose-700' : 'text-slate-500'
+                        }`}
+                      >
+                        {isActiveDayOpen ? (
+                          <>
+                            <span>افتح الدرس والتسجيل الصوتي</span>
+                            <ChevronLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isSettingsLoading
+                                ? 'جارٍ التحقق...'
+                                : hasSettingsError
+                                ? 'تعذر التحقق'
+                                : 'مغلق حاليًا'}
+                            </span>
+                          </>
+                        )}
                       </span>
                     </div>
                   </button>
-
-                  {hasSpellingSyncError && (
-                    <div
-                      role="alert"
-                      data-spelling-settings-error-banner="true"
-                      className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-rose-900"
-                    >
-                      <div className="flex items-start gap-2.5 text-xs sm:text-sm font-bold leading-relaxed">
-                        <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                        <span>{spellingSettingsError}</span>
-                      </div>
-                      {onRetrySpellingSettings && (
-                        <button
-                          type="button"
-                          data-spelling-settings-retry="true"
-                          onClick={onRetrySpellingSettings}
-                          className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
-                        >
-                          <RefreshCw className="w-4 h-4" />
-                          <span>إعادة المحاولة</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
               );
             })()}
@@ -1345,12 +1570,23 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      disabled={!isActiveDayOpen}
+                      aria-disabled={!isActiveDayOpen}
                       onClick={() => handleOpenBuilding(btn.buildingId)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                        isActiveDayOpen
+                          ? 'border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 text-slate-800 cursor-pointer'
+                          : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
                     >
-                      {btn.subjectId === 'quran' || btn.subjectId === 'noor'
-                        ? 'فتح الواجب والتسجيل'
-                        : 'فتح التمرين'}
+                      {!isActiveDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                      <span>
+                        {!isActiveDayOpen
+                          ? 'مغلق حاليًا'
+                          : btn.subjectId === 'quran' || btn.subjectId === 'noor'
+                          ? 'فتح الواجب والتسجيل'
+                          : 'فتح التمرين'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1459,10 +1695,15 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {/* Existing Daily Homework Modal — connected with no cross-classroom options */}
       {showDailyBoard && (
         <DailyTasksModal
-          student={student}
+          student={effectiveStudent}
+          academySettings={academySettings}
+          academySettingsLoaded={academySettingsLoaded}
+          academySettingsError={academySettingsError}
+          onRetryAcademySettings={onRetryAcademySettings}
+          isSupervisorPreview={isSupervisorPreview}
           onSelectDay={onSelectDay}
           onTeleportToBuilding={(bId) => {
-            if (bId !== 'castle') {
+            if (bId !== 'castle' && isActiveDayOpen) {
               setActiveBuilding(bId);
             }
           }}
@@ -1473,7 +1714,12 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {/* Dedicated Honey KG1 Interactive English Lesson View */}
       {activeBuilding === 'languages_tower' && student.classroomId === 'honey' && (
         <HoneyEnglishLessonView
-          student={student}
+          student={effectiveStudent}
+          academySettings={academySettings}
+          academySettingsLoaded={academySettingsLoaded}
+          academySettingsError={academySettingsError}
+          onRetryAcademySettings={onRetryAcademySettings}
+          isSupervisorPreview={isSupervisorPreview}
           onSelectDay={onSelectDay}
           onSubmitAutoTask={onSubmitAutoTask}
           onClose={() => setActiveBuilding(null)}
@@ -1483,7 +1729,12 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {/* Dedicated Ocean KG2 Interactive English Lesson View */}
       {activeBuilding === 'languages_tower' && student.classroomId === 'ocean' && (
         <OceanEnglishLessonView
-          student={student}
+          student={effectiveStudent}
+          academySettings={academySettings}
+          academySettingsLoaded={academySettingsLoaded}
+          academySettingsError={academySettingsError}
+          onRetryAcademySettings={onRetryAcademySettings}
+          isSupervisorPreview={isSupervisorPreview}
           onSelectDay={onSelectDay}
           onSubmitAutoTask={onSubmitAutoTask}
           onClose={() => setActiveBuilding(null)}
@@ -1494,7 +1745,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {activeBuilding === 'numbers_city' &&
         (student.classroomId === 'honey' || student.classroomId === 'ocean') && (
           <YoungLearnersMathLessonView
-            student={student}
+            student={effectiveStudent}
+            dayIndex={effectiveDayIndex ?? dayIndex}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
             onSelectDay={onSelectDay}
             onSubmitAutoTask={onSubmitAutoTask}
             onClose={() => setActiveBuilding(null)}
@@ -1505,9 +1762,14 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {activeBuilding === 'numbers_city' &&
         (student.classroomId === 'fun' || student.classroomId === 'train') && (
           <KG3MathLessonView
-            student={student}
+            student={effectiveStudent}
             classroomId={student.classroomId}
-            dayIndex={student.currentDay}
+            dayIndex={effectiveDayIndex ?? dayIndex}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
             onSelectDay={onSelectDay}
             onSubmitAutoTask={onSubmitAutoTask}
             onClose={() => setActiveBuilding(null)}
@@ -1516,15 +1778,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
       {showSpellingLesson && (
         <SpellingLessonView
-          student={student}
+          student={effectiveStudent}
           initialDay={spellingInitialDay}
-          spellingSettings={
-            spellingSettingsError
-              ? { ...DEFAULT_SPELLING_ACCESS_SETTINGS, openedDays: [] }
-              : spellingSettings
-          }
-          spellingSettingsError={spellingSettingsError}
-          onRetrySpellingSettings={onRetrySpellingSettings}
+          academySettings={academySettings}
+          academySettingsLoaded={academySettingsLoaded}
+          academySettingsError={academySettingsError}
+          onRetryAcademySettings={onRetryAcademySettings}
+          isSupervisorPreview={isSupervisorPreview}
           onSelectDay={onSelectDay}
           onUploadRecording={onUploadRecording}
           onSubmitManualTask={onSubmitManualTask}
@@ -1542,12 +1802,18 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
       {activeBuilding === 'reading_house' &&
         isYoungLearnersNoorDay1(student.classroomId, dayIndex) && (
           <YoungLearnersNoorDay1LessonView
-            student={student}
+            student={effectiveStudent}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
             onUploadRecording={onUploadRecording}
             onSubmitManualTask={onSubmitManualTask}
-            onMarkNotificationSeen={(reviewedAt) =>
-              setSeenNoorDay1Stamp(reviewedAt)
-            }
+            onMarkNotificationSeen={(reviewedAt) => {
+              markNoorReviewSeen(student.id, 1, reviewedAt);
+              setSeenNoorReviews((prev) => ({ ...prev, 1: reviewedAt }));
+            }}
             onClose={() => setActiveBuilding(null)}
           />
         )}
@@ -1574,18 +1840,26 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
 
           <BuildingActivityModal
             buildingId={activeBuilding}
-            student={student}
+            student={effectiveStudent}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
             onUpdateAvatar={onUpdateAvatar}
             onSubmitAutoTask={onSubmitAutoTask}
             onSubmitManualTask={onSubmitManualTask}
             onUploadRecording={onUploadRecording}
             onTeleportToDistrict={() => undefined}
             onTeleportToBuilding={(bId) => {
-              if (bId !== 'castle') {
+              if (bId !== 'castle' && isActiveDayOpen) {
                 setActiveBuilding(bId);
               }
             }}
             onSelectDay={onSelectDay}
+            onMarkNoorNotificationSeen={(day, reviewedAt) => {
+              setSeenNoorReviews((prev) => ({ ...prev, [day]: reviewedAt }));
+            }}
             onClose={() => setActiveBuilding(null)}
           />
         )}

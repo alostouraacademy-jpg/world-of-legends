@@ -238,5 +238,14 @@ service cloud.firestore {
       allow get: if isStudent() || isTeacher() || isSupervisor();
       allow list, create, update, delete: if false;
     }
+
+    // ---------- Central Academy Settings (Unified Day Unlocks) ----------
+    // Single-document read-only access for verified active users.
+    // All mutations are strictly server-only via Admin SDK (supervisor-academy-days).
+
+    match /academySettings/academy {
+      allow get: if isStudent() || isTeacher() || isSupervisor();
+      allow list, create, update, delete: if false;
+    }
   }
 }

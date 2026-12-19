@@ -31,6 +31,13 @@ import type {
   HoneyEnglishExerciseSubmission,
   StudentRecord,
 } from '../types/academy';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  getOpenAcademyDays,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 import { CaseDragMatchExercise } from './CaseDragMatchExercise';
 
 export const OCEAN_WORD_IMAGE_MAP: Readonly<Record<string, string>> = {
@@ -85,7 +92,7 @@ type OceanSlide =
   | { id: string; kind: 'exercise'; titleAr: string; exercise: EnglishInteractiveExercise }
   | { id: 'complete'; kind: 'complete'; titleAr: string };
 
-export interface OceanEnglishLessonViewProps {
+export interface OceanEnglishLessonViewProps extends AcademyDayGateProps {
   student: StudentRecord;
   isSupervisorPreview?: boolean;
   onSelectDay: (day: number) => void | Promise<void>;
@@ -99,23 +106,51 @@ export interface OceanEnglishLessonViewProps {
 export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
   student,
   isSupervisorPreview = false,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
   onSelectDay,
   onSubmitAutoTask,
   onClose,
 }) => {
   const oceanCurriculum = getEnglishCurriculumForClassroom('ocean');
-  const initialDay = Math.max(
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
+  const gateMode = getAcademyDayAccessMode(gateProps);
+  const openDays = useMemo(
+    () => getOpenAcademyDays(gateProps),
+    [academySettings, academySettingsLoaded, academySettingsError, isSupervisorPreview]
+  );
+
+  const preferredDay = Math.max(
     1,
     Math.min(oceanCurriculum.totalDays, Math.round(student.currentDay || 1))
   );
 
-  const [activeDay, setActiveDay] = useState<number>(initialDay);
+  const [activeDay, setActiveDay] = useState<number>(() =>
+    isSupervisorPreview || openDays.includes(preferredDay)
+      ? preferredDay
+      : openDays[openDays.length - 1] ?? preferredDay
+  );
   useEffect(() => {
-    setActiveDay(
-      Math.max(1, Math.min(oceanCurriculum.totalDays, Math.round(student.currentDay || 1)))
+    const nextPreferred = Math.max(
+      1,
+      Math.min(oceanCurriculum.totalDays, Math.round(student.currentDay || 1))
     );
-  }, [student.currentDay, oceanCurriculum.totalDays]);
+    if (isSupervisorPreview || openDays.includes(nextPreferred)) {
+      setActiveDay(nextPreferred);
+    } else if (openDays.length > 0 && !openDays.includes(activeDay)) {
+      setActiveDay(openDays[openDays.length - 1]);
+    }
+  }, [student.currentDay, oceanCurriculum.totalDays, isSupervisorPreview, openDays]);
 
+  const isActiveDayAllowed = isAcademyDayAccessAllowed(activeDay, gateProps);
   const lesson: ClassroomEnglishDayLesson = getEnglishDayLesson('ocean', activeDay);
   const dayTasks = student.days[activeDay] || student.days[1];
   const englishTask = dayTasks?.english ?? { status: 'not_started' };
@@ -157,17 +192,7 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
     setServerResult(null);
   }, [activeDay]);
 
-  const highestUnlockedDay = useMemo(() => {
-    if (isSupervisorPreview) return oceanCurriculum.totalDays;
-    let highest = Math.max(1, Math.round(student.currentDay || 1));
-    for (let d = 1; d <= oceanCurriculum.totalDays; d++) {
-      const status = student.days[d]?.english?.status;
-      if (status === 'auto_approved' || status === 'teacher_approved') {
-        highest = Math.max(highest, Math.min(oceanCurriculum.totalDays, d + 1));
-      }
-    }
-    return Math.min(oceanCurriculum.totalDays, highest);
-  }, [isSupervisorPreview, oceanCurriculum.totalDays, student.currentDay, student.days]);
+  // Central academy day lock strictly governs day availability (local highestUnlockedDay removed)
 
   const slides: OceanSlide[] = useMemo(() => {
     const exerciseSlides: OceanSlide[] = lesson.exercises.map((exercise, idx) => ({
@@ -251,7 +276,7 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
 
   const handleSelectDay = (day: number) => {
     if (day < 1 || day > oceanCurriculum.totalDays) return;
-    if (!isSupervisorPreview && day > highestUnlockedDay) return;
+    if (!isAcademyDayAccessAllowed(day, gateProps)) return;
     setActiveDay(day);
     void onSelectDay(day);
   };
@@ -933,8 +958,8 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
         {/* 10-Day Curriculum Strip */}
         <div className="max-w-5xl mx-auto mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
           {Array.from({ length: oceanCurriculum.totalDays }, (_, i) => i + 1).map((dayNum) => {
-            const isLocked = !isSupervisorPreview && dayNum > highestUnlockedDay;
-            const isCurrent = dayNum === activeDay;
+            const isLocked = !isAcademyDayAccessAllowed(dayNum, gateProps);
+            const isCurrent = !isLocked && dayNum === activeDay;
             const dayDone =
               student.days[dayNum]?.english?.status === 'auto_approved' ||
               student.days[dayNum]?.english?.status === 'teacher_approved';
@@ -944,6 +969,8 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
                 key={dayNum}
                 type="button"
                 disabled={isLocked}
+                aria-disabled={isLocked}
+                data-day-locked={isLocked ? 'true' : 'false'}
                 data-testid={`ocean-day-btn-${dayNum}`}
                 onClick={() => handleSelectDay(dayNum)}
                 className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap flex items-center gap-1.5 shrink-0 transition-colors ${
@@ -988,6 +1015,19 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
 
       {/* Main Scrollable Slide Stage */}
       <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+        {!isActiveDayAllowed ? (
+          <div className="py-6">
+            <AcademyDayGateNotice
+              mode={gateMode}
+              day={activeDay}
+              subjectLabelAr="اللغة الإنجليزية — فصل المحيط"
+              errorMessage={academySettingsError}
+              onRetry={onRetryAcademySettings}
+              onClose={onClose}
+            />
+          </div>
+        ) : (
+        <>
         <div className="max-w-5xl mx-auto space-y-4">
           {/* Audio Notice Banner */}
           {audioNotice && (
@@ -1025,6 +1065,8 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
           {currentSlide.kind === 'exercise' && renderExerciseSlide(currentSlide.exercise)}
           {currentSlide.kind === 'complete' && renderCompleteSlide()}
         </div>
+        </>
+        )}
       </main>
 
       {/* Bottom Slide Navigation Bar */}
@@ -1033,10 +1075,10 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
           <button
             type="button"
             data-testid="btn-ocean-prev-slide"
-            disabled={safeSlideIndex === 0}
+            disabled={!isActiveDayAllowed || safeSlideIndex === 0}
             onClick={handlePrevSlide}
             className={`min-h-[48px] px-4 sm:px-5 rounded-2xl border font-extrabold text-sm flex items-center gap-2 transition-colors ${
-              safeSlideIndex === 0
+              !isActiveDayAllowed || safeSlideIndex === 0
                 ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
                 : 'bg-white border-sky-300 hover:bg-sky-50 text-[#0C4A6E] cursor-pointer touch-manipulation'
             }`}
@@ -1051,7 +1093,8 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
               const isCurrent = idx === safeSlideIndex;
               const isDone = s.kind === 'exercise' && isExerciseComplete(s.exercise);
               const canJump =
-                isSupervisorPreview || idx <= safeSlideIndex || s.kind === 'learn';
+                isActiveDayAllowed &&
+                (isSupervisorPreview || idx <= safeSlideIndex || s.kind === 'learn');
 
               return (
                 <button
@@ -1080,10 +1123,10 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
           <button
             type="button"
             data-testid="btn-ocean-next-slide"
-            disabled={safeSlideIndex >= slides.length - 1}
+            disabled={!isActiveDayAllowed || safeSlideIndex >= slides.length - 1}
             onClick={handleNextSlide}
             className={`min-h-[48px] px-4 sm:px-5 rounded-2xl font-extrabold text-sm flex items-center gap-2 transition-colors ${
-              safeSlideIndex >= slides.length - 1
+              !isActiveDayAllowed || safeSlideIndex >= slides.length - 1
                 ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                 : 'bg-[#0369A1] hover:bg-[#0C4A6E] text-white cursor-pointer touch-manipulation'
             }`}

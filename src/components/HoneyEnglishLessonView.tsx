@@ -28,12 +28,18 @@ import type {
   HoneyEnglishExerciseSubmission,
   StudentRecord,
 } from '../types/academy';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 import { CaseDragMatchExercise } from './CaseDragMatchExercise';
 import { LetterTracingCanvas } from './LetterTracingCanvas';
 
 export type HoneyLessonStage = 'learn' | 'trace' | 'exercises';
 
-export interface HoneyEnglishLessonViewProps {
+export interface HoneyEnglishLessonViewProps extends AcademyDayGateProps {
   student: StudentRecord;
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
@@ -76,15 +82,29 @@ export function getMandatoryTracePairForDay(lesson: ClassroomEnglishDayLesson): 
 
 export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
   student,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onSelectDay,
   onSubmitAutoTask,
   onClose,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
+  const gateMode = getAcademyDayAccessMode(gateProps);
   const honeyCurriculum = getEnglishCurriculumForClassroom('honey');
   const dayIndex = Math.max(
     1,
     Math.min(honeyCurriculum.totalDays, Math.round(student.currentDay || 1))
   );
+  const isDayAllowed = isAcademyDayAccessAllowed(dayIndex, gateProps);
   const lesson = getEnglishDayLesson('honey', dayIndex);
   const dayTasks = student.days[dayIndex] || student.days[1];
   const englishTask = dayTasks?.english ?? { status: 'not_started' };
@@ -372,7 +392,8 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
             {Array.from({ length: honeyCurriculum.totalDays }, (_, i) => i + 1).map(
               (d) => {
                 const dayLesson = getEnglishDayLesson('honey', d);
-                const isSelected = d === dayIndex;
+                const isLocked = !isAcademyDayAccessAllowed(d, gateProps);
+                const isSelected = !isLocked && d === dayIndex;
                 const dStatus = student.days[d]?.english?.status;
                 const done =
                   dStatus === 'auto_approved' || dStatus === 'teacher_approved';
@@ -385,19 +406,28 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                     key={d}
                     type="button"
                     data-honey-day={d}
+                    data-day-locked={isLocked ? 'true' : 'false'}
+                    disabled={isLocked}
+                    aria-disabled={isLocked}
                     onClick={() => {
+                      if (isLocked) return;
                       void onSelectDay(d);
                     }}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                    className={`min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
                       isSelected
-                        ? 'bg-[#78350F] text-amber-50 border-[#78350F]'
+                        ? 'bg-[#78350F] text-amber-50 border-[#78350F] cursor-pointer'
+                        : isLocked
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
                         : done
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                        : 'bg-amber-50/60 border-amber-200 text-[#4E2609] hover:bg-amber-100'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
+                        : 'bg-amber-50/60 border-amber-200 text-[#4E2609] hover:bg-amber-100 cursor-pointer'
                     }`}
                   >
-                    اليوم {toArabicDigits(d)}: {label}
-                    {done ? ' ✓' : ''}
+                    {isLocked && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                    <span>
+                      اليوم {toArabicDigits(d)}: {label}
+                      {done ? ' ✓' : ''}
+                    </span>
                   </button>
                 );
               }
@@ -405,6 +435,17 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
           </div>
         </section>
 
+        {!isDayAllowed ? (
+          <AcademyDayGateNotice
+            mode={gateMode}
+            day={dayIndex}
+            subjectLabelAr="اللغة الإنجليزية — فصل العسل"
+            errorMessage={academySettingsError}
+            onRetry={onRetryAcademySettings}
+            onClose={onClose}
+          />
+        ) : (
+        <>
         {/* Hero Lesson Banner */}
         <section className="rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-[#5C2D0C] via-[#78350F] to-[#B45309] text-white border border-amber-400/40 shadow-md space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-bold text-amber-100">
@@ -1006,6 +1047,8 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
               </div>
             </section>
           </div>
+        )}
+        </>
         )}
       </main>
     </div>

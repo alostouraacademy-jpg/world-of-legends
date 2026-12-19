@@ -6,7 +6,7 @@ import {
   jsonResponse,
   verifyBearerToken,
 } from './_shared/authGuard';
-import { assertSpellingDayOpen, MAX_SPELLING_DAYS } from './_shared/spellingAccess';
+import { assertAcademyDayOpen, MAX_ACADEMY_DAYS } from './_shared/academyAccess';
 import { SECURE_SPELLING_VIDEOS } from './_shared/spellingVideos';
 
 export interface SpellingVideoDeps {
@@ -67,10 +67,10 @@ export function createSpellingVideoHandler(deps: SpellingVideoDeps = {}) {
       typeof targetDay !== 'number' ||
       !Number.isInteger(targetDay) ||
       targetDay < 1 ||
-      targetDay > MAX_SPELLING_DAYS
+      targetDay > MAX_ACADEMY_DAYS
     ) {
       return jsonResponse(req, 400, {
-        error: 'رقم اليوم يجب أن يكون عددًا صحيحًا بين ١ و١٠.',
+        error: 'رقم اليوم يجب أن يكون عددًا صحيحًا بين 1 و10.',
       });
     }
 
@@ -96,14 +96,14 @@ export function createSpellingVideoHandler(deps: SpellingVideoDeps = {}) {
         // Supervisor is authorized to preview all 10 days
       } else {
         // Students and teachers must respect central open day limits
-        await assertSpellingDayOpen(db, targetDay);
+        await assertAcademyDayOpen(db, targetDay);
       }
     } catch (err) {
       if (err instanceof AuthGuardError) {
         return jsonResponse(req, err.status, { error: err.message });
       }
       return jsonResponse(req, 403, {
-        error: `هذا اليوم من مادة التهجي مغلق حاليًا.`,
+        error: `اليوم ${targetDay} مغلق حاليًا في الأكاديمية.`,
       });
     }
 

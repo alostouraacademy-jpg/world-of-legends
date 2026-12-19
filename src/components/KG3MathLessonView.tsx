@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Loader2,
   AlertCircle,
+  Lock,
 } from 'lucide-react';
 import { audioService } from '../services/audioService';
 import type { AutoTaskSubmitResponse } from '../services/apiClient';
@@ -24,6 +25,12 @@ import {
 } from '../data/kg3MathCurriculum';
 import { SlideLessonContainer } from './SlideLessonContainer';
 import { NumberTracingCanvas } from './NumberTracingCanvas';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
 
@@ -31,7 +38,7 @@ function toArabicNumeral(n: number): string {
   return String(n).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)] ?? d);
 }
 
-export interface KG3MathLessonViewProps {
+export interface KG3MathLessonViewProps extends AcademyDayGateProps {
   student: StudentRecord;
   classroomId: 'fun' | 'train';
   dayIndex?: number;
@@ -47,17 +54,30 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
   student,
   classroomId,
   dayIndex = 1,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onSelectDay,
   onClose,
   onSubmitAutoTask,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
   const curriculum = useMemo(() => getKG3MathCurriculum(classroomId), [classroomId]);
-  const currentDayLesson = useMemo(
-    () => getKG3DayLesson(classroomId, dayIndex),
-    [classroomId, dayIndex]
-  );
-
   const [activeDay, setActiveDay] = useState<number>(dayIndex);
+  const currentDayLesson = useMemo(
+    () => getKG3DayLesson(classroomId, activeDay),
+    [classroomId, activeDay]
+  );
+  const gateMode = getAcademyDayAccessMode(gateProps);
+  const isDayAllowed = isAcademyDayAccessAllowed(activeDay, gateProps);
   const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
 
   const [userAnswers, setUserAnswers] = useState<Record<string, any>>({});
@@ -86,6 +106,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
   }, []);
 
   const handleSelectDayTab = (day: number) => {
+    if (!isAcademyDayAccessAllowed(day, gateProps)) return;
     setActiveDay(day);
     setCurrentSlideIndex(0);
     setUserAnswers({});
@@ -174,9 +195,10 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
     return true;
   }, [currentSlide, passedTracings, feedbackState]);
 
-  const canPrev = currentSlideIndex > 0;
+  const canPrev = isDayAllowed && currentSlideIndex > 0;
 
   const handleNext = () => {
+    if (!isDayAllowed) return;
     if (currentSlideIndex < totalSlides - 1) {
       setCurrentSlideIndex((prev) => prev + 1);
     } else {
@@ -185,6 +207,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
   };
 
   const handlePrev = () => {
+    if (!isDayAllowed) return;
     if (currentSlideIndex > 0) {
       setCurrentSlideIndex((prev) => prev - 1);
     }
@@ -276,6 +299,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
 
   useEffect(() => {
     if (
+      isDayAllowed &&
       currentSlide?.type === 'completion' &&
       !submitResult &&
       !isSubmitting &&
@@ -286,6 +310,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
       void handleSubmit();
     }
   }, [
+    isDayAllowed,
     currentSlide?.type,
     submitResult,
     isSubmitting,
@@ -302,9 +327,9 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
       totalSlides={totalSlides}
       onPrev={handlePrev}
       onNext={handleNext}
-      canPrev={canPrev}
-      canNext={canNext}
-      isLastSlide={currentSlideIndex === totalSlides - 1}
+      canPrev={isDayAllowed && canPrev}
+      canNext={isDayAllowed && canNext}
+      isLastSlide={!isDayAllowed || currentSlideIndex === totalSlides - 1}
       primaryColor={curriculum.theme.primaryColor}
       accentColor={curriculum.theme.accentColor}
       classroomNameAr={classroomId === 'fun' ? 'مملكة المرح KG3' : 'فصل القطار KG3'}
@@ -313,27 +338,48 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
       <div className="w-full mb-6 overflow-x-auto pb-2 flex gap-2 scrollbar-none">
         {Array.from({ length: 10 }, (_, i) => i + 1).map((d) => {
           const isActive = d === activeDay;
+          const isDayOpen = isAcademyDayAccessAllowed(d, gateProps);
           return (
             <button
               key={d}
+              type="button"
+              disabled={!isDayOpen}
+              aria-disabled={!isDayOpen}
+              data-kg3-math-day={d}
+              data-day-locked={!isDayOpen ? 'true' : 'false'}
               onClick={() => handleSelectDayTab(d)}
-              className={`px-3.5 py-1.5 rounded-xl font-black text-xs sm:text-sm whitespace-nowrap transition-all shadow-xs cursor-pointer ${
-                isActive
-                  ? 'text-white shadow-md scale-105'
-                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              className={`px-3.5 py-1.5 rounded-xl font-black text-xs sm:text-sm whitespace-nowrap transition-all shadow-xs inline-flex items-center gap-1.5 ${
+                !isDayOpen
+                  ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-75'
+                  : isActive
+                  ? 'text-white shadow-md scale-105 cursor-pointer'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 cursor-pointer'
               }`}
               style={
-                isActive
+                isDayOpen && isActive
                   ? { background: `linear-gradient(135deg, ${curriculum.theme.primaryColor}, ${curriculum.theme.accentColor})` }
                   : {}
               }
             >
-              اليوم {toArabicNumeral(d)}
+              {!isDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
+              <span>اليوم {toArabicNumeral(d)}</span>
             </button>
           );
         })}
       </div>
 
+      {!isDayAllowed ? (
+        <div className="w-full py-6">
+          <AcademyDayGateNotice
+            mode={gateMode}
+            day={activeDay}
+            subjectLabelAr={`عالم الأرقام — ${classroomId === 'fun' ? 'مملكة المرح KG3' : 'فصل القطار KG3'}`}
+            errorMessage={academySettingsError}
+            onRetry={onRetryAcademySettings}
+            onClose={onClose}
+          />
+        </div>
+      ) : (
       <div className="w-full flex flex-col items-center justify-center min-h-[380px]">
         {currentSlide?.type === 'intro' && (
           <div className="text-center space-y-6 max-w-xl py-6">
@@ -653,6 +699,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
           </div>
         )}
       </div>
+      )}
     </SlideLessonContainer>
   );
 };

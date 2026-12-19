@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   CircleDashed,
+  Lock,
   MapPin,
   Sparkles,
   X,
@@ -16,8 +17,14 @@ import {
   toArabicDigits,
 } from '../data/academyData';
 import { BuildingId, StudentRecord, TaskStatus } from '../types/academy';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 
-interface DailyTasksModalProps {
+interface DailyTasksModalProps extends AcademyDayGateProps {
   student: StudentRecord;
   onSelectDay: (day: number) => void;
   onTeleportToBuilding: (buildingId: BuildingId) => void;
@@ -26,11 +33,25 @@ interface DailyTasksModalProps {
 
 export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   student,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onSelectDay,
   onTeleportToBuilding,
   onClose,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
+  const gateMode = getAcademyDayAccessMode(gateProps);
   const dayIndex = student.currentDay;
+  const isDayAllowed = isAcademyDayAccessAllowed(dayIndex, gateProps);
   const curriculum = TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   const dayTasks = student.days[dayIndex];
 
@@ -70,7 +91,8 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
         {/* 10-Day Selector Strip */}
         <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 overflow-x-auto">
           {TEN_DAY_CURRICULUM.map((d) => {
-            const isSelected = d.day === dayIndex;
+            const isLocked = !isAcademyDayAccessAllowed(d.day, gateProps);
+            const isSelected = !isLocked && d.day === dayIndex;
             const tasks = student.days[d.day];
             const doneCount = Object.values(tasks).filter(
               (t) => t.status === 'auto_approved' || t.status === 'teacher_approved'
@@ -79,18 +101,40 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
               <button
                 key={d.day}
                 type="button"
-                onClick={() => onSelectDay(d.day)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                disabled={isLocked}
+                aria-disabled={isLocked}
+                data-day-locked={isLocked ? 'true' : 'false'}
+                onClick={() => {
+                  if (isLocked) return;
+                  onSelectDay(d.day);
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
                   isSelected
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    ? 'bg-amber-500 text-white cursor-pointer'
+                    : isLocked
+                    ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer'
                 }`}
               >
-                اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+                {isLocked && <Lock className="w-3 h-3 shrink-0" />}
+                <span>
+                  اليوم {toArabicDigits(d.day)} ({toArabicDigits(doneCount)}/٤)
+                </span>
               </button>
             );
           })}
         </div>
+
+        {!isDayAllowed && (
+          <div className="px-6 pt-5">
+            <AcademyDayGateNotice
+              mode={gateMode}
+              day={dayIndex}
+              errorMessage={academySettingsError}
+              onRetry={onRetryAcademySettings}
+            />
+          </div>
+        )}
 
         {/* 4 Daily Subjects Grid */}
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -131,14 +175,25 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
 
                 <button
                   type="button"
+                  disabled={!isDayAllowed}
+                  aria-disabled={!isDayAllowed}
                   onClick={() => {
+                    if (!isDayAllowed) return;
                     onClose();
                     onTeleportToBuilding(subj.buildingId);
                   }}
-                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className={`w-full py-2.5 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
+                    isDayAllowed
+                      ? 'bg-slate-900 hover:bg-slate-800 text-white cursor-pointer'
+                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  }`}
                 >
-                  <MapPin className="w-4 h-4 text-amber-400" />
-                  انتقل إلى {building.name}
+                  {isDayAllowed ? (
+                    <MapPin className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                  {isDayAllowed ? `انتقل إلى ${building.name}` : 'مغلق حاليًا'}
                 </button>
               </div>
             );

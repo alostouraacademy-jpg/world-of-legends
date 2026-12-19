@@ -14,7 +14,7 @@ import {
   verifyManualTaskSubmission,
   type ManualSubjectId,
 } from './_shared/curriculumKey';
-import { assertSpellingDayOpen } from './_shared/spellingAccess';
+import { assertAcademyDayOpen } from './_shared/academyAccess';
 import {
   getYoungLearnersNoorDay1TitleAr,
   isYoungLearnersNoorDay1,
@@ -189,23 +189,21 @@ export function createTasksSubmitManualHandler(
       });
     }
 
-    if (subjectId === 'spelling') {
-      try {
-        await assertSpellingDayOpen(db, day);
-      } catch (err) {
-        if (err instanceof AuthGuardError) {
-          return jsonResponse(req, err.status, {
-            submitted: false,
-            starsAwarded: 0,
-            error: err.message,
-          });
-        }
-        return jsonResponse(req, 403, {
+    try {
+      await assertAcademyDayOpen(db, day);
+    } catch (err) {
+      if (err instanceof AuthGuardError) {
+        return jsonResponse(req, err.status, {
           submitted: false,
           starsAwarded: 0,
-          error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
+          error: err.message,
         });
       }
+      return jsonResponse(req, 403, {
+        submitted: false,
+        starsAwarded: 0,
+        error: `اليوم ${day} مغلق حاليًا في الأكاديمية.`,
+      });
     }
 
     let verification:

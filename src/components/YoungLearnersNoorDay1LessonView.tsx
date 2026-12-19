@@ -50,6 +50,12 @@ import {
   getSpellingClassroomTheme,
   getSpellingEvaluationLabel,
 } from './SpellingLessonView';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 
 type NoorSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
@@ -72,7 +78,8 @@ function formatArabicDateTime(iso?: string): string {
   }
 }
 
-export interface YoungLearnersNoorDay1LessonViewProps {
+export interface YoungLearnersNoorDay1LessonViewProps
+  extends AcademyDayGateProps {
   student: StudentRecord;
   isSupervisorPreview?: boolean;
   onUploadRecording?: (
@@ -93,11 +100,22 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
 > = ({
   student,
   isSupervisorPreview,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
   onUploadRecording,
   onSubmitManualTask,
   onMarkNotificationSeen,
   onClose,
 }) => {
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
   const isAllowedClassroom = isYoungLearnersClassroom(student.classroomId);
   const isOceanClassroom = student.classroomId === 'ocean';
   const lessonConfig = useMemo(
@@ -106,6 +124,8 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
   );
   const theme = getSpellingClassroomTheme(student.classroomId);
   const day = 1;
+  const gateMode = getAcademyDayAccessMode(gateProps);
+  const isDay1Allowed = isAcademyDayAccessAllowed(day, gateProps);
   const activeTask: TaskProgress = useMemo(
     () => student.days[1]?.noor ?? { status: 'not_started' },
     [student.days]
@@ -117,7 +137,7 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
       activeTask.status === 'teacher_approved' ||
       activeTask.status === 'needs_practice'
   );
-  const canRecordOrSubmit = isAllowedClassroom && !isTaskLocked;
+  const canRecordOrSubmit = isAllowedClassroom && isDay1Allowed && !isTaskLocked;
 
   const attemptsList = useMemo(
     () => activeTask.attempts ?? [],
@@ -712,7 +732,7 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
   };
 
   const canAdvanceCurrentSlide = (() => {
-    if (!isAllowedClassroom) return false;
+    if (!isAllowedClassroom || !isDay1Allowed) return false;
     if (currentSlide.id === 'video') return canEnterRecordingStage;
     if (currentSlide.id === 'video_alif') return canEnterBaaVideoStage;
     if (currentSlide.id === 'video_baa') return canEnterRecordingStage;
@@ -738,9 +758,9 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
       totalSlides={totalSlides}
       onPrev={handlePrev}
       onNext={handleNext}
-      canPrev={isAllowedClassroom && safeSlideIndex > 0}
+      canPrev={isAllowedClassroom && isDay1Allowed && safeSlideIndex > 0}
       canNext={canAdvanceCurrentSlide}
-      isLastSlide={!isAllowedClassroom || safeSlideIndex === totalSlides - 1}
+      isLastSlide={!isAllowedClassroom || !isDay1Allowed || safeSlideIndex === totalSlides - 1}
       primaryColor={theme.primaryColor}
       accentColor={theme.accentColor}
       classroomNameAr={theme.nameAr}
@@ -759,6 +779,17 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
           >
             إغلاق
           </button>
+        </div>
+      ) : !isDay1Allowed ? (
+        <div className="w-full py-6">
+          <AcademyDayGateNotice
+            mode={gateMode}
+            day={1}
+            subjectLabelAr={`نور البيان — ${theme.nameAr}`}
+            errorMessage={academySettingsError}
+            onRetry={onRetryAcademySettings}
+            onClose={onClose}
+          />
         </div>
       ) : (
         <>

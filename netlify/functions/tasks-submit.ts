@@ -12,7 +12,7 @@ import {
   verifyAutoGradedAnswer,
   type AutoGradedSubjectId,
 } from './_shared/curriculumKey';
-import { assertSpellingDayOpen } from './_shared/spellingAccess';
+import { assertAcademyDayOpen } from './_shared/academyAccess';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -151,17 +151,18 @@ export function createTasksSubmitHandler(deps: TasksSubmitDeps = {}) {
     });
   }
 
-  if (subjectId === 'spelling') {
-    try {
-      await assertSpellingDayOpen(db, day);
-    } catch (err) {
-      if (err instanceof AuthGuardError) {
-        return jsonResponse(req, err.status, { error: err.message });
-      }
-      return jsonResponse(req, 403, {
-        error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
-      });
+  try {
+    await assertAcademyDayOpen(db, day);
+  } catch (err) {
+    if (err instanceof AuthGuardError) {
+      return jsonResponse(req, err.status, { error: err.message });
     }
+    return jsonResponse(req, 403, {
+      error: `اليوم ${day} مغلق حاليًا في الأكاديمية.`,
+    });
+  }
+
+  if (subjectId === 'spelling') {
     return jsonResponse(req, 400, {
       error: 'مهام التهجي التفاعلية غير مفعلة في هذه المرحلة.',
     });

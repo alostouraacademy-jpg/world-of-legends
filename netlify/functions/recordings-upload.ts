@@ -20,7 +20,7 @@ import {
   validateAudioBuffer,
   type RecordingSubjectId,
 } from './_shared/supabaseStorage';
-import { assertSpellingDayOpen } from './_shared/spellingAccess';
+import { assertAcademyDayOpen } from './_shared/academyAccess';
 import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
 
 const MAX_DURATION_SECONDS = 180;
@@ -313,40 +313,38 @@ export function createRecordingsUploadHandler(
     });
   }
 
-  if (subjectId === 'spelling') {
-    const dbForSpelling = resolveDbFn();
-    const spellingUserSnap = await dbForSpelling
-      .collection('users')
-      .doc(decoded.uid)
-      .get();
-    const spellingUserData = spellingUserSnap.exists
-      ? spellingUserSnap.data()
-      : undefined;
-    if (
-      !spellingUserData ||
-      spellingUserData.active !== true ||
-      spellingUserData.role !== tokenRole
-    ) {
-      return jsonResponse(req, 403, {
-        uploaded: false,
-        error: 'الحساب غير مفعل أو لا يطابق سجل الصلاحيات.',
-      });
-    }
+  const dbForAcademy = resolveDbFn();
+  const academyUserSnap = await dbForAcademy
+    .collection('users')
+    .doc(decoded.uid)
+    .get();
+  const academyUserData = academyUserSnap.exists
+    ? academyUserSnap.data()
+    : undefined;
+  if (
+    !academyUserData ||
+    academyUserData.active !== true ||
+    academyUserData.role !== tokenRole
+  ) {
+    return jsonResponse(req, 403, {
+      uploaded: false,
+      error: 'الحساب غير مفعل أو لا يطابق سجل الصلاحيات.',
+    });
+  }
 
-    try {
-      await assertSpellingDayOpen(dbForSpelling, day);
-    } catch (err) {
-      if (err instanceof AuthGuardError) {
-        return jsonResponse(req, err.status, {
-          uploaded: false,
-          error: err.message,
-        });
-      }
-      return jsonResponse(req, 403, {
+  try {
+    await assertAcademyDayOpen(dbForAcademy, day);
+  } catch (err) {
+    if (err instanceof AuthGuardError) {
+      return jsonResponse(req, err.status, {
         uploaded: false,
-        error: 'هذا اليوم من مادة التهجي مغلق حاليًا.',
+        error: err.message,
       });
     }
+    return jsonResponse(req, 403, {
+      uploaded: false,
+      error: `اليوم ${day} مغلق حاليًا في الأكاديمية.`,
+    });
   }
 
   if (subjectId === 'quran') {

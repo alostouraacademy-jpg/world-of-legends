@@ -56,14 +56,13 @@ import {
   extractSubmissionReviewHistory,
 } from '../services/staffFirestoreService';
 import {
-  DEFAULT_SPELLING_ACCESS_SETTINGS,
-  normalizeSpellingMaxOpenDay,
-} from '../services/spellingSettingsService';
+  academySettingsService,
+  DEFAULT_ACADEMY_ACCESS_SETTINGS,
+  type AcademyAccessSettings,
+} from '../services/academySettingsService';
 import {
   ClassroomId,
   Gender,
-  OpenSpellingDayResponse,
-  SpellingAccessSettings,
   SpellingReviewDecision,
   StaffAccount,
   StaffSessionReviewEvent,
@@ -93,8 +92,7 @@ interface SupervisorDashboardProps {
     decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
     note?: string
   ) => Promise<void>;
-  spellingSettings?: SpellingAccessSettings;
-  onOpenSpellingDay?: (day: number) => Promise<OpenSpellingDayResponse>;
+  academySettings?: AcademyAccessSettings;
   onCreateStudent?: (
     payload: CreateStudentRequest
   ) => Promise<CreateStudentResponse>;
@@ -194,8 +192,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   syncReady,
   syncError,
   sessionReviewEvents,
-  spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
-  onOpenSpellingDay = (day) => apiClient.openSpellingDayBySupervisor({ day }),
+  academySettings = DEFAULT_ACADEMY_ACCESS_SETTINGS,
   onReviewTask,
   onCreateStudent = (payload) => apiClient.createStudentBySupervisor(payload),
   onSyncTeacherClaims = (staffId) => apiClient.syncTeacherClaims({ staffId }),
@@ -212,20 +209,31 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<
     'students' | 'spelling' | 'teachers' | 'reports' | 'audit'
   >('students');
-  const [localSpellingSettings, setLocalSpellingSettings] =
-    useState<SpellingAccessSettings>(spellingSettings);
-  const [pendingConfirmSpellingDay, setPendingConfirmSpellingDay] = useState<
-    number | null
-  >(null);
-  const [spellingOpeningDay, setSpellingOpeningDay] = useState<number | null>(
+
+  // Central Academy Days State (Phase 3A: All 4 Classrooms & All 5 Subjects)
+  const [academyOpenedDays, setAcademyOpenedDays] = useState<number[]>(
+    academySettings?.openedDays ?? []
+  );
+  const [academyUpdatedAt, setAcademyUpdatedAt] = useState<string | null>(
+    academySettings?.updatedAt ?? null
+  );
+  const [academyUpdatedByName, setAcademyUpdatedByName] = useState<string | null>(
+    academySettings?.updatedByName ?? null
+  );
+  const [academyActionDay, setAcademyActionDay] = useState<number | null>(null);
+  const [academyActionType, setAcademyActionType] = useState<'open' | 'close' | null>(
     null
   );
-  const [spellingActionError, setSpellingActionError] = useState<string | null>(
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<{
+    action: 'open' | 'close';
+    day: number;
+  } | null>(null);
+  const [academyActionError, setAcademyActionError] = useState<string | null>(
     null
   );
-  const [spellingActionSuccess, setSpellingActionSuccess] = useState<
-    string | null
-  >(null);
+  const [academyActionSuccess, setAcademyActionSuccess] = useState<string | null>(
+    null
+  );
   const [auditClassroomFilter, setAuditClassroomFilter] = useState<
     ClassroomId | 'all'
   >('all');
@@ -238,6 +246,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [rowFeedbackMap, setRowFeedbackMap] = useState<
+    Record<string, { type: 'success' | 'error'; message: string }>
+  >({});
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
   const [playbackState, setPlaybackState] = useState<CloudPlaybackState>(() =>
     recordingService.getPlaybackState()
@@ -274,45 +285,94 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   }, []);
 
   useEffect(() => {
-    setLocalSpellingSettings(spellingSettings);
-  }, [spellingSettings]);
+    let active = true;
+    const unsub = academySettingsService.subscribeToAcademyAccessSettings({
+      onData: (settings) => {
+        if (!active) return;
+        setAcademyOpenedDays(settings.openedDays);
+        setAcademyUpdatedAt(settings.updatedAt);
+        setAcademyUpdatedByName(settings.updatedByName);
+      },
+      onError: () => {
+        // Fallback silently
+      },
+    });
 
-  const effectiveMaxSpellingDay = normalizeSpellingMaxOpenDay(
-    localSpellingSettings.maxOpenDay
-  );
-  const nextSpellingDayToOpen =
-    effectiveMaxSpellingDay < 10 ? effectiveMaxSpellingDay + 1 : null;
+    (async () => {
+      try {
+        const res = await apiClient.getAcademyDays();
+        if (active && res && res.success) {
+          setAcademyOpenedDays(res.openedDays);
+          setAcademyUpdatedAt(res.updatedAt);
+          setAcademyUpdatedByName(res.updatedByName);
+        }
+      } catch {
+        // Fallback gracefully
+      }
+    })();
 
-  const handleConfirmOpenSpellingDay = async (dayToOpen: number) => {
-    if (spellingOpeningDay !== null) return;
-    setSpellingActionError(null);
-    setSpellingActionSuccess(null);
-    setSpellingOpeningDay(dayToOpen);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const handleConfirmOpenAcademyDay = async (dayToOpen: number) => {
+    if (academyActionDay !== null) return;
+    setAcademyActionError(null);
+    setAcademyActionSuccess(null);
+    setAcademyActionDay(dayToOpen);
+    setAcademyActionType('open');
     try {
-      const res = await onOpenSpellingDay(dayToOpen);
-      setLocalSpellingSettings({
-        maxOpenDay: res.maxOpenDay,
-        openedDays: res.openedDays,
-        updatedAt: res.updatedAt,
-        updatedByName: res.updatedByName,
-      });
-      setPendingConfirmSpellingDay(null);
-      const msg = res.alreadyOpen
-        ? `اليوم ${toArabicDigits(dayToOpen)} من مادة التهجي مفتوح بالفعل لجميع الفصول الأربعة.`
-        : `تم فتح اليوم ${toArabicDigits(res.maxOpenDay)} من مادة التهجي بنجاح لجميع الفصول الأربعة.`;
-      setSpellingActionSuccess(msg);
+      const res = await apiClient.openAcademyDay({ day: dayToOpen });
+      setAcademyOpenedDays(res.openedDays);
+      setAcademyUpdatedAt(res.updatedAt);
+      setAcademyUpdatedByName(res.updatedByName);
+      setPendingConfirmAction(null);
+      const msg = `تم فتح اليوم ${toArabicDigits(dayToOpen)} (وتراكميًا الأيام السابقة له) بنجاح لجميع المواد والفصول الأربعة.`;
+      setAcademyActionSuccess(msg);
       setActionFeedback({ type: 'success', message: msg });
     } catch (err: unknown) {
       const msg =
         err instanceof Error && err.message
           ? err.message
-          : 'تعذر فتح يوم التهجي في قاعدة البيانات. لم يتم تغيير الحالة الحالية.';
-      setSpellingActionError(msg);
+          : 'تعذر فتح اليوم في الأكاديمية. يرجى إعادة المحاولة.';
+      setAcademyActionError(msg);
       setActionFeedback({ type: 'error', message: msg });
     } finally {
-      setSpellingOpeningDay(null);
+      setAcademyActionDay(null);
+      setAcademyActionType(null);
     }
   };
+
+  const handleConfirmCloseAcademyDay = async (dayToClose: number) => {
+    if (academyActionDay !== null) return;
+    setAcademyActionError(null);
+    setAcademyActionSuccess(null);
+    setAcademyActionDay(dayToClose);
+    setAcademyActionType('close');
+    try {
+      const res = await apiClient.closeAcademyDay({ day: dayToClose });
+      setAcademyOpenedDays(res.openedDays);
+      setAcademyUpdatedAt(res.updatedAt);
+      setAcademyUpdatedByName(res.updatedByName);
+      setPendingConfirmAction(null);
+      const msg = `تم إغلاق اليوم ${toArabicDigits(dayToClose)} فقط بنجاح، مع بقاء سائر الأيام كما هي.`;
+      setAcademyActionSuccess(msg);
+      setActionFeedback({ type: 'success', message: msg });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر إغلاق اليوم في الأكاديمية. يرجى إعادة المحاولة.';
+      setAcademyActionError(msg);
+      setActionFeedback({ type: 'error', message: msg });
+    } finally {
+      setAcademyActionDay(null);
+      setAcademyActionType(null);
+    }
+  };
+
 
   // Ensure one-time PIN is wiped from memory on unmount
   useEffect(() => {
@@ -556,6 +616,12 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
     const rowKey = `${student.id}_${selectedDay}_${subjectFilter}_${decision}`;
 
     setActionFeedback(null);
+    setRowFeedbackMap((prev) => {
+      if (!(noteKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[noteKey];
+      return next;
+    });
     setSubmittingKey(rowKey);
     try {
       await onReviewTask(
@@ -565,23 +631,44 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         decision,
         noteToSend || undefined
       );
+      const successMessage =
+        decision === 'approve'
+          ? `تم الاعتماد الإشرافي لواجب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
+          : decision === 'return_for_review'
+          ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
+          : `تم حفظ التقييم الإشرافي (${getSupervisorDecisionLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`;
       setActionFeedback({
         type: 'success',
-        message:
-          decision === 'approve'
-            ? `تم الاعتماد الإشرافي لواجب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
-            : decision === 'return_for_review'
-            ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
-            : `تم حفظ التقييم الإشرافي (${getSupervisorDecisionLabel(decision)}) للطالب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`,
+        message: successMessage,
       });
+      setRowFeedbackMap((prev) => ({
+        ...prev,
+        [noteKey]: {
+          type: 'success',
+          message:
+            decision === 'approve'
+              ? 'تم حفظ الاعتماد الإشرافي بنجاح.'
+              : decision === 'return_for_review'
+              ? 'تمت إعادة الواجب للمراجعة بنجاح.'
+              : `تم حفظ (${getSupervisorDecisionLabel(decision)}) بنجاح.`,
+        },
+      }));
     } catch (err) {
+      const errorMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر تنفيذ المراجعة الإشرافية.';
       setActionFeedback({
         type: 'error',
-        message:
-          err instanceof Error && err.message
-            ? err.message
-            : 'تعذر تنفيذ المراجعة الإشرافية.',
+        message: errorMessage,
       });
+      setRowFeedbackMap((prev) => ({
+        ...prev,
+        [noteKey]: {
+          type: 'error',
+          message: errorMessage,
+        },
+      }));
     } finally {
       setSubmittingKey(null);
     }
@@ -919,6 +1006,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               <button
                 type="button"
                 data-supervisor-tab="spelling"
+                data-supervisor-tab-academy="true"
                 onClick={() => {
                   setActiveTab('spelling');
                   dismissCreatedCredentials();
@@ -931,7 +1019,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               >
                 <Unlock className="w-4 h-4 shrink-0" />
                 <span>
-                  أيام التهجي ({toArabicDigits(effectiveMaxSpellingDay)}/١٠)
+                  إدارة أيام الأكاديمية ({toArabicDigits(academyOpenedDays.length)}/١٠)
                 </span>
               </button>
               <button
@@ -978,186 +1066,212 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
               </button>
             </div>
 
-            {/* TAB: SPELLING CENTRAL DAY UNLOCK CONTROL */}
+            {/* TAB: ACADEMY CENTRAL DAY MANAGEMENT (ALL 4 CLASSROOMS & ALL 5 SUBJECTS) */}
             {activeTab === 'spelling' && (
               <section
-                aria-label="التحكم المركزي بأيام مادة التهجي"
+                aria-label="إدارة أيام الأكاديمية"
+                data-supervisor-academy-days-panel="true"
                 data-supervisor-spelling-panel="true"
                 className="space-y-5"
               >
                 <div className="p-5 sm:p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1.5">
-                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 text-rose-800 text-xs font-extrabold border border-rose-200">
+                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-extrabold border border-emerald-200">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>إعداد مركزي موحّد للفصول الأربعة</span>
+                        <span>نظام مركزي موحد للأكاديمية كلها (جميع المواد والفصول الأربعة)</span>
                       </div>
                       <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display">
-                        التحكم في فتح أيام مادة التهجي (١ – ١٠)
+                        إدارة أيام الأكاديمية (١ – ١٠)
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
-                        تبدأ جميع أيام التهجي مغلقة. عند فتح أي يوم من هنا يصبح متاحًا فورًا لجميع طلاب الأكاديمية في الفصول الأربعة (العسل KG1، المحيط KG2، مملكة المرح KG3، القطار KG3)، ولا يُفتح أي يوم تلقائيًا ولا يستطيع الطالب أو المعلمة تعديله.
+                        مصدر تحكم مركزي واحد يشمل الفصول الأربعة (العسل KG1، المحيط KG2، مملكة المرح KG3، القطار KG3) وجميع المواد (الإنجليزية، الرياضيات، القرآن الكريم، نور البيان، التهجي). فتح الأيام يتم تراكميًا (فتح اليوم ٣ يفتح ١ و٢ و٣)، بينما إغلاق أي يوم يتم بشكل مستقل دون التأثير على بقية الأيام.
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-[220px] text-center space-y-1">
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-w-[240px] text-center space-y-1">
                       <div className="text-xs font-bold text-slate-500">
                         الأيام المفتوحة حاليًا
                       </div>
                       <div className="text-3xl font-black text-slate-900 tabular-nums">
-                        {toArabicDigits(effectiveMaxSpellingDay)} / ١٠
+                        {toArabicDigits(academyOpenedDays.length)} / ١٠
                       </div>
-                      {localSpellingSettings.updatedAt && (
-                        <div className="text-[11px] text-slate-500">
-                          آخر تحديث: {formatShortTime(localSpellingSettings.updatedAt)}
-                          {localSpellingSettings.updatedByName
-                            ? ` · ${localSpellingSettings.updatedByName}`
-                            : ''}
+                      <div className="text-xs font-bold text-emerald-700">
+                        {academyOpenedDays.length > 0
+                          ? `الأيام: ${academyOpenedDays.map((d) => toArabicDigits(d)).join(' ، ')}`
+                          : 'جميع الأيام مغلقة حاليًا'}
+                      </div>
+                      {academyUpdatedAt && (
+                        <div className="text-[11px] text-slate-500 pt-1">
+                          آخر تحديث: {formatShortTime(academyUpdatedAt)}
+                          {academyUpdatedByName ? ` · ${academyUpdatedByName}` : ''}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {spellingActionError && (
+                  {academyActionError && (
                     <div
                       role="alert"
-                      data-spelling-admin-error="true"
+                      data-academy-admin-error="true"
                       className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold flex items-start gap-2"
                     >
                       <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-                      <span>{spellingActionError}</span>
+                      <span>{academyActionError}</span>
                     </div>
                   )}
 
-                  {spellingActionSuccess && (
+                  {academyActionSuccess && (
                     <div
                       role="status"
-                      data-spelling-admin-success="true"
+                      data-academy-admin-success="true"
                       className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold flex items-start gap-2"
                     >
                       <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-                      <span>{spellingActionSuccess}</span>
+                      <span>{academyActionSuccess}</span>
                     </div>
                   )}
 
-                  {/* Sequential Action CTA + Inline Confirmation */}
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    {nextSpellingDayToOpen !== null ? (
-                      <>
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-extrabold text-slate-900">
-                            {effectiveMaxSpellingDay === 0
-                              ? 'الخطوة الحالية: فتح اليوم الأول يدويًا'
-                              : `الخطوة التالية المتاحة: اليوم ${toArabicDigits(nextSpellingDayToOpen)}`}
-                          </div>
-                          <div className="text-xs text-slate-600">
-                            يُشترط فتح الأيام بالترتيب (١ ← ٢ ← ... ← ١٠) ولا يمكن القفز ليوم لاحق قبل فتح اليوم السابق.
-                          </div>
-                        </div>
-
-                        {pendingConfirmSpellingDay === nextSpellingDayToOpen ? (
-                          <div
-                            data-spelling-confirm-box="true"
-                            className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border-2 border-amber-300 shadow-xs"
-                          >
-                            <span className="text-xs font-extrabold text-slate-800 px-1">
-                              تأكيد فتح اليوم {toArabicDigits(nextSpellingDayToOpen)} لجميع الفصول؟
-                            </span>
-                            <button
-                              type="button"
-                              data-spelling-confirm-yes="true"
-                              disabled={spellingOpeningDay !== null}
-                              onClick={() =>
-                                void handleConfirmOpenSpellingDay(
-                                  nextSpellingDayToOpen
-                                )
-                              }
-                              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {spellingOpeningDay === nextSpellingDayToOpen ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                  <span>جارٍ الفتح...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Check className="w-4 h-4" />
-                                  <span>تأكيد الفتح</span>
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={spellingOpeningDay !== null}
-                              onClick={() => setPendingConfirmSpellingDay(null)}
-                              className="min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                            >
-                              إلغاء
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            data-spelling-open-next-btn={nextSpellingDayToOpen}
-                            disabled={spellingOpeningDay !== null}
-                            onClick={() => {
-                              setSpellingActionError(null);
-                              setSpellingActionSuccess(null);
-                              setPendingConfirmSpellingDay(nextSpellingDayToOpen);
-                            }}
-                            className="min-h-[46px] px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-sm"
-                          >
-                            <Unlock className="w-4 h-4" />
-                            <span>
-                              {effectiveMaxSpellingDay === 0
-                                ? 'فتح اليوم الأول يدويًا'
-                                : `فتح اليوم التالي (اليوم ${toArabicDigits(nextSpellingDayToOpen)})`}
-                            </span>
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-700">
-                        <CheckCircle2 className="w-5 h-5 shrink-0" />
-                        <span>تم فتح جميع أيام مادة التهجي العشرة لجميع الفصول الأربعة.</span>
-                      </div>
-                    )}
-                  </div>
-
                   {/* 10 Days Status Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 pt-2">
                     {Array.from({ length: 10 }, (_, idx) => idx + 1).map((dayNum) => {
-                      const isOpen = dayNum <= effectiveMaxSpellingDay;
-                      const isNext = dayNum === nextSpellingDayToOpen;
+                      const isOpen = academyOpenedDays.includes(dayNum);
+                      const isPendingThis = pendingConfirmAction?.day === dayNum;
+                      const isLoadingThis = academyActionDay === dayNum;
+
                       return (
                         <div
                           key={dayNum}
+                          data-supervisor-academy-day={dayNum}
                           data-supervisor-spelling-day={dayNum}
+                          data-day-status={isOpen ? 'open' : 'locked'}
                           data-spelling-day-status={isOpen ? 'open' : 'locked'}
-                          className={`p-4 rounded-2xl border-2 flex flex-col justify-between gap-2 ${
+                          className={`p-4 rounded-2xl border-2 flex flex-col justify-between gap-3 transition-colors ${
                             isOpen
                               ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
-                              : isNext
-                              ? 'bg-amber-50/50 border-amber-300 text-slate-900'
-                              : 'bg-slate-50 border-slate-200 text-slate-500'
+                              : 'bg-slate-50 border-slate-200 text-slate-700'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-sm tabular-nums">
+                            <span className="font-extrabold text-base tabular-nums">
                               اليوم {toArabicDigits(dayNum)}
                             </span>
-                            {isOpen ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            ) : (
-                              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                                isOpen
+                                  ? 'bg-emerald-200/80 text-emerald-900'
+                                  : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {isOpen ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                  <span>مفتوح</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                  <span>مغلق</span>
+                                </>
+                              )}
+                            </span>
                           </div>
-                          <div className="text-xs font-bold">
+
+                          <div className="text-[11px] text-slate-600 font-medium">
                             {isOpen
-                              ? 'مفتوح للجميع'
-                              : isNext
-                              ? 'مغلق (التالي للفتح)'
-                              : 'مغلق'}
+                              ? 'متاح لجميع المواد والفصول الأربعة'
+                              : 'مغلق لكافة المواد والفصول'}
+                          </div>
+
+                          {/* Action area */}
+                          <div className="pt-2 border-t border-slate-200/60">
+                            {isPendingThis ? (
+                              <div
+                                data-academy-confirm-box={dayNum}
+                                className="bg-white p-2 rounded-xl border-2 border-amber-400 space-y-2 shadow-xs"
+                              >
+                                <div className="text-[11px] font-extrabold text-slate-900">
+                                  {pendingConfirmAction.action === 'open'
+                                    ? `تأكيد فتح اليوم ${toArabicDigits(dayNum)} وتراكميًا الأيام السابقة له؟`
+                                    : `تأكيد إغلاق اليوم ${toArabicDigits(dayNum)} فقط؟`}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    data-academy-confirm-yes={dayNum}
+                                    data-spelling-confirm-yes="true"
+                                    disabled={isLoadingThis}
+                                    onClick={() => {
+                                      if (pendingConfirmAction.action === 'open') {
+                                        void handleConfirmOpenAcademyDay(dayNum);
+                                      } else {
+                                        void handleConfirmCloseAcademyDay(dayNum);
+                                      }
+                                    }}
+                                    className={`min-h-[34px] px-3 py-1 rounded-lg text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer flex-1 justify-center ${
+                                      pendingConfirmAction.action === 'open'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                                        : 'bg-rose-600 hover:bg-rose-700'
+                                    }`}
+                                  >
+                                    {isLoadingThis ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Check className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>تأكيد</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isLoadingThis}
+                                    onClick={() => setPendingConfirmAction(null)}
+                                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                                  >
+                                    إلغاء
+                                  </button>
+                                </div>
+                              </div>
+                            ) : isLoadingThis ? (
+                              <div className="min-h-[38px] flex items-center justify-center gap-1.5 text-xs font-bold text-slate-600 bg-white/80 rounded-xl">
+                                <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
+                                <span>جارٍ المعالجة...</span>
+                              </div>
+                            ) : isOpen ? (
+                              <button
+                                type="button"
+                                data-academy-close-day={dayNum}
+                                onClick={() => {
+                                  setAcademyActionError(null);
+                                  setAcademyActionSuccess(null);
+                                  setPendingConfirmAction({
+                                    action: 'close',
+                                    day: dayNum,
+                                  });
+                                }}
+                                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                              >
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>إغلاق اليوم</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                data-academy-open-day={dayNum}
+                                data-spelling-open-next-btn={dayNum}
+                                onClick={() => {
+                                  setAcademyActionError(null);
+                                  setAcademyActionSuccess(null);
+                                  setPendingConfirmAction({
+                                    action: 'open',
+                                    day: dayNum,
+                                  });
+                                }}
+                                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                              >
+                                <Unlock className="w-3.5 h-3.5" />
+                                <span>فتح اليوم</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -2077,6 +2191,28 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         )}
                                         إعادة
                                       </button>
+                                    </div>
+                                  )}
+                                  {rowFeedbackMap[noteKey] && (
+                                    <div
+                                      role={
+                                        rowFeedbackMap[noteKey].type === 'error'
+                                          ? 'alert'
+                                          : 'status'
+                                      }
+                                      data-row-feedback={rowFeedbackMap[noteKey].type}
+                                      className={`mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-start gap-1.5 max-w-[220px] ${
+                                        rowFeedbackMap[noteKey].type === 'error'
+                                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                      }`}
+                                    >
+                                      {rowFeedbackMap[noteKey].type === 'error' ? (
+                                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                      ) : (
+                                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                      )}
+                                      <span>{rowFeedbackMap[noteKey].message}</span>
                                     </div>
                                   )}
                                 </td>

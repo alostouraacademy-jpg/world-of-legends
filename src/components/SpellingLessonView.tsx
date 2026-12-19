@@ -44,9 +44,10 @@ import {
   validateLocalRecordingBeforeUpload,
 } from '../services/recordingService';
 import {
-  DEFAULT_SPELLING_ACCESS_SETTINGS,
-  isSpellingDayOpen,
-} from '../services/spellingSettingsService';
+  DEFAULT_ACADEMY_ACCESS_SETTINGS,
+  isAcademyDayOpen,
+  type AcademyAccessSettings,
+} from '../services/academySettingsService';
 import { markSpellingReviewSeen } from '../services/studentFirestoreService';
 import type {
   ClassroomId,
@@ -55,6 +56,10 @@ import type {
   StudentRecord,
   TaskProgress,
 } from '../types/academy';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+} from './AcademyDayGate';
 import { SlideLessonContainer } from './SlideLessonContainer';
 
 export interface SpellingClassroomTheme {
@@ -159,20 +164,31 @@ export function resolveGoogleDriveVideoUrls(rawUrl: string): {
 
 /**
  * Authoritative Spelling day unlock check:
- * Depends strictly on the central Supervisor setting (academySettings/spelling.maxOpenDay)
- * or explicit unlockedDays list — NEVER on student.currentDay.
+ * Depends strictly on the central Supervisor setting (academySettings/academy.openedDays)
+ * or explicit unlockedDays list — NEVER on student.currentDay or legacy spellingSettings.maxOpenDay.
  */
 export function isSpellingDayUnlocked(params: {
   day: number;
+  academySettings?: AcademyAccessSettings;
+  academySettingsLoaded?: boolean;
+  academySettingsError?: string | null;
+  /** @deprecated Legacy prop ignored operationally; kept only for type compatibility during transition. */
   spellingSettings?: SpellingAccessSettings;
   unlockedDays?: readonly number[];
 }): boolean {
-  const { day, spellingSettings, unlockedDays } = params;
+  const {
+    day,
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    unlockedDays,
+  } = params;
   if (!Number.isInteger(day) || day < 1 || day > 10) return false;
+  if (academySettingsError || academySettingsLoaded === false) return false;
   if (Array.isArray(unlockedDays)) {
     return unlockedDays.includes(day);
   }
-  return isSpellingDayOpen(day, spellingSettings ?? DEFAULT_SPELLING_ACCESS_SETTINGS);
+  return isAcademyDayOpen(day, academySettings ?? DEFAULT_ACADEMY_ACCESS_SETTINGS);
 }
 
 export function getSpellingEvaluationLabel(evalType?: SpellingEvaluation): string {
@@ -207,8 +223,15 @@ function formatArabicDateTime(iso?: string): string {
 export interface SpellingLessonViewProps {
   student: StudentRecord;
   initialDay?: number;
+  academySettings?: AcademyAccessSettings;
+  academySettingsLoaded?: boolean;
+  academySettingsError?: string | null;
+  onRetryAcademySettings?: () => void;
+  /** @deprecated Legacy prop ignored operationally. Use academySettings instead. */
   spellingSettings?: SpellingAccessSettings;
+  /** @deprecated Legacy prop. Use academySettingsError instead. */
   spellingSettingsError?: string | null;
+  /** @deprecated Legacy prop. Use onRetryAcademySettings instead. */
   onRetrySpellingSettings?: () => void;
   unlockedDays?: readonly number[];
   isSupervisorPreview?: boolean;
@@ -231,7 +254,10 @@ export interface SpellingLessonViewProps {
 export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   student,
   initialDay,
-  spellingSettings = DEFAULT_SPELLING_ACCESS_SETTINGS,
+  academySettings = DEFAULT_ACADEMY_ACCESS_SETTINGS,
+  academySettingsLoaded,
+  academySettingsError = null,
+  onRetryAcademySettings,
   spellingSettingsError = null,
   onRetrySpellingSettings,
   unlockedDays,
@@ -251,29 +277,43 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     [classroomId]
   );
 
-  const hasSettingsSyncError = Boolean(spellingSettingsError) && !isSupervisorPreview;
+  const effectiveSettingsError = academySettingsError ?? spellingSettingsError;
+  const effectiveRetry = onRetryAcademySettings ?? onRetrySpellingSettings;
+  const gateMode = getAcademyDayAccessMode({
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError: effectiveSettingsError,
+    isSupervisorPreview,
+  });
+  const hasSettingsSyncError = gateMode === 'error';
+  const isSettingsLoading = gateMode === 'loading';
 
   const openDays = useMemo(
     () =>
       isSupervisorPreview
         ? Array.from({ length: 10 }, (_, i) => i + 1)
-        : hasSettingsSyncError
+        : hasSettingsSyncError || isSettingsLoading
         ? []
         : curriculum.days
             .filter((d) =>
               isSpellingDayUnlocked({
                 day: d.day,
-                spellingSettings,
+                academySettings,
+                academySettingsLoaded,
+                academySettingsError: effectiveSettingsError,
                 unlockedDays,
               })
             )
             .map((d) => d.day),
     [
       curriculum.days,
-      spellingSettings,
+      academySettings,
+      academySettingsLoaded,
+      effectiveSettingsError,
       unlockedDays,
       isSupervisorPreview,
       hasSettingsSyncError,
+      isSettingsLoading,
     ]
   );
 
@@ -846,11 +886,15 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   ]);
 
   const handleDaySelect = (day: number) => {
-    const allowed = isSpellingDayUnlocked({
-      day,
-      spellingSettings,
-      unlockedDays,
-    });
+    const allowed =
+      Boolean(isSupervisorPreview) ||
+      isSpellingDayUnlocked({
+        day,
+        academySettings,
+        academySettingsLoaded,
+        academySettingsError: effectiveSettingsError,
+        unlockedDays,
+      });
     if (!allowed) return;
     audioService.playClick();
     // Selecting an open Spelling day stays strictly local to this view.
@@ -958,9 +1002,12 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
           const isUnlocked =
             isSupervisorPreview ||
             (!hasSettingsSyncError &&
+              !isSettingsLoading &&
               isSpellingDayUnlocked({
                 day: d.day,
-                spellingSettings,
+                academySettings,
+                academySettingsLoaded,
+                academySettingsError: effectiveSettingsError,
                 unlockedDays,
               }));
           const isSelected = isUnlocked && activeDay === d.day;
@@ -1006,9 +1053,15 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
         })}
       </div>
 
-      {/* Error or Locked State: Never display days as open when Firestore settings failed */}
+      {/* Error, Loading, or Locked State: Never display days as open when Firestore settings are unconfirmed */}
       {(!hasAnyOpenDay || !currentDayLesson || activeDay === null) && (
-        hasSettingsSyncError ? (
+        isSettingsLoading ? (
+          <AcademyDayGateNotice
+            mode="loading"
+            subjectLabelAr="التهجي"
+            onClose={onClose}
+          />
+        ) : hasSettingsSyncError ? (
           <div
             role="alert"
             data-spelling-settings-error="true"
@@ -1019,18 +1072,19 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
             </div>
             <div className="space-y-2">
               <h3 className="text-lg sm:text-xl font-extrabold text-rose-950 font-display">
-                تعذر تحميل حالة فتح أيام التهجي
+                تعذر تحميل حالة فتح أيام الأكاديمية
               </h3>
               <p className="text-xs sm:text-sm text-rose-800 font-semibold leading-relaxed max-w-md mx-auto">
-                {spellingSettingsError}
+                {effectiveSettingsError}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3">
-              {onRetrySpellingSettings && (
+              {effectiveRetry && (
                 <button
                   type="button"
                   data-spelling-settings-retry="true"
-                  onClick={onRetrySpellingSettings}
+                  data-academy-settings-retry="true"
+                  onClick={effectiveRetry}
                   className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm inline-flex items-center gap-2 cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -1062,7 +1116,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                 أيام التهجي مغلقة حاليًا
               </h3>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed max-w-md mx-auto">
-                تبدأ جميع أيام مادة التهجي العشرة مغلقة. سيتم فتح اليوم الأول ثم الأيام التالية يدويًا بواسطة المشرفة العامة لجميع الفصول.
+                تبدأ جميع أيام الأكاديمية العشرة مغلقة. سيتم فتح الأيام يدويًا بواسطة المشرفة العامة لجميع المواد والفصول.
               </p>
             </div>
             <button

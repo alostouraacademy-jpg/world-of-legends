@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   Compass,
+  Lock,
   Pause,
   Play,
   Repeat,
@@ -40,7 +41,17 @@ import {
   StudentRecord,
   type TaskProgress,
 } from '../types/academy';
+import {
+  getNoorReviewStamp,
+  markNoorReviewSeen,
+} from '../services/studentFirestoreService';
 import { SubjectRecordingPanel } from './SubjectRecordingPanel';
+import {
+  AcademyDayGateNotice,
+  getAcademyDayAccessMode,
+  isAcademyDayAccessAllowed,
+  type AcademyDayGateProps,
+} from './AcademyDayGate';
 
 export interface QuranSubmissionReadiness {
   hasConfirmedCloudRecording: boolean;
@@ -137,7 +148,7 @@ type QuranSubmissionPayload = Extract<
   { subjectId: 'quran' }
 >['submission'];
 
-interface BuildingActivityModalProps {
+interface BuildingActivityModalProps extends AcademyDayGateProps {
   buildingId: BuildingId;
   student: StudentRecord;
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
@@ -156,12 +167,18 @@ interface BuildingActivityModalProps {
   onTeleportToDistrict: (classroomId: ClassroomId) => void;
   onTeleportToBuilding: (buildingId: BuildingId) => void;
   onSelectDay: (day: number) => void | Promise<void>;
+  onMarkNoorNotificationSeen?: (day: number, reviewedAt: string) => void;
   onClose: () => void;
 }
 
 export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   buildingId,
   student,
+  academySettings,
+  academySettingsLoaded,
+  academySettingsError,
+  onRetryAcademySettings,
+  isSupervisorPreview,
   onUpdateAvatar,
   onSubmitAutoTask,
   onSubmitManualTask,
@@ -169,10 +186,22 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   onTeleportToDistrict,
   onTeleportToBuilding,
   onSelectDay,
+  onMarkNoorNotificationSeen,
   onClose,
 }) => {
   const building = BUILDINGS[buildingId];
   const dayIndex = student.currentDay;
+  const gateProps: AcademyDayGateProps = {
+    academySettings,
+    academySettingsLoaded,
+    academySettingsError,
+    onRetryAcademySettings,
+    isSupervisorPreview,
+  };
+  const isLearningBuilding =
+    buildingId !== 'castle' && buildingId !== 'heroes_arena';
+  const gateMode = getAcademyDayAccessMode(gateProps);
+  const isDayAllowed = isAcademyDayAccessAllowed(dayIndex, gateProps);
   const curriculum =
     TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   const dayTasks = student.days[dayIndex];
@@ -258,6 +287,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
   const announcedApprovalInModalRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    if (isLearningBuilding && !isDayAllowed) return;
     if (building.id === 'languages_tower') {
       audioService.enqueueCatalogSequence(['english_intro', 'english_explore'], {
         dedupeWindowMs: 2500,
@@ -272,6 +302,11 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
         }
       }
     } else if (building.id === 'reading_house') {
+      const noorStamp = getNoorReviewStamp(dayTasks.noor);
+      if (noorStamp) {
+        markNoorReviewSeen(student.id, dayIndex, noorStamp);
+        onMarkNoorNotificationSeen?.(dayIndex, noorStamp);
+      }
       if (dayTasks.noor.status === 'teacher_approved') {
         const approvalKey = `${student.id}:${dayIndex}:noor:${dayTasks.noor.reviewedAt ?? 'approved'}`;
         if (!announcedApprovalInModalRef.current.has(approvalKey)) {
@@ -583,6 +618,17 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
         </div>
 
         <div className="p-6 max-h-[75vh] overflow-y-auto space-y-6">
+          {isLearningBuilding && !isDayAllowed ? (
+            <AcademyDayGateNotice
+              mode={gateMode}
+              day={dayIndex}
+              subjectLabelAr={building.name}
+              errorMessage={academySettingsError}
+              onRetry={onRetryAcademySettings}
+              onClose={onClose}
+            />
+          ) : (
+          <>
           {/* 1. LANGUAGES TOWER (ENGLISH) */}
           {buildingId === 'languages_tower' && (
             <div className="space-y-5">
@@ -1276,6 +1322,8 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
               </div>
             </div>
           )}
+          </>
+          )}
 
           {/* 6. LEGEND CASTLE (CHARACTER CUSTOMIZATION + 10-DAY MAP + TELEPORT) */}
           {buildingId === 'castle' && (
@@ -1389,20 +1437,33 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                   اختر يوم المغامرة (١ - ١٠)
                 </h3>
                 <div className="grid grid-cols-5 gap-2">
-                  {TEN_DAY_CURRICULUM.map((d) => (
-                    <button
-                      key={d.day}
-                      type="button"
-                      onClick={() => onSelectDay(d.day)}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold cursor-pointer tabular-nums ${
-                        student.currentDay === d.day
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      اليوم {toArabicDigits(d.day)}
-                    </button>
-                  ))}
+                  {TEN_DAY_CURRICULUM.map((d) => {
+                    const isDayOpen = isAcademyDayAccessAllowed(d.day, gateProps);
+                    return (
+                      <button
+                        key={d.day}
+                        type="button"
+                        disabled={!isDayOpen}
+                        aria-disabled={!isDayOpen}
+                        data-castle-day={d.day}
+                        data-day-locked={!isDayOpen ? 'true' : 'false'}
+                        onClick={() => {
+                          if (!isDayOpen) return;
+                          void onSelectDay(d.day);
+                        }}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold tabular-nums inline-flex items-center justify-center gap-1 ${
+                          !isDayOpen
+                            ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-75'
+                            : student.currentDay === d.day
+                            ? 'bg-amber-500 text-white cursor-pointer'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer'
+                        }`}
+                      >
+                        {!isDayOpen && <Lock className="w-3 h-3 shrink-0" />}
+                        <span>اليوم {toArabicDigits(d.day)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

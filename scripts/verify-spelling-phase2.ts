@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -174,12 +176,12 @@ test('3. SpellingLessonView applies classroom identity & palette cleanly for all
     const html = renderToStaticMarkup(
       React.createElement(SpellingLessonView, {
         student: makeStudent(cid, 1),
-        spellingSettings: {
-          maxOpenDay: 1,
+        academySettings: {
           openedDays: [1],
           updatedAt: null,
           updatedByName: null,
         },
+        academySettingsLoaded: true,
         onSelectDay: noopAsync,
         onClose: () => undefined,
       })
@@ -210,23 +212,23 @@ test('4. Day locking enforces central supervisor settings and ignores student.cu
   assert.ok(defaultLockedHtml.includes('data-spelling-day="1" data-day-locked="true" disabled=""'));
 
   const settingsDay3 = {
-    maxOpenDay: 3,
     openedDays: [1, 2, 3],
     updatedAt: '2026-12-15T00:00:00Z',
     updatedByName: 'أ. رقية أحمد',
   };
 
-  assert.equal(isSpellingDayUnlocked({ day: 1, spellingSettings: settingsDay3 }), true);
-  assert.equal(isSpellingDayUnlocked({ day: 3, spellingSettings: settingsDay3 }), true);
-  assert.equal(isSpellingDayUnlocked({ day: 4, spellingSettings: settingsDay3 }), false);
-  assert.equal(isSpellingDayUnlocked({ day: 10, spellingSettings: settingsDay3 }), false);
-  assert.equal(isSpellingDayUnlocked({ day: 2, unlockedDays: [1, 3] }), false);
-  assert.equal(isSpellingDayUnlocked({ day: 3, unlockedDays: [1, 3] }), true);
+  assert.equal(isSpellingDayUnlocked({ day: 1, academySettings: settingsDay3, academySettingsLoaded: true }), true);
+  assert.equal(isSpellingDayUnlocked({ day: 3, academySettings: settingsDay3, academySettingsLoaded: true }), true);
+  assert.equal(isSpellingDayUnlocked({ day: 4, academySettings: settingsDay3, academySettingsLoaded: true }), false);
+  assert.equal(isSpellingDayUnlocked({ day: 10, academySettings: settingsDay3, academySettingsLoaded: true }), false);
+  assert.equal(isSpellingDayUnlocked({ day: 2, academySettings: { openedDays: [1, 3], updatedAt: null, updatedByName: null }, academySettingsLoaded: true }), false);
+  assert.equal(isSpellingDayUnlocked({ day: 3, academySettings: { openedDays: [1, 3], updatedAt: null, updatedByName: null }, academySettingsLoaded: true }), true);
 
   const html = renderToStaticMarkup(
     React.createElement(SpellingLessonView, {
       student: makeStudent('ocean', 3),
-      spellingSettings: settingsDay3,
+      academySettings: settingsDay3,
+      academySettingsLoaded: true,
       onSelectDay: noopAsync,
       onClose: () => undefined,
     })
@@ -263,12 +265,12 @@ test('5. Google Drive Preview conversion and synthetic Preview URL rendering wor
   const htmlWithPreview = renderToStaticMarkup(
     React.createElement(SpellingLessonView, {
       student: makeStudent('fun', 1),
-      spellingSettings: {
-        maxOpenDay: 1,
+      academySettings: {
         openedDays: [1],
         updatedAt: null,
         updatedByName: null,
       },
+      academySettingsLoaded: true,
       lessonOverrides: {
         1: {
           googleDriveVideoUrl:
@@ -280,12 +282,21 @@ test('5. Google Drive Preview conversion and synthetic Preview URL rendering wor
     })
   );
 
-  assert.ok(
-    htmlWithPreview.includes(
-      'src="https://drive.google.com/file/d/DEMO_PUBLIC_TEST_ID_123/preview"'
-    )
+  // Security contract: SpellingLessonView never embeds client-supplied lessonOverrides synchronously on SSR;
+  // video URLs are fetched strictly from apiClientService.getSpellingVideoUrl on activeDay inside useEffect.
+  assert.ok(!htmlWithPreview.includes('DEMO_PUBLIC_TEST_ID_123'));
+  assert.ok(!htmlWithPreview.includes('<iframe'));
+  assert.ok(htmlWithPreview.includes('data-spelling-day="1" data-day-locked="false"'));
+
+  const spellingViewSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SpellingLessonView.tsx'),
+    'utf8'
   );
-  assert.ok(htmlWithPreview.includes('data-spelling-external-link="true"'));
-  assert.ok(htmlWithPreview.includes('فتح الفيديو في نافذة مستقلة'));
-  assert.ok(htmlWithPreview.includes('عد إلى هذه الصفحة'));
+  assert.ok(spellingViewSrc.includes('apiClientService'));
+  assert.ok(spellingViewSrc.includes('.getSpellingVideoUrl(activeDay)'));
+  assert.ok(spellingViewSrc.includes('resolveGoogleDriveVideoUrls(secureVideoUrl)'));
+  assert.ok(spellingViewSrc.includes('src={previewUrl}'));
+  assert.ok(spellingViewSrc.includes('data-spelling-external-link="true"'));
+  assert.ok(spellingViewSrc.includes('فتح الفيديو في نافذة مستقلة'));
+  assert.ok(spellingViewSrc.includes('عد إلى هذه الصفحة'));
 });
