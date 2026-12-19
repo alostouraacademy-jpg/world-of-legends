@@ -89,19 +89,8 @@ export interface EnglishKubraSingleAudioConfig {
  * Do NOT split this file or add placeholder/TTS fallback audio.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
-  audioUrl: '/assets/aistudio/English_e86f2af3.wav',
-  segmentsByDay: {
-    1: { startSec: 3.15, endSec: 15.0 },
-    2: { startSec: 15.0, endSec: 26.1 },
-    3: { startSec: 26.1, endSec: 36.8 },
-    4: { startSec: 36.8, endSec: 47.65 },
-    5: { startSec: 47.65, endSec: 58.3 },
-    6: { startSec: 58.3, endSec: 69.2 },
-    7: { startSec: 69.2, endSec: 79.75 },
-    8: { startSec: 79.75, endSec: 90.7 },
-    9: { startSec: 90.7, endSec: 101.25 },
-    10: { startSec: 101.25, endSec: 111.53 },
-  },
+  audioUrl: null,
+  segmentsByDay: {},
 };
 
 export type ResolvedEnglishKubraAudioSegment =

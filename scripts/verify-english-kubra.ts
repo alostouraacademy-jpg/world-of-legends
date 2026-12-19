@@ -160,10 +160,10 @@ test('1. English Kubra curriculum defines exact 10 CVC days with BIG in Day 3 an
   }
 });
 
-test('2. Single combined WAV file exists with exact approved segments, true PCM duration, and safe missing-audio fallback', () => {
-  const expectedUrl = '/assets/aistudio/English_e86f2af3.wav';
-  assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
+test('2. Audio configuration has audioUrl set to null per instruction (disabled audio state) while WAV exists on disk and safe missing-audio fallback works', () => {
+  assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, null);
 
+  const expectedUrl = '/assets/aistudio/English_e86f2af3.wav';
   const wavPath = path.resolve(
     process.cwd(),
     'public',
@@ -175,63 +175,14 @@ test('2. Single combined WAV file exists with exact approved segments, true PCM 
     'Combined English Kubra WAV file must exist under public/'
   );
 
-  // Compute true PCM duration via sampleRate * blockAlign (header byteRate=96000 quirk)
-  const wavBuf = fs.readFileSync(wavPath);
-  assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
-  let sampleRate = 0;
-  let blockAlign = 0;
-  let dataSize = 0;
-  let offset = 12;
-  while (offset + 8 <= wavBuf.length) {
-    const chunkId = wavBuf.toString('ascii', offset, offset + 4);
-    const chunkSize = wavBuf.readUInt32LE(offset + 4);
-    if (chunkId === 'fmt ') {
-      sampleRate = wavBuf.readUInt32LE(offset + 12);
-      blockAlign = wavBuf.readUInt16LE(offset + 20);
-    } else if (chunkId === 'data') {
-      dataSize = chunkSize;
-      break;
-    }
-    offset += 8 + chunkSize;
-  }
-  assert.ok(sampleRate > 0 && blockAlign > 0 && dataSize > 0);
-  const actualDurationSec = dataSize / (sampleRate * blockAlign);
-  assert.ok(
-    Math.abs(actualDurationSec - 111.53) < 0.05,
-    `Expected ~111.53s, got ${actualDurationSec}`
-  );
-
-  const approvedSegments: Record<number, [number, number]> = {
-    1: [3.15, 15.0],
-    2: [15.0, 26.1],
-    3: [26.1, 36.8],
-    4: [36.8, 47.65],
-    5: [47.65, 58.3],
-    6: [58.3, 69.2],
-    7: [69.2, 79.75],
-    8: [79.75, 90.7],
-    9: [90.7, 101.25],
-    10: [101.25, 111.53],
-  };
-
-  let prevEnd = 0;
+  // Verify resolveEnglishKubraDayAudioSegment returns ready: false (disabled state)
   for (let day = 1; day <= 10; day++) {
     const seg = resolveEnglishKubraDayAudioSegment(day);
-    assert.equal(seg.ready, true, `Day ${day} segment must be ready`);
-    if (seg.ready) {
-      assert.equal(seg.audioUrl, expectedUrl);
-      assert.deepEqual([seg.startSec, seg.endSec], approvedSegments[day]);
-      assert.ok(seg.startSec >= prevEnd, `Day ${day} overlaps previous day`);
-      assert.ok(seg.endSec > seg.startSec, `Day ${day} end must exceed start`);
-      assert.ok(
-        seg.endSec <= actualDurationSec + 0.01,
-        `Day ${day} exceeds WAV EOF`
-      );
-      prevEnd = seg.endSec;
+    assert.equal(seg.ready, false);
+    if (!seg.ready) {
+      assert.equal(seg.reason, 'no_audio_file');
     }
   }
-  assert.equal(resolveEnglishKubraDayAudioSegment(11).ready, false);
 
   // Missing-audio fallback stays safe
   const unresolved = resolveEnglishKubraDayAudioSegment(1, {
@@ -364,8 +315,8 @@ test('5. EnglishKubraLessonView renders identical 3 words + audio element in tra
   }
   assert.equal(trainHtml.includes('PIG'), false);
   assert.equal(funHtml.includes('PIG'), false);
-  assert.ok(trainHtml.includes('/assets/aistudio/English_e86f2af3.wav'));
-  assert.ok(funHtml.includes('/assets/aistudio/English_e86f2af3.wav'));
+  assert.equal(trainHtml.includes('disabled=""'), true);
+  assert.equal(funHtml.includes('disabled=""'), true);
   assert.ok(trainHtml.includes('فصل القطار'));
   assert.ok(funHtml.includes('فصل مملكة المرح'));
   assert.notEqual(trainHtml, funHtml);
