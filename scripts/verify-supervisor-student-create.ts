@@ -78,6 +78,18 @@ function createFakeAuth(initialUsers: FakeAuthUser[] = []) {
         deletedUids.push(uid);
         users.delete(uid);
       },
+      async updateUser(uid: string, props: { displayName?: string }) {
+        const existing = users.get(uid);
+        if (!existing) {
+          const err = new Error('User not found') as Error & { code?: string };
+          err.code = 'auth/user-not-found';
+          throw err;
+        }
+        if (props.displayName !== undefined) {
+          existing.displayName = props.displayName;
+        }
+        return structuredClone(existing);
+      },
     },
   };
 }
@@ -87,9 +99,11 @@ function createFakeDb(initial: {
   students?: Record<string, StoredDoc>;
   authSecrets?: Record<string, StoredDoc>;
   auditLogs?: Record<string, StoredDoc>;
+  submissions?: Record<string, StoredDoc>;
 } = {}) {
   let autoId = 1;
   let failBatchCommit = false;
+  let failTransaction = false;
 
   const store = new Map<string, Map<string, StoredDoc>>([
     ['users', new Map(Object.entries(structuredClone(initial.users ?? {})))],
@@ -102,11 +116,16 @@ function createFakeDb(initial: {
       'auditLogs',
       new Map(Object.entries(structuredClone(initial.auditLogs ?? {}))),
     ],
+    [
+      'submissions',
+      new Map(Object.entries(structuredClone(initial.submissions ?? {}))),
+    ],
   ]);
 
   const makeDocRef = (colName: string, docId: string) => ({
     __colName: colName,
     __docId: docId,
+    id: docId,
     async get() {
       const data = store.get(colName)?.get(docId);
       return {
@@ -124,6 +143,55 @@ function createFakeDb(initial: {
           return makeDocRef(colName, docId ?? `auto_${autoId++}`);
         },
       };
+    },
+    async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+      const stagedUpdates: Array<{
+        colName: string;
+        docId: string;
+        data: StoredDoc;
+      }> = [];
+      const stagedCreates: Array<{
+        colName: string;
+        docId: string;
+        data: StoredDoc;
+      }> = [];
+      const tx = {
+        async get(ref: { __colName: string; __docId: string }) {
+          const data = store.get(ref.__colName)?.get(ref.__docId);
+          return {
+            exists: data !== undefined,
+            id: ref.__docId,
+            data: () => (data ? structuredClone(data) : undefined),
+          };
+        },
+        update(ref: { __colName: string; __docId: string }, data: StoredDoc) {
+          stagedUpdates.push({
+            colName: ref.__colName,
+            docId: ref.__docId,
+            data: structuredClone(data),
+          });
+        },
+        create(ref: { __colName: string; __docId: string }, data: StoredDoc) {
+          stagedCreates.push({
+            colName: ref.__colName,
+            docId: ref.__docId,
+            data: structuredClone(data),
+          });
+        },
+      };
+      const result = await fn(tx);
+      if (failTransaction) {
+        throw new Error('Simulated Firestore transaction failure');
+      }
+      for (const op of stagedUpdates) {
+        const cur = store.get(op.colName)?.get(op.docId) ?? {};
+        store.get(op.colName)!.set(op.docId, { ...cur, ...op.data });
+      }
+      for (const op of stagedCreates) {
+        if (!store.has(op.colName)) store.set(op.colName, new Map());
+        store.get(op.colName)!.set(op.docId, op.data);
+      }
+      return result;
     },
     batch() {
       const ops: Array<{ colName: string; docId: string; data: StoredDoc }> = [];
@@ -162,6 +230,9 @@ function createFakeDb(initial: {
     db,
     setFailBatchCommit(val: boolean) {
       failBatchCommit = val;
+    },
+    setFailTransaction(val: boolean) {
+      failTransaction = val;
     },
   };
 }
@@ -623,4 +694,374 @@ test('9. approved display classroom counts match 30+30+29+33 = 122 without Zahra
     initialRoster.some((s) => s.name.includes('زهرة')),
     false
   );
+});
+
+const SAMPLE_BANDAR_STUDENT: StoredDoc = {
+  id: '4099',
+  authUid: 'stu_4099',
+  name: 'بندر بو عيران',
+  classroomId: 'train',
+  avatar: {
+    gender: 'boy',
+    outfitColor: '#1D4ED8',
+    hairColor: '#27272A',
+    headwearColor: '#F59E0B',
+    backpackColor: '#0EA5E9',
+  },
+  stars: 3,
+  badges: ['قارئ نور البيان'],
+  currentDay: 2,
+};
+
+test('10. update_profile rejects non-supervisors (401/403), forbidden fields (400), and missing reason (400)', async () => {
+  const fakeAuth = createFakeAuth([
+    {
+      uid: 'stu_4099',
+      displayName: 'بندر بو عيران',
+      disabled: false,
+      customClaims: { role: 'student', studentId: '4099', classroomId: 'train' },
+    },
+  ]);
+  const fakeDb = createFakeDb({
+    users: {
+      sup_1: VALID_SUPERVISOR_USER_DOC,
+      stu_4099: { role: 'student', active: true, studentId: '4099', classroomId: 'train' },
+      teacher_1: { role: 'teacher', active: true, staffId: 't1', claimsVersion: 1 },
+    },
+    students: { '4099': SAMPLE_BANDAR_STUDENT },
+  });
+
+  // Unauthenticated -> 401
+  const unauthHandler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () => {
+      throw new AuthGuardError(401, 'مفقود');
+    },
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+  assert.equal(
+    (
+      await unauthHandler(
+        makeRequest(
+          {
+            action: 'update_profile',
+            studentId: '4099',
+            expectedCurrentName: 'بندر بو عيران',
+            name: 'رغد بوعيران',
+            gender: 'girl',
+            reason: 'تصحيح خطأ إدخال الاسم',
+          },
+          null
+        )
+      )
+    ).status,
+    401
+  );
+
+  // Teacher -> 403
+  const teacherHandler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () =>
+      ({
+        uid: 'teacher_1',
+        role: 'teacher',
+        staffId: 't1',
+        claimsVersion: 1,
+      }) as unknown as DecodedIdToken,
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+  assert.equal(
+    (
+      await teacherHandler(
+        makeRequest({
+          action: 'update_profile',
+          studentId: '4099',
+          expectedCurrentName: 'بندر بو عيران',
+          name: 'رغد بوعيران',
+          reason: 'تصحيح خطأ إدخال الاسم',
+        })
+      )
+    ).status,
+    403
+  );
+
+  // Forbidden fields and missing reason -> 400
+  const supHandler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () => makeSupervisorToken(),
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+  for (const bad of [
+    { action: 'update_profile', studentId: '4099', expectedCurrentName: 'بندر بو عيران', name: 'رغد بوعيران', reason: 'تصحيح', classroomId: 'honey' },
+    { action: 'update_profile', studentId: '4099', expectedCurrentName: 'بندر بو عيران', name: 'رغد بوعيران', reason: 'تصحيح', stars: 10 },
+    { action: 'update_profile', studentId: '4099', expectedCurrentName: 'بندر بو عيران', name: 'رغد بوعيران', reason: 'تصحيح', pin: '1234' },
+    { action: 'update_profile', studentId: '4099', expectedCurrentName: 'بندر بو عيران', name: 'رغد بوعيران', reason: 'تصحيح', avatar: { gender: 'girl' } },
+    { action: 'update_profile', studentId: '4099', expectedCurrentName: 'بندر بو عيران', name: 'رغد بوعيران', reason: 'لا' },
+  ]) {
+    assert.equal((await supHandler(makeRequest(bad))).status, 400);
+  }
+
+  // Zero writes happened
+  assert.equal(fakeAuth.users.get('stu_4099')!.displayName, 'بندر بو عيران');
+  assert.equal(fakeDb.store.get('students')!.get('4099')!.name, 'بندر بو عيران');
+  assert.equal(fakeDb.store.get('auditLogs')!.size, 0);
+});
+
+test('11. update_profile rejects mismatched expectedCurrentName (409) with zero writes', async () => {
+  const fakeAuth = createFakeAuth([
+    { uid: 'stu_4099', displayName: 'بندر بو عيران', disabled: false },
+  ]);
+  const fakeDb = createFakeDb({
+    users: {
+      sup_1: VALID_SUPERVISOR_USER_DOC,
+      stu_4099: { role: 'student', active: true, studentId: '4099', classroomId: 'train' },
+    },
+    students: { '4099': SAMPLE_BANDAR_STUDENT },
+  });
+  const handler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () => makeSupervisorToken(),
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+
+  const res = await handler(
+    makeRequest({
+      action: 'update_profile',
+      studentId: '4099',
+      expectedCurrentName: 'اسم مختلف',
+      name: 'رغد بوعيران',
+      gender: 'girl',
+      reason: 'تصحيح خطأ إدخال الاسم عند التسجيل',
+    })
+  );
+  assert.equal(res.status, 409);
+  assert.equal(fakeAuth.users.get('stu_4099')!.displayName, 'بندر بو عيران');
+  assert.equal(fakeDb.store.get('students')!.get('4099')!.name, 'بندر بو عيران');
+  assert.equal(fakeDb.store.get('auditLogs')!.size, 0);
+});
+
+test('12. update_profile corrects name & avatar gender/headwearColor while keeping UID, PIN, classroom, stars, badges, recordings, and old auditLogs intact', async () => {
+  const fakeAuth = createFakeAuth([
+    {
+      uid: 'stu_4099',
+      displayName: 'بندر بو عيران',
+      disabled: false,
+      customClaims: { role: 'student', studentId: '4099', classroomId: 'train' },
+    },
+  ]);
+  const originalSecret = { salt: 'salt_abc', pinHash: 'hash_xyz', algorithm: 'scrypt-v1' };
+  const originalSub = {
+    studentId: '4099',
+    classroomId: 'train',
+    day: 1,
+    subjectId: 'quran',
+    status: 'teacher_approved',
+    recordingMeta: { sha256: 'a'.repeat(64) },
+  };
+  const originalCreateAudit = {
+    action: 'student_created',
+    studentId: '4099',
+    studentName: 'بندر بو عيران',
+    classroomId: 'train',
+    gender: 'boy',
+  };
+  const fakeDb = createFakeDb({
+    users: {
+      sup_1: VALID_SUPERVISOR_USER_DOC,
+      stu_4099: { role: 'student', active: true, studentId: '4099', classroomId: 'train' },
+    },
+    students: { '4099': SAMPLE_BANDAR_STUDENT },
+    authSecrets: { stu_4099: originalSecret },
+    submissions: { '4099_1_quran': originalSub },
+    auditLogs: { old_create_log: originalCreateAudit },
+  });
+
+  const handler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () => makeSupervisorToken(),
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+
+  const res = await handler(
+    makeRequest({
+      action: 'update_profile',
+      studentId: '4099',
+      expectedCurrentName: 'بندر بو عيران',
+      name: '  رغد   بوعيران  ',
+      gender: 'girl',
+      reason: 'تصحيح اسم الطالبة ونوع الشخصية بعد تأكيد المشرفة',
+    })
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    updated: boolean;
+    previousName: string;
+    previousGender: string;
+    avatarUpdated: boolean;
+    authDisplayNameUpdated: boolean;
+    auditLogId: string;
+    student: StoredDoc;
+  };
+  assert.equal(body.updated, true);
+  assert.equal(body.previousName, 'بندر بو عيران');
+  assert.equal(body.previousGender, 'boy');
+  assert.equal(body.avatarUpdated, true);
+  assert.equal(body.authDisplayNameUpdated, true);
+  assert.ok(body.auditLogId);
+
+  // Student doc preserves exact 8 keys & all non-name/non-avatar fields
+  const updatedDoc = fakeDb.store.get('students')!.get('4099')!;
+  assert.deepEqual(Object.keys(updatedDoc).sort(), [
+    'authUid',
+    'avatar',
+    'badges',
+    'classroomId',
+    'currentDay',
+    'id',
+    'name',
+    'stars',
+  ]);
+  assert.equal(updatedDoc.id, '4099');
+  assert.equal(updatedDoc.authUid, 'stu_4099');
+  assert.equal(updatedDoc.name, 'رغد بوعيران');
+  assert.equal(updatedDoc.classroomId, 'train');
+  assert.equal(updatedDoc.stars, 3);
+  assert.deepEqual(updatedDoc.badges, ['قارئ نور البيان']);
+  assert.equal(updatedDoc.currentDay, 2);
+  assert.deepEqual(updatedDoc.avatar, {
+    gender: 'girl',
+    outfitColor: '#1D4ED8',
+    hairColor: '#27272A',
+    headwearColor: '#F472B6',
+    backpackColor: '#0EA5E9',
+  });
+
+  // Auth displayName updated, UID & claims untouched
+  const authUser = fakeAuth.users.get('stu_4099')!;
+  assert.equal(authUser.displayName, 'رغد بوعيران');
+  assert.equal(authUser.disabled, false);
+  assert.deepEqual(authUser.customClaims, {
+    role: 'student',
+    studentId: '4099',
+    classroomId: 'train',
+  });
+
+  // PIN secret & submissions completely untouched
+  assert.deepEqual(fakeDb.store.get('authSecrets')!.get('stu_4099'), originalSecret);
+  assert.deepEqual(fakeDb.store.get('submissions')!.get('4099_1_quran'), originalSub);
+
+  // Old creation audit log untouched + new correction audit log appended
+  assert.deepEqual(fakeDb.store.get('auditLogs')!.get('old_create_log'), originalCreateAudit);
+  const newAudit = fakeDb.store.get('auditLogs')!.get(body.auditLogId)!;
+  assert.equal(newAudit.action, 'student_profile_corrected');
+  assert.equal(newAudit.previousName, 'بندر بو عيران');
+  assert.equal(newAudit.newName, 'رغد بوعيران');
+  assert.equal(newAudit.previousGender, 'boy');
+  assert.equal(newAudit.newGender, 'girl');
+  assert.equal(newAudit.avatarUpdated, true);
+  assert.equal(newAudit.reason, 'تصحيح اسم الطالبة ونوع الشخصية بعد تأكيد المشرفة');
+  assert.equal(fakeAuth.deletedUids.length, 0);
+});
+
+test('13. update_profile rolls back Auth displayName if Firestore transaction fails, and keeps existing girl headwearColor untouched', async () => {
+  const fakeAuth = createFakeAuth([
+    { uid: 'stu_4099', displayName: 'بندر بو عيران', disabled: false },
+  ]);
+  const fakeDb = createFakeDb({
+    users: {
+      sup_1: VALID_SUPERVISOR_USER_DOC,
+      stu_4099: { role: 'student', active: true, studentId: '4099', classroomId: 'train' },
+    },
+    students: { '4099': SAMPLE_BANDAR_STUDENT },
+  });
+  fakeDb.setFailTransaction(true);
+
+  const handler = createSupervisorStudentsHandler({
+    verifyBearerToken: async () => makeSupervisorToken(),
+    getAdminAuth: () => fakeAuth.auth as never,
+    getAdminDb: () => fakeDb.db as never,
+  });
+  const failRes = await handler(
+    makeRequest({
+      action: 'update_profile',
+      studentId: '4099',
+      expectedCurrentName: 'بندر بو عيران',
+      name: 'رغد بوعيران',
+      gender: 'girl',
+      reason: 'اختبار تراجع',
+    })
+  );
+  assert.equal(failRes.status, 500);
+  assert.equal(fakeAuth.users.get('stu_4099')!.displayName, 'بندر بو عيران');
+  assert.equal(fakeDb.store.get('students')!.get('4099')!.name, 'بندر بو عيران');
+
+  // If already girl with custom headwearColor, do not overwrite it
+  fakeDb.setFailTransaction(false);
+  fakeDb.store.get('students')!.set('4099', {
+    ...SAMPLE_BANDAR_STUDENT,
+    avatar: {
+      gender: 'girl',
+      outfitColor: '#1D4ED8',
+      hairColor: '#27272A',
+      headwearColor: '#A855F7',
+      backpackColor: '#0EA5E9',
+    },
+  });
+  const okRes = await handler(
+    makeRequest({
+      action: 'update_profile',
+      studentId: '4099',
+      expectedCurrentName: 'بندر بو عيران',
+      name: 'رغد بوعيران',
+      gender: 'girl',
+      reason: 'تصحيح الاسم فقط',
+    })
+  );
+  assert.equal(okRes.status, 200);
+  const body = (await okRes.json()) as { avatarUpdated: boolean; student: { avatar: { headwearColor: string } } };
+  assert.equal(body.avatarUpdated, false);
+  assert.equal(body.student.avatar.headwearColor, '#A855F7');
+});
+
+test('14. apiClient.updateStudentProfileBySupervisor sends bearer token and update_profile payload', async () => {
+  let capturedBody = '';
+  let capturedAuth = '';
+  const client = createApiClient({
+    baseUrl: '/api',
+    getToken: async () => 'sup-token',
+    fetchImpl: async (_input, init) => {
+      capturedAuth = new Headers(init?.headers).get('Authorization') ?? '';
+      capturedBody = String(init?.body ?? '');
+      return new Response(
+        JSON.stringify({
+          updated: true,
+          previousName: 'بندر بو عيران',
+          previousGender: 'boy',
+          avatarUpdated: true,
+          authDisplayNameUpdated: true,
+          auditLogId: 'audit_1',
+          student: SAMPLE_BANDAR_STUDENT,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  const out = await client.updateStudentProfileBySupervisor({
+    studentId: ' 4099 ',
+    expectedCurrentName: ' بندر بو عيران ',
+    name: ' رغد بوعيران ',
+    gender: 'girl',
+    reason: ' تصحيح الاسم ',
+  });
+  assert.equal(capturedAuth, 'Bearer sup-token');
+  assert.deepEqual(JSON.parse(capturedBody), {
+    action: 'update_profile',
+    studentId: '4099',
+    expectedCurrentName: 'بندر بو عيران',
+    name: 'رغد بوعيران',
+    gender: 'girl',
+    reason: 'تصحيح الاسم',
+  });
+  assert.equal(out.updated, true);
 });

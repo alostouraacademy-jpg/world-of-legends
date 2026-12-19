@@ -69,6 +69,37 @@ function sanitizeStudentName(rawName: unknown): {
   return { valid: true, value: cleaned };
 }
 
+function sanitizeCorrectionReason(rawReason: unknown): {
+  valid: boolean;
+  value: string;
+  error?: string;
+} {
+  if (typeof rawReason !== 'string') {
+    return { valid: false, value: '', error: 'سبب التصحيح مطلوب لتوثيق العملية.' };
+  }
+  const cleaned = rawReason
+    .replace(/[\x00-\x1F\x7F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length < 3 || cleaned.length > 240) {
+    return {
+      valid: false,
+      value: '',
+      error: 'سبب التصحيح يجب أن يكون بين ٣ و٢٤٠ حرفًا.',
+    };
+  }
+
+  return { valid: true, value: cleaned };
+}
+
+function normalizeNameForComparison(raw: string): string {
+  return raw
+    .replace(/[\x00-\x1F\x7F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function isAuthUserNotFoundError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const code = (err as { code?: unknown }).code;
@@ -143,6 +174,270 @@ export function createSupervisorStudentsHandler(
     }
 
     const body = rawBody as Record<string, unknown>;
+
+    if (body.action === 'update_profile') {
+      for (const field of [...FORBIDDEN_CLIENT_FIELDS, 'classroomId'] as const) {
+        if (body[field] !== undefined) {
+          return jsonResponse(req, 400, {
+            error:
+              'لا يُسمح بتعديل الفصل أو الرمز السري أو الصلاحيات أو النجوم أو الحقول المحمية أثناء تصحيح الاسم.',
+          });
+        }
+      }
+
+      const rawStudentId =
+        typeof body.studentId === 'string' ? body.studentId.trim() : '';
+      if (!/^[0-9]{4,8}$/.test(rawStudentId)) {
+        return jsonResponse(req, 400, {
+          error: 'رقم الطالب يجب أن يتكوّن من ٤ إلى ٨ أرقام إنجليزية فقط.',
+        });
+      }
+
+      const expectedNameResult = sanitizeStudentName(body.expectedCurrentName);
+      if (!expectedNameResult.valid) {
+        return jsonResponse(req, 400, {
+          error: 'الاسم الحالي المتوقع مطلوب للتحقق قبل التعديل.',
+        });
+      }
+
+      const newNameResult = sanitizeStudentName(body.name);
+      if (!newNameResult.valid) {
+        return jsonResponse(req, 400, { error: newNameResult.error });
+      }
+
+      const reasonResult = sanitizeCorrectionReason(body.reason);
+      if (!reasonResult.valid) {
+        return jsonResponse(req, 400, { error: reasonResult.error });
+      }
+
+      let requestedGender: 'boy' | 'girl' | undefined;
+      if (body.gender !== undefined) {
+        if (body.gender !== 'boy' && body.gender !== 'girl') {
+          return jsonResponse(req, 400, {
+            error: 'قيمة نوع الشخصية غير صالحة (boy أو girl فقط).',
+          });
+        }
+        requestedGender = body.gender;
+      }
+
+      const studentId = rawStudentId;
+      const authUid = `stu_${studentId}`;
+      const expectedCurrentName = expectedNameResult.value;
+      const newName = newNameResult.value;
+      const reason = reasonResult.value;
+
+      const auth = resolveAuthFn();
+      const db = resolveDbFn();
+      const studentRef = db.collection('students').doc(studentId);
+      const userRef = db.collection('users').doc(authUid);
+      const auditRef = db.collection('auditLogs').doc();
+
+      let existingAuthUser: Awaited<ReturnType<typeof auth.getUser>>;
+      let existingStudentData: Record<string, unknown>;
+      try {
+        const [studentSnap, userSnap] = await Promise.all([
+          studentRef.get(),
+          userRef.get(),
+        ]);
+
+        if (!studentSnap.exists || !userSnap.exists) {
+          return jsonResponse(req, 404, {
+            error: 'لم يتم العثور على حساب الطالب المطلوب.',
+          });
+        }
+
+        const studentData = (studentSnap.data() ?? {}) as Record<string, unknown>;
+        const userData = (userSnap.data() ?? {}) as Record<string, unknown>;
+        if (
+          userData.role !== 'student' ||
+          studentData.authUid !== authUid ||
+          studentData.id !== studentId
+        ) {
+          return jsonResponse(req, 409, {
+            error: 'بيانات ربط حساب الطالب غير متطابقة، تم إيقاف التعديل.',
+          });
+        }
+
+        const currentStoredName =
+          typeof studentData.name === 'string'
+            ? normalizeNameForComparison(studentData.name)
+            : '';
+        if (currentStoredName !== expectedCurrentName) {
+          return jsonResponse(req, 409, {
+            error:
+              'الاسم الحالي المسجل لا يطابق الاسم المتوقع. تم إيقاف التعديل لحماية الحساب.',
+          });
+        }
+
+        existingStudentData = studentData;
+
+        try {
+          existingAuthUser = await auth.getUser(authUid);
+        } catch (err) {
+          if (isAuthUserNotFoundError(err)) {
+            return jsonResponse(req, 404, {
+              error: 'حساب المصادقة غير موجود في Firebase Auth.',
+            });
+          }
+          throw err;
+        }
+      } catch {
+        return jsonResponse(req, 500, {
+          error: 'تعذر التحقق من بيانات الطالب قبل التعديل.',
+        });
+      }
+
+      const previousAuthDisplayName = existingAuthUser.displayName;
+      const shouldUpdateAuthDisplayName = previousAuthDisplayName !== newName;
+
+      if (shouldUpdateAuthDisplayName) {
+        try {
+          await auth.updateUser(authUid, { displayName: newName });
+        } catch {
+          return jsonResponse(req, 500, {
+            error: 'تعذر تحديث الاسم داخل Firebase Auth، لم تُعدَّل أي بيانات.',
+          });
+        }
+      }
+
+      try {
+        const txResult = await db.runTransaction(async (tx) => {
+          const [txStudentSnap, txUserSnap] = await Promise.all([
+            tx.get(studentRef),
+            tx.get(userRef),
+          ]);
+
+          if (!txStudentSnap.exists || !txUserSnap.exists) {
+            throw new AuthGuardError(404, 'لم يتم العثور على حساب الطالب المطلوب.');
+          }
+
+          const sData = (txStudentSnap.data() ?? {}) as Record<string, unknown>;
+          const uData = (txUserSnap.data() ?? {}) as Record<string, unknown>;
+          if (
+            uData.role !== 'student' ||
+            sData.authUid !== authUid ||
+            sData.id !== studentId
+          ) {
+            throw new AuthGuardError(
+              409,
+              'بيانات ربط حساب الطالب غير متطابقة، تم إيقاف التعديل.'
+            );
+          }
+
+          const txCurrentName =
+            typeof sData.name === 'string'
+              ? normalizeNameForComparison(sData.name)
+              : '';
+          if (txCurrentName !== expectedCurrentName) {
+            throw new AuthGuardError(
+              409,
+              'الاسم الحالي المسجل تغيّر قبل إتمام التعديل. أعد الفحص أولًا.'
+            );
+          }
+
+          const existingAvatar =
+            sData.avatar &&
+            typeof sData.avatar === 'object' &&
+            !Array.isArray(sData.avatar)
+              ? (sData.avatar as Record<string, unknown>)
+              : null;
+          const previousGender =
+            existingAvatar?.gender === 'girl' || existingAvatar?.gender === 'boy'
+              ? existingAvatar.gender
+              : undefined;
+          let avatarUpdated = false;
+          let nextAvatar: Record<string, unknown> | undefined;
+
+          if (
+            requestedGender &&
+            existingAvatar &&
+            previousGender !== requestedGender
+          ) {
+            nextAvatar = {
+              gender: requestedGender,
+              outfitColor:
+                typeof existingAvatar.outfitColor === 'string'
+                  ? existingAvatar.outfitColor
+                  : '#2563EB',
+              hairColor:
+                typeof existingAvatar.hairColor === 'string'
+                  ? existingAvatar.hairColor
+                  : '#27272A',
+              headwearColor:
+                requestedGender === 'girl' ? '#F472B6' : '#F59E0B',
+              backpackColor:
+                typeof existingAvatar.backpackColor === 'string'
+                  ? existingAvatar.backpackColor
+                  : '#F97316',
+            };
+            avatarUpdated = true;
+          }
+
+          const updatePayload: Record<string, unknown> = { name: newName };
+          if (avatarUpdated && nextAvatar) {
+            updatePayload.avatar = nextAvatar;
+          }
+
+          tx.update(studentRef, updatePayload);
+          tx.create(auditRef, {
+            action: 'student_profile_corrected',
+            actorUid: supervisorCtx.uid,
+            actorStaffId: supervisorCtx.staffId,
+            actorName: supervisorCtx.name,
+            actorRole: 'supervisor',
+            studentId,
+            authUid,
+            classroomId: sData.classroomId,
+            previousName: txCurrentName,
+            newName,
+            previousGender: previousGender ?? null,
+            newGender: avatarUpdated ? requestedGender : previousGender ?? null,
+            avatarUpdated,
+            authDisplayNameUpdated: shouldUpdateAuthDisplayName,
+            reason,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+
+          const updatedStudent = {
+            ...sData,
+            name: newName,
+            ...(avatarUpdated && nextAvatar ? { avatar: nextAvatar } : {}),
+          };
+
+          return {
+            updatedStudent,
+            previousName: txCurrentName,
+            previousGender: previousGender ?? null,
+            avatarUpdated,
+          };
+        });
+
+        return jsonResponse(req, 200, {
+          updated: true,
+          student: txResult.updatedStudent,
+          previousName: txResult.previousName,
+          previousGender: txResult.previousGender,
+          avatarUpdated: txResult.avatarUpdated,
+          authDisplayNameUpdated: shouldUpdateAuthDisplayName,
+          auditLogId: auditRef.id,
+        });
+      } catch (err) {
+        if (shouldUpdateAuthDisplayName) {
+          await auth
+            .updateUser(authUid, { displayName: previousAuthDisplayName })
+            .catch(() => undefined);
+        }
+
+        if (err instanceof AuthGuardError) {
+          return jsonResponse(req, err.status, { error: err.message });
+        }
+
+        void existingStudentData;
+        return jsonResponse(req, 500, {
+          error: 'تعذر حفظ تعديل الاسم في Firestore. تم التراجع عن تعديل Auth.',
+        });
+      }
+    }
 
     if (body.action !== 'create') {
       return jsonResponse(req, 400, {

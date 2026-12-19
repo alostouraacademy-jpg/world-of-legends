@@ -249,6 +249,24 @@ export interface CreateStudentResponse {
   oneTimePin: string;
 }
 
+export interface UpdateStudentProfileRequest {
+  studentId: string;
+  expectedCurrentName: string;
+  name: string;
+  gender?: Gender;
+  reason: string;
+}
+
+export interface UpdateStudentProfileResponse {
+  updated: boolean;
+  student: CreateStudentResponse['student'];
+  previousName: string;
+  previousGender: Gender | null;
+  avatarUpdated: boolean;
+  authDisplayNameUpdated: boolean;
+  auditLogId: string;
+}
+
 export interface BootstrapSupervisorRequest {
   name: string;
   email: string;
@@ -641,6 +659,28 @@ export function createApiClient(deps: ApiClientDeps = {}) {
           studentId: payload.studentId.trim(),
           classroomId: payload.classroomId,
           gender: payload.gender,
+        },
+      });
+    },
+
+    /**
+     * Corrects an existing student's name (and optionally avatar gender/headwearColor)
+     * via the protected supervisor-only endpoint (`POST /api/supervisor-students`)
+     * while preserving studentId, UID, PIN, classroom, stars, badges, and recordings.
+     */
+    updateStudentProfileBySupervisor(
+      payload: UpdateStudentProfileRequest
+    ): Promise<UpdateStudentProfileResponse> {
+      return request<UpdateStudentProfileResponse>({
+        path: '/supervisor-students',
+        requiresAuth: true,
+        jsonBody: {
+          action: 'update_profile',
+          studentId: payload.studentId.trim(),
+          expectedCurrentName: payload.expectedCurrentName.trim(),
+          name: payload.name.trim(),
+          ...(payload.gender ? { gender: payload.gender } : {}),
+          reason: payload.reason.trim(),
         },
       });
     },
