@@ -104,6 +104,10 @@ export type ManualTaskSubmitRequest =
         | {
             confirmedComplete: true;
             mode: 'young_learners_day1_v1';
+          }
+        | {
+            confirmedComplete: true;
+            mode: 'kubra_v1';
           };
     }
   | {

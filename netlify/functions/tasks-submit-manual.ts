@@ -19,6 +19,10 @@ import {
   getYoungLearnersNoorDay1TitleAr,
   isYoungLearnersNoorDay1,
 } from './_shared/noorDay1YoungLearners';
+import {
+  getNoorKubraDayTitleAr,
+  isNoorKubraDay,
+} from './_shared/noorKubra';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -220,9 +224,14 @@ export function createTasksSubmitManualHandler(
       !Array.isArray(body.submission)
         ? (body.submission as Record<string, unknown>)
         : null;
+    const isNoorKubraModeRequest =
+      subjectId === 'noor' &&
+      rawSubObj !== null &&
+      rawSubObj.mode === 'kubra_v1';
     const isNoorYoungLearnersModeRequest =
       subjectId === 'noor' &&
       rawSubObj !== null &&
+      !isNoorKubraModeRequest &&
       (rawSubObj.mode === 'young_learners_day1_v1' ||
         rawSubObj.tappedSyllables === undefined);
 
@@ -239,6 +248,34 @@ export function createTasksSubmitManualHandler(
         feedback: 'أحسنت يا بطل! تم إرسال تسجيل التهجي إلى المعلمة للمراجعة',
         submissionMeta: {
           kind: 'spelling',
+          recitationMode: 'recorded',
+        },
+      };
+    } else if (isNoorKubraModeRequest) {
+      if (!isNoorKubraDay(classroomId, day)) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'منهج نور البيان كبرى متاح حاليًا للأيام من ١ إلى ٥ في صفّي القطار ومملكة المرح فقط.',
+        });
+      }
+      if (rawSubObj.confirmedComplete !== true) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'يجب تأكيد إتمام تسجيل قراءة كلمات اليوم قبل الإرسال للمعلمة.',
+        });
+      }
+      const kubraTitle = getNoorKubraDayTitleAr(day) ?? `نور البيان كبرى – اليوم ${day}`;
+      verification = {
+        valid: true,
+        feedback: `أحسنتِ يا بطلة! تم إرسال تسجيل ${kubraTitle} إلى المعلمة للمراجعة`,
+        submissionMeta: {
+          kind: 'noor',
+          curriculumTrack: 'noor_kubra',
+          lessonMode: 'kubra_v1',
+          lessonTitle: kubraTitle,
           recitationMode: 'recorded',
         },
       };
@@ -512,6 +549,26 @@ export function createTasksSubmitManualHandler(
             409,
             'تم اعتماد هذا الواجب مسبقًا من المعلمة ولا يمكن خفض حالته.'
           );
+        }
+
+        // Noor Al-Bayan Kubra (train/fun Days 1..5) REQUIRES a valid saved recording bound to student + classroom + day + noor.
+        if (isNoorKubraModeRequest) {
+          const recordingCheck = validateSavedRecordingMeta({
+            submissionDocExists: subSnap.exists,
+            submissionData: subData as Record<string, unknown> | undefined,
+            expectedStudentId: studentId,
+            expectedAuthUid: uid,
+            expectedClassroomId: classroomId,
+            expectedDay: day,
+            expectedSubjectId: 'noor',
+          });
+          if (!recordingCheck.valid) {
+            throw new AuthGuardError(
+              400,
+              recordingCheck.error ||
+                'يجب تسجيل قراءة كلمات اليوم ورفعها وحفظها في السحابة قبل الإرسال للمعلمة.'
+            );
+          }
         }
 
         // Quran submissions REQUIRE a valid, ownership-bound recordingMeta already

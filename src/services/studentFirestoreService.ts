@@ -194,7 +194,11 @@ function mapSubmissionMetaSummary(
   const lessonMode =
     meta.lessonMode === 'young_learners_day1_v1'
       ? 'young_learners_day1_v1'
+      : meta.lessonMode === 'kubra_v1'
+      ? 'kubra_v1'
       : undefined;
+  const curriculumTrack =
+    meta.curriculumTrack === 'noor_kubra' ? 'noor_kubra' : undefined;
   const lessonTitle =
     typeof meta.lessonTitle === 'string' && meta.lessonTitle.trim()
       ? meta.lessonTitle.trim()
@@ -206,6 +210,7 @@ function mapSubmissionMetaSummary(
     ayahNumber === undefined &&
     !ayahRange &&
     !lessonMode &&
+    !curriculumTrack &&
     !lessonTitle &&
     (!tappedSyllables || tappedSyllables.length === 0)
   ) {
@@ -219,6 +224,7 @@ function mapSubmissionMetaSummary(
     ayahRange,
     tappedSyllables,
     lessonMode,
+    curriculumTrack,
     lessonTitle,
   };
 }

@@ -70,11 +70,16 @@ import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
 import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
+import { NoorKubraLessonView } from './NoorKubraLessonView';
 import { getSpellingDayLesson } from '../data/spellingCurriculum';
 import {
   getYoungLearnersNoorDay1Config,
   isYoungLearnersNoorDay1,
 } from '../data/noorYoungLearnersDay1';
+import {
+  getNoorKubraDayLesson,
+  isNoorKubraDay,
+} from '../data/noorKubraCurriculum';
 import {
   getUnseenNoorNotifications,
   getUnseenSpellingNotifications,
@@ -543,6 +548,9 @@ function getSubjectTodaySummary(
     case 'noor':
       if (isYoungLearnersNoorDay1(classroomId, dayIndex)) {
         return getYoungLearnersNoorDay1Config(classroomId).titleAr;
+      }
+      if (isNoorKubraDay(classroomId, dayIndex)) {
+        return getNoorKubraDayLesson(dayIndex)?.titleAr ?? curriculum.noor.lessonTitle;
       }
       return `${curriculum.noor.lessonTitle} · ${curriculum.noor.sampleWord}`;
     case 'quran':
@@ -1818,12 +1826,38 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           />
         )}
 
+      {/* Dedicated Noor Al-Bayan Kubra Interactive Lesson View for Train & Fun (Days 1..5 ONLY) */}
+      {activeBuilding === 'reading_house' &&
+        isNoorKubraDay(student.classroomId, dayIndex) && (
+          <NoorKubraLessonView
+            student={effectiveStudent}
+            initialDay={dayIndex}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
+            onSelectDay={onSelectDay}
+            onUploadRecording={onUploadRecording}
+            onSubmitManualTask={onSubmitManualTask}
+            onMarkNotificationSeen={(day, reviewedAt) => {
+              markNoorReviewSeen(student.id, day, reviewedAt);
+              setSeenNoorReviews((prev) => ({ ...prev, [day]: reviewedAt }));
+            }}
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+
       {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
       {activeBuilding &&
         activeBuilding !== 'castle' &&
         !(
           activeBuilding === 'reading_house' &&
           isYoungLearnersNoorDay1(student.classroomId, dayIndex)
+        ) &&
+        !(
+          activeBuilding === 'reading_house' &&
+          isNoorKubraDay(student.classroomId, dayIndex)
         ) &&
         !(
           activeBuilding === 'languages_tower' &&

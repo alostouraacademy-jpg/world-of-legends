@@ -72,7 +72,8 @@ export interface CloudRecordingSummary {
 
 export interface SubmissionMetaSummary {
   recitationMode?: 'recorded' | 'oral_direct';
-  lessonMode?: 'young_learners_day1_v1';
+  lessonMode?: 'young_learners_day1_v1' | 'kubra_v1';
+  curriculumTrack?: 'noor_kubra';
   lessonTitle?: string;
   surahId?: string;
   ayahNumber?: number;

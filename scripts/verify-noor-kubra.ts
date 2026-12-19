@@ -1,0 +1,792 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import { createTasksSubmitManualHandler } from '../netlify/functions/tasks-submit-manual.ts';
+import {
+  getNoorKubraDayTitleAr as getServerKubraTitle,
+  isNoorKubraDay as isServerNoorKubraDay,
+} from '../netlify/functions/_shared/noorKubra.ts';
+import { ClassroomHomeView } from '../src/components/ClassroomHomeView.tsx';
+import { NoorKubraLessonView } from '../src/components/NoorKubraLessonView.tsx';
+import { TeacherDashboard } from '../src/components/TeacherDashboard.tsx';
+import { STAFF_ACCOUNTS } from '../src/data/academyData.ts';
+import {
+  NOOR_KUBRA_DAYS,
+  NOOR_KUBRA_IMPLEMENTED_DAYS,
+  NOOR_KUBRA_SINGLE_AUDIO,
+  getNoorKubraDayLesson,
+  getNoorKubraWordCount,
+  isNoorKubraClassroom,
+  isNoorKubraDay,
+  resolveNoorKubraDayAudioSegment,
+} from '../src/data/noorKubraCurriculum.ts';
+import { isYoungLearnersNoorDay1 } from '../src/data/noorYoungLearnersDay1.ts';
+import { createEmptyDaysMap } from '../src/services/authSessionService.ts';
+import type { AcademyAccessSettings } from '../src/services/academySettingsService.ts';
+import type { ClassroomId, StudentRecord } from '../src/types/academy.ts';
+
+function makeStudent(
+  classroomId: ClassroomId,
+  day = 1,
+  overrides: Partial<StudentRecord> = {}
+): StudentRecord {
+  return {
+    id: classroomId === 'train' ? '4001' : classroomId === 'fun' ? '3001' : '1001',
+    authUid: `stu_${classroomId}`,
+    name: classroomId === 'train' ? 'طالبة القطار' : 'طالبة مملكة المرح',
+    classroomId,
+    avatar: {
+      gender: 'girl',
+      outfitColor: '#2563EB',
+      hairColor: '#27272A',
+      headwearColor: '#F472B6',
+      backpackColor: '#0EA5E9',
+    },
+    stars: 0,
+    badges: [],
+    currentDay: day,
+    days: createEmptyDaysMap(),
+    ...overrides,
+  };
+}
+
+function makeAcademySettings(openedDays: number[]): AcademyAccessSettings {
+  return {
+    openedDays,
+    updatedAt: '2026-12-19T00:00:00.000Z',
+    updatedByName: 'أ. رقية',
+  };
+}
+
+test('1. Noor Kubra curriculum defines strictly 5 days with verbatim words, diacritics, and counts', () => {
+  assert.deepEqual([...NOOR_KUBRA_IMPLEMENTED_DAYS], [1, 2, 3, 4, 5]);
+  assert.equal(NOOR_KUBRA_DAYS.length, 5);
+  assert.equal(getNoorKubraDayLesson(6), null);
+  assert.equal(getNoorKubraDayLesson(10), null);
+
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(1)!), {
+    wordsCount: 40,
+    phrasesCount: 0,
+    totalItems: 40,
+  });
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(2)!), {
+    wordsCount: 40,
+    phrasesCount: 0,
+    totalItems: 40,
+  });
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(3)!), {
+    wordsCount: 36,
+    phrasesCount: 8,
+    totalItems: 44,
+  });
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(4)!), {
+    wordsCount: 40,
+    phrasesCount: 12,
+    totalItems: 52,
+  });
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(5)!), {
+    wordsCount: 45,
+    phrasesCount: 12,
+    totalItems: 57,
+  });
+
+  // Verify exact verbatim strings (including words explicitly requested NOT to be altered)
+  const d1 = JSON.stringify(getNoorKubraDayLesson(1));
+  const d2 = JSON.stringify(getNoorKubraDayLesson(2));
+  const d3 = JSON.stringify(getNoorKubraDayLesson(3));
+  const d4 = JSON.stringify(getNoorKubraDayLesson(4));
+  const d5 = JSON.stringify(getNoorKubraDayLesson(5));
+
+  assert.ok(
+    d1.includes('شَفَعَ') &&
+      d1.includes('زَجَرَ') &&
+      d1.includes('أَسَدَ') &&
+      d1.includes('أَصَلَ') &&
+      d1.includes('جَهَرَ') &&
+      d1.includes('نَقَعَ') &&
+      d1.includes('غَرَفَ') &&
+      d1.includes('أَفَلَ') &&
+      d1.includes('حَرَثَ')
+  );
+  assert.equal(d1.includes('رَجَعَ'), false);
+  assert.equal(d1.includes('أَسَدٌ'), false);
+  assert.equal(d1.includes('أَصْلٌ'), false);
+  assert.equal(d1.includes('أَصصَلَ'), false);
+  assert.equal(d1.includes('أَصَّلَ'), false);
+  assert.equal(d1.includes('جَبَرَ'), false);
+  assert.equal(d1.includes('قَنَعَ'), false);
+  assert.equal(d1.includes('عَرَفَ'), false);
+  assert.equal(d1.includes('أَقَلَّ'), false);
+
+  assert.ok(d2.includes('قَعَدَ') && d2.includes('بَلَغَ') && d2.includes('وَبَلَعَ') && d2.includes('يَذَرَكَ'));
+  // بَسَطَ appears verbatim twice in Day 2
+  assert.equal((d2.match(/بَسَطَ/g) ?? []).length, 2);
+
+  assert.ok(
+    d3.includes('وَكَزَ') &&
+      d3.includes('عَيَنَ') &&
+      d3.includes('فَرَى') &&
+      d3.includes('غَرَفَ وَأَكَلَ') &&
+      d3.includes('حَمَدَ') &&
+      d3.includes('عَوَرَ')
+  );
+  assert.equal(d3.includes('وَكَرَ'), false);
+  assert.equal(d3.includes('عَغَرَفَ وَأَكَلَ'), false);
+  assert.equal(d3.includes('حَمَلَ'), false);
+
+  assert.ok(
+    d4.includes('كَرَمَكَ') &&
+      d4.includes('فَصَرَفَكَ') &&
+      d4.includes('ذَبَحَ وَسَلَخَ فَأَكَلَ') &&
+      d4.includes('ثَقَبَ') &&
+      d4.includes('أَلَهَ') &&
+      d4.includes('سَرَدَ فَوَضَحَ')
+  );
+  assert.equal(d4.includes('نَقَبَ'), false);
+  assert.equal(d4.includes('سَرَدَ فَوَضَّحَ'), false);
+
+  assert.ok(d5.includes('فَصَدَقَكَ') && d5.includes('وَبَلَغَكَ') && d5.includes('وَقَفَ وَقَفَزَ'));
+  // شَفَعَ appears verbatim twice in Day 5
+  assert.equal((d5.match(/شَفَعَ/g) ?? []).length, 2);
+});
+
+test('2. Classroom and day gating isolates train/fun Days 1..5 on both client and server', () => {
+  assert.equal(isNoorKubraClassroom('train'), true);
+  assert.equal(isNoorKubraClassroom('fun'), true);
+  assert.equal(isNoorKubraClassroom('honey'), false);
+  assert.equal(isNoorKubraClassroom('ocean'), false);
+
+  for (const day of [1, 2, 3, 4, 5]) {
+    assert.equal(isNoorKubraDay('train', day), true);
+    assert.equal(isNoorKubraDay('fun', day), true);
+    assert.equal(isServerNoorKubraDay('train', day), true);
+    assert.equal(isServerNoorKubraDay('fun', day), true);
+    assert.ok(getServerKubraTitle(day)?.includes('نور البيان كبرى'));
+
+    assert.equal(isNoorKubraDay('honey', day), false);
+    assert.equal(isNoorKubraDay('ocean', day), false);
+    assert.equal(isServerNoorKubraDay('honey', day), false);
+    assert.equal(isServerNoorKubraDay('ocean', day), false);
+  }
+
+  for (const outOfRange of [0, -1, 6, 7, 10]) {
+    assert.equal(isNoorKubraDay('train', outOfRange), false);
+    assert.equal(isNoorKubraDay('fun', outOfRange), false);
+    assert.equal(isServerNoorKubraDay('train', outOfRange), false);
+    assert.equal(isServerNoorKubraDay('fun', outOfRange), false);
+  }
+
+  // Young Learners Day 1 untouched
+  assert.equal(isYoungLearnersNoorDay1('honey', 1), true);
+  assert.equal(isYoungLearnersNoorDay1('ocean', 1), true);
+  assert.equal(isYoungLearnersNoorDay1('train', 1), false);
+  assert.equal(isYoungLearnersNoorDay1('fun', 1), false);
+});
+
+test('3. Single combined WAV audio file exists with ordered non-overlapping segments for Days 1..5, and missing-audio fallback stays safe', () => {
+  const expectedUrl = '/assets/aistudio/_______________9605a8d3.wav';
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
+
+  const wavPath = path.resolve(process.cwd(), 'public', expectedUrl.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(wavPath), true, 'Combined WAV file must exist under public/');
+
+  // Parse WAV RIFF header (compute true PCM duration from sampleRate * blockAlign,
+  // since the supplied WAV carries byteRate=96000 instead of 48000 in its fmt chunk)
+  const wavBuf = fs.readFileSync(wavPath);
+  assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
+  let sampleRate = 0;
+  let blockAlign = 0;
+  let dataSize = 0;
+  let offset = 12;
+  while (offset + 8 <= wavBuf.length) {
+    const chunkId = wavBuf.toString('ascii', offset, offset + 4);
+    const chunkSize = wavBuf.readUInt32LE(offset + 4);
+    if (chunkId === 'fmt ') {
+      sampleRate = wavBuf.readUInt32LE(offset + 12);
+      blockAlign = wavBuf.readUInt16LE(offset + 20);
+    } else if (chunkId === 'data') {
+      dataSize = chunkSize;
+      break;
+    }
+    offset += 8 + chunkSize;
+  }
+  assert.ok(sampleRate > 0 && blockAlign > 0 && dataSize > 0);
+  const actualDurationSec = dataSize / (sampleRate * blockAlign);
+  assert.ok(Math.abs(actualDurationSec - 335.8) < 0.05, `Expected ~335.8s, got ${actualDurationSec}`);
+
+  let prevEnd = 0;
+  for (const day of [1, 2, 3, 4, 5]) {
+    const seg = resolveNoorKubraDayAudioSegment(day);
+    assert.equal(seg.ready, true, `Day ${day} segment must be ready`);
+    if (seg.ready) {
+      assert.equal(seg.audioUrl, expectedUrl);
+      assert.ok(seg.startSec >= prevEnd, `Day ${day} overlaps previous day`);
+      assert.ok(seg.endSec > seg.startSec, `Day ${day} end must exceed start`);
+      assert.ok(seg.endSec <= actualDurationSec + 0.01, `Day ${day} exceeds WAV EOF`);
+      assert.ok(seg.durationSec >= 50 && seg.durationSec <= 90, `Day ${day} duration ${seg.durationSec}s unexpected`);
+      prevEnd = seg.endSec;
+    }
+  }
+  assert.equal(resolveNoorKubraDayAudioSegment(6).ready, false);
+
+  // Missing-audio state still reports no_audio_file cleanly
+  for (const day of [1, 2, 3, 4, 5]) {
+    const unresolved = resolveNoorKubraDayAudioSegment(day, {
+      audioUrl: null,
+      segmentsByDay: {},
+    });
+    assert.equal(unresolved.ready, false);
+    if (!unresolved.ready) {
+      assert.equal(unresolved.reason, 'no_audio_file');
+    }
+  }
+
+  const partialConfig = {
+    audioUrl: 'https://cdn.example.test/noor-kubra-1-5.mp3',
+    segmentsByDay: {
+      1: { startSec: 0, endSec: 42.5 },
+      2: { startSec: 43, endSec: 88 },
+      3: { startSec: 90, endSec: 90 }, // invalid: end <= start
+      4: { startSec: -2, endSec: 12 }, // invalid: negative start
+      5: { startSec: null, endSec: null }, // invalid: missing
+    },
+  };
+
+  const s1 = resolveNoorKubraDayAudioSegment(1, partialConfig);
+  assert.equal(s1.ready, true);
+  if (s1.ready) {
+    assert.equal(s1.startSec, 0);
+    assert.equal(s1.endSec, 42.5);
+    assert.equal(s1.durationSec, 42.5);
+  }
+
+  const s2 = resolveNoorKubraDayAudioSegment(2, partialConfig);
+  assert.equal(s2.ready, true);
+  if (s2.ready) {
+    assert.equal(s2.startSec, 43);
+    assert.equal(s2.endSec, 88);
+    assert.equal(s2.durationSec, 45);
+  }
+
+  for (const badDay of [3, 4, 5]) {
+    const sBad = resolveNoorKubraDayAudioSegment(badDay, partialConfig);
+    assert.equal(sBad.ready, false);
+    if (!sBad.ready) assert.equal(sBad.reason, 'missing_timestamps');
+  }
+});
+
+test('4. NoorKubraLessonView renders identical curriculum for train & fun with distinct classroom identities, central day gate, and no fake audio', () => {
+  const trainHtml = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('train', 1),
+      academySettings: makeAcademySettings([1, 2]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  const funHtml = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('fun', 1),
+      academySettings: makeAcademySettings([1, 2]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+
+  // Distinct classroom themes preserved
+  assert.ok(trainHtml.includes('#1E3A8A'));
+  assert.ok(trainHtml.includes('فصل القطار (KG3)'));
+  assert.ok(funHtml.includes('#DB2777'));
+  assert.ok(funHtml.includes('فصل مملكة المرح (KG3)'));
+
+  // Exact same title, single WAV audio element, and verbatim words appear in both classrooms
+  for (const html of [trainHtml, funHtml]) {
+    assert.ok(html.includes('نور البيان كبرى – اليوم الأول'));
+    assert.ok(html.includes('شَفَعَ'));
+    assert.ok(html.includes('زَجَرَ'));
+    assert.ok(html.includes('أَفَلَ'));
+    assert.ok(html.includes('حَرَثَ'));
+    assert.ok(html.includes('<audio'));
+    assert.ok(html.includes('/assets/aistudio/_______________9605a8d3.wav'));
+    assert.equal(html.includes('data-noor-kubra-audio-pending="true"'), false);
+    // Strictly 5 day selector buttons (no days 6..10)
+    assert.equal((html.match(/data-noor-kubra-day-btn="/g) ?? []).length, 5);
+    assert.equal(html.includes('data-noor-kubra-day-btn="6"'), false);
+  }
+
+  // Missing-audio state hides <audio>, disables play/replay, shows clear notice, and still exposes recording CTA
+  const noAudioHtml = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('train', 1),
+      audioConfig: { audioUrl: null, segmentsByDay: {} },
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  assert.ok(noAudioHtml.includes('data-noor-kubra-audio-pending="true"'));
+  assert.equal(/<audio\b/i.test(noAudioHtml), false, 'Must not render <audio> when file is absent');
+  assert.ok(noAudioHtml.includes('data-noor-kubra-start-recording-stage="true"'));
+  assert.ok(noAudioHtml.includes('ابدئي التسجيل'));
+
+  // Closed day via central academySettings blocks words & recording
+  const closedHtml = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('train', 3),
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  assert.equal(closedHtml.includes('data-noor-kubra-words-board="listen"'), false);
+  assert.equal(closedHtml.includes('غَرَفَ وَأَكَلَ'), false);
+
+  // Day 3 open displays revised phrase verbatim with single WAV audio
+  const day3Html = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('fun', 3),
+      academySettings: makeAcademySettings([1, 2, 3]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  assert.ok(day3Html.includes('<audio'));
+  assert.ok(day3Html.includes('/assets/aistudio/_______________9605a8d3.wav'));
+  assert.equal(day3Html.includes('data-noor-kubra-audio-pending="true"'), false);
+  assert.ok(day3Html.includes('غَرَفَ وَأَكَلَ'));
+  assert.ok(day3Html.includes('وَكَزَ'));
+  assert.ok(day3Html.includes('حَمَدَ'));
+
+  // Non-Kubra classroom rejected defensively
+  const honeyHtml = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('honey', 1),
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  assert.ok(honeyHtml.includes('مخصص لصفّي القطار ومملكة المرح فقط'));
+});
+
+test('5. NoorKubraLessonView contains zero TTS fallback calls and integrates cleanly inside ClassroomHomeView', () => {
+  const viewSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/NoorKubraLessonView.tsx'),
+    'utf8'
+  );
+  assert.equal(viewSrc.includes('speakArabic'), false);
+  assert.equal(viewSrc.includes('speechSynthesis'), false);
+  assert.ok(viewSrc.includes("mode: 'kubra_v1'"));
+  assert.ok(viewSrc.includes("onUploadRecording('noor'"));
+
+  const trainHomeHtml = renderToStaticMarkup(
+    React.createElement(ClassroomHomeView, {
+      student: makeStudent('train', 2),
+      academySettings: makeAcademySettings([1, 2]),
+      academySettingsLoaded: true,
+      onUpdateAvatar: () => undefined,
+      onSelectDay: () => undefined,
+      onSubmitAutoTask: async () => {
+        throw new Error('unused');
+      },
+      onSubmitManualTask: async () => {
+        throw new Error('unused');
+      },
+      onUploadRecording: async () => {
+        throw new Error('unused');
+      },
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(trainHomeHtml.includes('نور البيان كبرى – اليوم الثاني'));
+
+  // Honey Day 1 untouched
+  const honeyHomeHtml = renderToStaticMarkup(
+    React.createElement(ClassroomHomeView, {
+      student: makeStudent('honey', 1),
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onUpdateAvatar: () => undefined,
+      onSelectDay: () => undefined,
+      onSubmitAutoTask: async () => {
+        throw new Error('unused');
+      },
+      onSubmitManualTask: async () => {
+        throw new Error('unused');
+      },
+      onUploadRecording: async () => {
+        throw new Error('unused');
+      },
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(honeyHomeHtml.includes('حرف الألف مع العشرين حركة'));
+  assert.equal(honeyHomeHtml.includes('نور البيان كبرى'), false);
+});
+
+type DocMap = Map<string, Record<string, unknown>>;
+
+function createFakeFirestore(seed: {
+  openedDays: number[];
+  students?: Record<string, Record<string, unknown>>;
+  users?: Record<string, Record<string, unknown>>;
+  submissions?: Record<string, Record<string, unknown>>;
+}) {
+  const cols = new Map<string, DocMap>([
+    ['academySettings', new Map([['academy', { openedDays: seed.openedDays }]])],
+    ['students', new Map(Object.entries(structuredClone(seed.students ?? {})))],
+    ['users', new Map(Object.entries(structuredClone(seed.users ?? {})))],
+    ['submissions', new Map(Object.entries(structuredClone(seed.submissions ?? {})))],
+  ]);
+
+  const makeRef = (col: string, id: string) => ({
+    __col: col,
+    __id: id,
+    async get() {
+      const data = cols.get(col)?.get(id);
+      return {
+        exists: data !== undefined,
+        id,
+        data: () => (data ? structuredClone(data) : undefined),
+      };
+    },
+  });
+
+  return {
+    cols,
+    db: {
+      collection(col: string) {
+        return {
+          doc(id: string) {
+            return makeRef(col, id);
+          },
+        };
+      },
+      async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        const tx = {
+          async get(ref: { __col: string; __id: string }) {
+            const data = cols.get(ref.__col)?.get(ref.__id);
+            return {
+              exists: data !== undefined,
+              id: ref.__id,
+              data: () => (data ? structuredClone(data) : undefined),
+            };
+          },
+          set(
+            ref: { __col: string; __id: string },
+            data: Record<string, unknown>,
+            opts?: { merge?: boolean }
+          ) {
+            if (!cols.has(ref.__col)) cols.set(ref.__col, new Map());
+            const cur = opts?.merge ? cols.get(ref.__col)!.get(ref.__id) ?? {} : {};
+            cols.get(ref.__col)!.set(ref.__id, { ...cur, ...structuredClone(data) });
+          },
+          update(ref: { __col: string; __id: string }, data: Record<string, unknown>) {
+            const cur = cols.get(ref.__col)?.get(ref.__id) ?? {};
+            cols.get(ref.__col)!.set(ref.__id, { ...cur, ...structuredClone(data) });
+          },
+        };
+        return fn(tx);
+      },
+    },
+  };
+}
+
+function makeStudentToken(studentId: string, classroomId: ClassroomId): DecodedIdToken {
+  return {
+    uid: `stu_${studentId}`,
+    role: 'student',
+    studentId,
+    classroomId,
+  } as unknown as DecodedIdToken;
+}
+
+function makeSubmitRequest(body: unknown): Request {
+  return new Request('https://example.test/api/tasks-submit-manual', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test-token',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test('6. tasks-submit-manual enforces kubra_v1 classroom/day/open-day/recording rules and preserves +1 star', async () => {
+  const validRec = {
+    studentId: '4001',
+    authUid: 'stu_4001',
+    classroomId: 'train',
+    day: 1,
+    subjectId: 'noor',
+    bucket: 'wol-recordings',
+    storagePath: 'classrooms/train/students/4001/days/day_1/subjects/noor/rec_1.webm',
+    mimeType: 'audio/webm',
+    sizeBytes: 24500,
+    durationSec: 18,
+    sha256: 'a'.repeat(64),
+    uploadedAt: '2026-12-19T01:00:00.000Z',
+    uploadedByRole: 'student',
+    uploadedByUid: 'stu_4001',
+  };
+
+  const fake = createFakeFirestore({
+    openedDays: [1, 5],
+    users: {
+      stu_4001: { role: 'student', active: true, studentId: '4001', classroomId: 'train' },
+      stu_3001: { role: 'student', active: true, studentId: '3001', classroomId: 'fun' },
+      stu_1001: { role: 'student', active: true, studentId: '1001', classroomId: 'honey' },
+    },
+    students: {
+      '4001': { id: '4001', authUid: 'stu_4001', classroomId: 'train', stars: 0 },
+      '3001': { id: '3001', authUid: 'stu_3001', classroomId: 'fun', stars: 0 },
+      '1001': { id: '1001', authUid: 'stu_1001', classroomId: 'honey', stars: 0 },
+    },
+    submissions: {},
+  });
+
+  const handlerTrain = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => makeStudentToken('4001', 'train'),
+    getAdminDb: () => fake.db as never,
+  });
+
+  // Closed day rejected (403)
+  const closedRes = await handlerTrain(
+    makeSubmitRequest({
+      day: 2,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(closedRes.status, 403);
+
+  // Day 6 rejected even if opened later (400)
+  fake.cols.get('academySettings')!.set('academy', { openedDays: [1, 5, 6] });
+  const day6Res = await handlerTrain(
+    makeSubmitRequest({
+      day: 6,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(day6Res.status, 400);
+
+  // Missing/empty recording rejected (400) with zero stars awarded
+  const noRecRes = await handlerTrain(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(noRecRes.status, 400);
+  assert.equal(fake.cols.get('students')!.get('4001')!.stars, 0);
+
+  // Mismatched recordingMeta / storagePath / submission binding MUST be rejected with 0 stars
+  const mismatchedCases: Array<[string, Record<string, unknown>, number]> = [
+    ['wrong_student_path', { ...validRec, storagePath: 'classrooms/train/students/4999/days/day_1/subjects/noor/rec_1.webm' }, 400],
+    ['wrong_classroom_path', { ...validRec, storagePath: 'classrooms/fun/students/4001/days/day_1/subjects/noor/rec_1.webm' }, 400],
+    ['wrong_day_path', { ...validRec, storagePath: 'classrooms/train/students/4001/days/day_2/subjects/noor/rec_1.webm' }, 400],
+    ['wrong_subject_path', { ...validRec, storagePath: 'classrooms/train/students/4001/days/day_1/subjects/spelling/rec_1.webm' }, 400],
+    ['wrong_uploader', { ...validRec, uploadedByUid: 'stu_9999' }, 400],
+    ['empty_size', { ...validRec, sizeBytes: 0 }, 400],
+  ];
+  for (const [label, badMeta, expectedStatus] of mismatchedCases) {
+    fake.cols.get('submissions')!.set('4001_1_noor', {
+      studentId: '4001',
+      authUid: 'stu_4001',
+      classroomId: 'train',
+      day: 1,
+      subjectId: 'noor',
+      status: 'not_started',
+      recordingMeta: badMeta,
+    });
+    const res = await handlerTrain(
+      makeSubmitRequest({
+        day: 1,
+        subjectId: 'noor',
+        submission: { confirmedComplete: true, mode: 'kubra_v1' },
+      })
+    );
+    assert.equal(res.status, expectedStatus, `Expected ${expectedStatus} for ${label}, got ${res.status}`);
+    assert.equal(fake.cols.get('students')!.get('4001')!.stars, 0, `Stars must stay 0 for ${label}`);
+  }
+
+  // Mismatched top-level submission owner -> 409 conflict, 0 stars
+  fake.cols.get('submissions')!.set('4001_1_noor', {
+    studentId: '4999',
+    authUid: 'stu_4999',
+    classroomId: 'train',
+    day: 1,
+    subjectId: 'noor',
+    status: 'not_started',
+    recordingMeta: validRec,
+  });
+  const ownerMismatchRes = await handlerTrain(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(ownerMismatchRes.status, 409);
+  assert.equal(fake.cols.get('students')!.get('4001')!.stars, 0);
+
+  // Wrong classroom (honey) rejected (400)
+  const handlerHoney = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => makeStudentToken('1001', 'honey'),
+    getAdminDb: () => fake.db as never,
+  });
+  const wrongClassRes = await handlerHoney(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(wrongClassRes.status, 400);
+
+  // Fun classroom (3001) valid recording -> 200 + 1 star
+  fake.cols.get('submissions')!.set('3001_1_noor', {
+    studentId: '3001',
+    authUid: 'stu_3001',
+    classroomId: 'fun',
+    day: 1,
+    subjectId: 'noor',
+    status: 'not_started',
+    recordingMeta: {
+      ...validRec,
+      studentId: '3001',
+      authUid: 'stu_3001',
+      classroomId: 'fun',
+      storagePath: 'classrooms/fun/students/3001/days/day_1/subjects/noor/rec_1.webm',
+      uploadedByUid: 'stu_3001',
+    },
+  });
+  const handlerFun = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => makeStudentToken('3001', 'fun'),
+    getAdminDb: () => fake.db as never,
+  });
+  const funOkRes = await handlerFun(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(funOkRes.status, 200);
+  assert.equal(fake.cols.get('students')!.get('3001')!.stars, 1);
+
+  // With valid saved recording bound to train/day1/noor/4001 -> 200 + 1 star + kubra_v1 metadata
+  fake.cols.get('submissions')!.set('4001_1_noor', {
+    studentId: '4001',
+    authUid: 'stu_4001',
+    classroomId: 'train',
+    day: 1,
+    subjectId: 'noor',
+    status: 'not_started',
+    recordingMeta: validRec,
+  });
+
+  const okRes = await handlerTrain(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = (await okRes.json()) as {
+    submitted: boolean;
+    status: string;
+    starsAwarded: number;
+    totalStars: number;
+  };
+  assert.equal(okBody.submitted, true);
+  assert.equal(okBody.status, 'pending_review');
+  assert.equal(okBody.starsAwarded, 1);
+  assert.equal(okBody.totalStars, 1);
+
+  const savedSub = fake.cols.get('submissions')!.get('4001_1_noor')!;
+  assert.deepEqual(savedSub.submissionMeta, {
+    kind: 'noor',
+    curriculumTrack: 'noor_kubra',
+    lessonMode: 'kubra_v1',
+    lessonTitle: 'نور البيان كبرى – اليوم الأول',
+    recitationMode: 'recorded',
+  });
+
+  // Duplicate resubmission awards 0 extra stars
+  const dupRes = await handlerTrain(
+    makeSubmitRequest({
+      day: 1,
+      subjectId: 'noor',
+      submission: { confirmedComplete: true, mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(dupRes.status, 200);
+  const dupBody = (await dupRes.json()) as { starsAwarded: number; alreadySubmitted: boolean };
+  assert.equal(dupBody.starsAwarded, 0);
+  assert.equal(dupBody.alreadySubmitted, true);
+});
+
+test('7. TeacherDashboard displays train & fun Noor Kubra pending recordings to their assigned teachers', () => {
+  const yasmin = STAFF_ACCOUNTS.find((s) => s.id === 'teacher_yasmin')!;
+  const majida = STAFF_ACCOUNTS.find((s) => s.id === 'teacher_majida')!;
+
+  const trainStudent = makeStudent('train', 1);
+  trainStudent.name = 'سارة القطار';
+  trainStudent.days[1].noor = {
+    status: 'pending_review',
+    recording: {
+      bucket: 'wol-recordings',
+      mimeType: 'audio/webm',
+      sizeBytes: 18000,
+      durationSec: 15,
+      sha256: 'b'.repeat(64),
+      uploadedAt: '2026-12-19T02:00:00.000Z',
+      hasRecording: true,
+    },
+    submissionMeta: {
+      lessonMode: 'kubra_v1',
+      curriculumTrack: 'noor_kubra',
+      lessonTitle: 'نور البيان كبرى – اليوم الأول',
+      recitationMode: 'recorded',
+    },
+  };
+
+  const funStudent = makeStudent('fun', 1);
+  funStudent.name = 'ليان المرح';
+  funStudent.days[1].noor = { ...trainStudent.days[1].noor };
+
+  const yasminHtml = renderToStaticMarkup(
+    React.createElement(TeacherDashboard, {
+      teacher: yasmin,
+      students: [trainStudent, funStudent],
+      syncReady: true,
+      sessionReviewEvents: [],
+      onReviewTask: async () => undefined,
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(yasminHtml.includes('سارة القطار'));
+  assert.equal(yasminHtml.includes('ليان المرح'), false);
+
+  const majidaHtml = renderToStaticMarkup(
+    React.createElement(TeacherDashboard, {
+      teacher: majida,
+      students: [trainStudent, funStudent],
+      syncReady: true,
+      sessionReviewEvents: [],
+      onReviewTask: async () => undefined,
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(majidaHtml.includes('ليان المرح'));
+  assert.equal(majidaHtml.includes('سارة القطار'), false);
+});
