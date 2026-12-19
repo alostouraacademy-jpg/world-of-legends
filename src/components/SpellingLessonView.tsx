@@ -1413,6 +1413,23 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                 </span>
               </div>
 
+              {/* Spelling Recording Card / Image Box */}
+              <div
+                data-spelling-recording-card="true"
+                className="w-full p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-amber-50/90 via-white to-emerald-50/60 border-2 border-amber-300 shadow-sm text-center space-y-2.5 my-2"
+              >
+                <div className="text-xs font-extrabold text-amber-800">
+                  صورة التهجي ووقت التسجيل
+                </div>
+                <div
+                  className="text-2xl sm:text-3xl font-black text-slate-900 py-3 px-4 rounded-xl bg-white/95 border border-amber-200/80 shadow-2xs leading-relaxed"
+                  style={{ fontFamily: "'Amiri', 'Traditional Arabic', 'Scheherazade New', serif" }}
+                  dir="rtl"
+                >
+                  بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                </div>
+              </div>
+
               {/* Active Controls only when unlocked */}
               {canRecordOrSubmit ? (
                 <div className="space-y-4">
