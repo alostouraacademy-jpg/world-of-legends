@@ -160,10 +160,10 @@ test('1. English Kubra curriculum defines exact 10 CVC days with BIG in Day 3 an
   }
 });
 
-test('2. Audio configuration has audioUrl set to null per instruction (disabled audio state) while WAV exists on disk and safe missing-audio fallback works', () => {
-  assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, null);
+test('2. Audio configuration binds Day 1 audio segment while Days 2..10 remain unbound/disabled, and WAV exists on disk', () => {
+  const expectedUrl = '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav';
+  assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
 
-  const expectedUrl = '/assets/aistudio/English_e86f2af3.wav';
   const wavPath = path.resolve(
     process.cwd(),
     'public',
@@ -175,12 +175,21 @@ test('2. Audio configuration has audioUrl set to null per instruction (disabled 
     'Combined English Kubra WAV file must exist under public/'
   );
 
-  // Verify resolveEnglishKubraDayAudioSegment returns ready: false (disabled state)
-  for (let day = 1; day <= 10; day++) {
+  // Day 1 segment must be ready
+  const seg1 = resolveEnglishKubraDayAudioSegment(1);
+  assert.equal(seg1.ready, true);
+  if (seg1.ready) {
+    assert.equal(seg1.audioUrl, expectedUrl);
+    assert.equal(seg1.startSec, 0);
+    assert.equal(seg1.endSec, 9.09);
+  }
+
+  // Days 2..10 must be not ready (missing timestamps)
+  for (let day = 2; day <= 10; day++) {
     const seg = resolveEnglishKubraDayAudioSegment(day);
     assert.equal(seg.ready, false);
     if (!seg.ready) {
-      assert.equal(seg.reason, 'no_audio_file');
+      assert.equal(seg.reason, 'missing_timestamps');
     }
   }
 
@@ -320,6 +329,19 @@ test('5. EnglishKubraLessonView renders identical 3 words + audio element in tra
   assert.ok(trainHtml.includes('فصل القطار'));
   assert.ok(funHtml.includes('فصل مملكة المرح'));
   assert.notEqual(trainHtml, funHtml);
+
+  // Day 1 audio button is enabled (audioSegment.ready = true)
+  const trainDay1Html = renderToStaticMarkup(
+    React.createElement(EnglishKubraLessonView, {
+      student: makeStudent('train', 1),
+      initialDay: 1,
+      academySettings: settings,
+      academySettingsLoaded: true,
+      academySettingsError: null,
+      onClose: () => undefined,
+    })
+  );
+  assert.ok(trainDay1Html.includes('/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav'));
 
   // All 10 day selector buttons rendered
   for (let d = 1; d <= 10; d++) {

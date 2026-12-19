@@ -89,8 +89,10 @@ export interface EnglishKubraSingleAudioConfig {
  * Do NOT split this file or add placeholder/TTS fallback audio.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
-  audioUrl: null,
-  segmentsByDay: {},
+  audioUrl: '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav',
+  segmentsByDay: {
+    1: { startSec: 0, endSec: 9.09 },
+  },
 };
 
 export type ResolvedEnglishKubraAudioSegment =
