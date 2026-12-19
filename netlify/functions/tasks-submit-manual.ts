@@ -23,6 +23,10 @@ import {
   getNoorKubraDayTitleAr,
   isNoorKubraDay,
 } from './_shared/noorKubra';
+import {
+  getEnglishKubraDayTitleAr,
+  isEnglishKubraDay,
+} from './_shared/englishKubra';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -168,7 +172,12 @@ export function createTasksSubmitManualHandler(
     }
 
     const subjectId = body.subjectId;
-    if (subjectId !== 'noor' && subjectId !== 'quran' && subjectId !== 'spelling') {
+    if (
+      subjectId !== 'noor' &&
+      subjectId !== 'quran' &&
+      subjectId !== 'spelling' &&
+      subjectId !== 'english'
+    ) {
       return jsonResponse(req, 400, {
         submitted: false,
         starsAwarded: 0,
@@ -228,6 +237,10 @@ export function createTasksSubmitManualHandler(
       subjectId === 'noor' &&
       rawSubObj !== null &&
       rawSubObj.mode === 'kubra_v1';
+    const isEnglishKubraModeRequest =
+      subjectId === 'english' &&
+      rawSubObj !== null &&
+      rawSubObj.mode === 'kubra_v1';
     const isNoorYoungLearnersModeRequest =
       subjectId === 'noor' &&
       rawSubObj !== null &&
@@ -276,6 +289,35 @@ export function createTasksSubmitManualHandler(
           curriculumTrack: 'noor_kubra',
           lessonMode: 'kubra_v1',
           lessonTitle: kubraTitle,
+          recitationMode: 'recorded',
+        },
+      };
+    } else if (subjectId === 'english') {
+      if (!isEnglishKubraModeRequest || !isEnglishKubraDay(classroomId, day)) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'مسار تسليم التسجيل الصوتي للإنجليزية متاح فقط لمنهج English كبرى في صفّي القطار ومملكة المرح (الأيام 1 إلى 10).',
+        });
+      }
+      if (rawSubObj.confirmedComplete !== true) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'يجب تأكيد إتمام تسجيل قراءة كلمات اليوم قبل الإرسال للمعلمة.',
+        });
+      }
+      const engKubraTitle =
+        getEnglishKubraDayTitleAr(day) ?? `English كبرى – اليوم ${day}`;
+      verification = {
+        valid: true,
+        feedback: `أحسنت يا بطل! تم إرسال تسجيل ${engKubraTitle} إلى المعلمة للمراجعة`,
+        submissionMeta: {
+          kind: 'english',
+          curriculumTrack: 'english_kubra',
+          lessonMode: 'kubra_v1',
+          lessonTitle: engKubraTitle,
           recitationMode: 'recorded',
         },
       };
@@ -551,8 +593,10 @@ export function createTasksSubmitManualHandler(
           );
         }
 
-        // Noor Al-Bayan Kubra (train/fun Days 1..5) REQUIRES a valid saved recording bound to student + classroom + day + noor.
-        if (isNoorKubraModeRequest) {
+        // Noor Al-Bayan Kubra (train/fun Days 1..5) and English Kubra (train/fun Days 1..10)
+        // REQUIRE a valid saved recording bound to student + classroom + day + subject.
+        if (isNoorKubraModeRequest || isEnglishKubraModeRequest) {
+          const expectedSubj = isEnglishKubraModeRequest ? 'english' : 'noor';
           const recordingCheck = validateSavedRecordingMeta({
             submissionDocExists: subSnap.exists,
             submissionData: subData as Record<string, unknown> | undefined,
@@ -560,7 +604,7 @@ export function createTasksSubmitManualHandler(
             expectedAuthUid: uid,
             expectedClassroomId: classroomId,
             expectedDay: day,
-            expectedSubjectId: 'noor',
+            expectedSubjectId: expectedSubj,
           });
           if (!recordingCheck.valid) {
             throw new AuthGuardError(

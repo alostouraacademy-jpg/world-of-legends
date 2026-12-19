@@ -73,7 +73,7 @@ export interface CloudRecordingSummary {
 export interface SubmissionMetaSummary {
   recitationMode?: 'recorded' | 'oral_direct';
   lessonMode?: 'young_learners_day1_v1' | 'kubra_v1';
-  curriculumTrack?: 'noor_kubra';
+  curriculumTrack?: 'noor_kubra' | 'english_kubra';
   lessonTitle?: string;
   surahId?: string;
   ayahNumber?: number;
@@ -153,7 +153,7 @@ export interface StaffSessionReviewEvent {
   studentName: string;
   classroomId: ClassroomId;
   day: number;
-  subjectId: 'quran' | 'noor' | 'spelling';
+  subjectId: 'quran' | 'noor' | 'spelling' | 'english';
   decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
   status: TaskStatus;
   starsAwarded: number;

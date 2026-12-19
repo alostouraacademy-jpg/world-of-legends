@@ -13,6 +13,7 @@ import {
   type ManualSubjectId,
 } from './_shared/curriculumKey';
 import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
+import { isEnglishKubraClassroom } from './_shared/englishKubra';
 
 const VALID_SUBJECTS: ReadonlySet<string> = new Set([
   'english',
@@ -324,10 +325,17 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
         }
       }
 
-      if (subjectId !== 'noor' && subjectId !== 'quran' && subjectId !== 'spelling') {
+      const isEnglishKubraTarget =
+        subjectId === 'english' && isEnglishKubraClassroom(classroomId);
+      if (
+        subjectId !== 'noor' &&
+        subjectId !== 'quran' &&
+        subjectId !== 'spelling' &&
+        !isEnglishKubraTarget
+      ) {
         throw new AuthGuardError(
           400,
-          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان والتهجي فقط.'
+          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان والتهجي ومنهج English كبرى (القطار ومملكة المرح) فقط.'
         );
       }
 
@@ -392,6 +400,13 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           throw new AuthGuardError(
             400,
             'قرار التقييم المسموح لليوم الأول في نور البيان للصغرى هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، أو إعادة التسجيل (re_record).'
+          );
+        }
+      } else if (isEnglishKubraTarget) {
+        if (decision !== 'approve' && decision !== 'return_for_review') {
+          throw new AuthGuardError(
+            400,
+            'القرار المسموح لمنهج English كبرى هو الاعتماد (approve) أو الإعادة للمراجعة (return_for_review) فقط.'
           );
         }
       } else if (subjectId === 'noor' && day === 1) {

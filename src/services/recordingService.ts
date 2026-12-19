@@ -29,7 +29,7 @@ export const RECORDING_MIME_CANDIDATES: readonly string[] = [
   'audio/ogg;codecs=opus',
 ];
 
-export type RecordingSubjectId = 'quran' | 'noor' | 'spelling';
+export type RecordingSubjectId = 'quran' | 'noor' | 'spelling' | 'english';
 
 export type RecordingUploadStatus = 'ready' | 'uploading' | 'failed';
 

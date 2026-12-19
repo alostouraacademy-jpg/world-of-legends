@@ -71,6 +71,10 @@ type SpellingSubmissionPayload = Extract<
   ManualTaskSubmitRequest,
   { subjectId: 'spelling' }
 >['submission'];
+type EnglishSubmissionPayload = Extract<
+  ManualTaskSubmitRequest,
+  { subjectId: 'english' }
+>['submission'];
 
 function isApiClientError(err: unknown): err is ApiClientError {
   return (
@@ -577,11 +581,12 @@ export default function App() {
 
   const handleStudentSubmitManualTask = useCallback(
     async (
-      subjectId: 'noor' | 'quran' | 'spelling',
+      subjectId: 'noor' | 'quran' | 'spelling' | 'english',
       submission:
         | NoorSubmissionPayload
         | QuranSubmissionPayload
-        | SpellingSubmissionPayload,
+        | SpellingSubmissionPayload
+        | EnglishSubmissionPayload,
       dayOverride?: number
     ): Promise<ManualTaskSubmitResponse> => {
       if (authState.status !== 'authenticated' || authState.session.role !== 'student') {
@@ -617,6 +622,12 @@ export default function App() {
                 day: targetDay,
                 subjectId: 'quran' as const,
                 submission: submission as QuranSubmissionPayload,
+              }
+            : subjectId === 'english'
+            ? {
+                day: targetDay,
+                subjectId: 'english' as const,
+                submission: submission as EnglishSubmissionPayload,
               }
             : {
                 day: targetDay,
@@ -943,7 +954,7 @@ export default function App() {
             studentName: student.name,
             classroomId: student.classroomId,
             day,
-            subjectId: subjectId as 'quran' | 'noor' | 'spelling',
+            subjectId: subjectId as 'quran' | 'noor' | 'spelling' | 'english',
             decision: res.decision,
             status: res.status,
             starsAwarded: res.starsAwarded,

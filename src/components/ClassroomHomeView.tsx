@@ -71,6 +71,7 @@ import { KG3MathLessonView } from './KG3MathLessonView';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
 import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
 import { NoorKubraLessonView } from './NoorKubraLessonView';
+import { EnglishKubraLessonView } from './EnglishKubraLessonView';
 import { getSpellingDayLesson } from '../data/spellingCurriculum';
 import {
   getYoungLearnersNoorDay1Config,
@@ -81,8 +82,15 @@ import {
   isNoorKubraDay,
 } from '../data/noorKubraCurriculum';
 import {
+  getEnglishKubraDayLesson,
+  isEnglishKubraClassroom,
+  isEnglishKubraDay,
+} from '../data/englishKubraCurriculum';
+import {
+  getUnseenEnglishKubraNotifications,
   getUnseenNoorNotifications,
   getUnseenSpellingNotifications,
+  loadSeenEnglishKubraReviewsMap,
   loadSeenNoorReviewsMap,
   loadSeenSpellingReviewsMap,
   markNoorReviewSeen,
@@ -288,11 +296,8 @@ export interface ClassroomHomeViewProps extends AcademyDayGateProps {
     answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
-    subjectId: 'noor' | 'quran' | 'spelling',
-    submission:
-      | NoorSubmissionPayload
-      | QuranSubmissionPayload
-      | SpellingSubmissionPayload,
+    subjectId: 'noor' | 'quran' | 'spelling' | 'english',
+    submission: ManualTaskSubmitRequest['submission'],
     dayOverride?: number
   ) => Promise<ManualTaskSubmitResponse>;
   onUploadRecording: (
@@ -544,6 +549,14 @@ function getSubjectTodaySummary(
     TEN_DAY_CURRICULUM.find((d) => d.day === dayIndex) || TEN_DAY_CURRICULUM[0];
   switch (subjectId) {
     case 'english':
+      if (isEnglishKubraDay(classroomId, dayIndex)) {
+        const kubraLesson = getEnglishKubraDayLesson(dayIndex);
+        if (kubraLesson) {
+          return `${kubraLesson.titleAr} — ${kubraLesson.words
+            .map((w) => w.word)
+            .join(' · ')}`;
+        }
+      }
       return `حرف ${curriculum.english.letter} — ${curriculum.english.word} (${curriculum.english.arabicMeaning})`;
     case 'noor':
       if (isYoungLearnersNoorDay1(classroomId, dayIndex)) {
@@ -569,9 +582,18 @@ function getSubjectTodaySummary(
 
 function getRecordingStatusSummary(
   subjectId: SubjectId,
-  task: TaskProgress
+  task: TaskProgress,
+  classroomId?: ClassroomId,
+  dayIndex?: number
 ): string | null {
-  if (subjectId !== 'noor' && subjectId !== 'quran') return null;
+  const isEnglishKubra =
+    subjectId === 'english' &&
+    classroomId !== undefined &&
+    dayIndex !== undefined &&
+    isEnglishKubraDay(classroomId, dayIndex);
+  if (subjectId !== 'noor' && subjectId !== 'quran' && !isEnglishKubra) {
+    return null;
+  }
   if (task.recording?.hasRecording) {
     const secs = Math.max(1, Math.round(task.recording.durationSec || 0));
     return `تم حفظ التسجيل الصوتي (${toArabicDigits(secs)} ث)`;
@@ -609,6 +631,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const hasAnyOpenDay = openDays.length > 0;
 
   const [activeBuilding, setActiveBuilding] = useState<BuildingId | null>(null);
+  const [englishKubraInitialDay, setEnglishKubraInitialDay] = useState<
+    number | undefined
+  >(undefined);
   const [showSpellingLesson, setShowSpellingLesson] = useState(false);
   const [spellingInitialDay, setSpellingInitialDay] = useState<number | undefined>(
     undefined
@@ -621,6 +646,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const [seenNoorReviews, setSeenNoorReviews] = useState<
     Record<number, string>
   >(() => loadSeenNoorReviewsMap(student.id));
+  const [seenEnglishKubraReviews, setSeenEnglishKubraReviews] = useState<
+    Record<number, string>
+  >(() => loadSeenEnglishKubraReviewsMap(student.id));
 
   useEffect(() => {
     setIsMuted(audioService.getMuted());
@@ -629,6 +657,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   useEffect(() => {
     setSeenSpellingReviews(loadSeenSpellingReviewsMap(student.id));
     setSeenNoorReviews(loadSeenNoorReviewsMap(student.id));
+    setSeenEnglishKubraReviews(loadSeenEnglishKubraReviewsMap(student.id));
   }, [student.id]);
 
   // Automatically resolved from authenticated student's classroomId only — never switchable
@@ -659,6 +688,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   const unseenNoorNotifications = getUnseenNoorNotifications(
     student,
     seenNoorReviews
+  );
+  const unseenEnglishKubraNotifications = getUnseenEnglishKubraNotifications(
+    student,
+    seenEnglishKubraReviews
   );
   const hasUnseenYoungLearnersNoorDay1 = unseenNoorNotifications.some((n) =>
     isYoungLearnersNoorDay1(student.classroomId, n.day)
@@ -702,11 +735,15 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     day: number;
     noor: TaskStatus;
     quran: TaskStatus;
+    englishKubra: TaskStatus;
   }>({
     studentId: student.id,
     day: dayIndex,
     noor: dayTasks?.noor?.status ?? 'not_started',
     quran: dayTasks?.quran?.status ?? 'not_started',
+    englishKubra: isEnglishKubraClassroom(student.classroomId)
+      ? dayTasks?.english?.status ?? 'not_started'
+      : 'not_started',
   });
   const pendingHomeApprovalRef = useRef<boolean>(false);
   const announcedSpellingApprovalKeysRef = useRef<Set<string>>(new Set());
@@ -763,6 +800,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
   useEffect(() => {
     const currNoorStatus = dayTasks?.noor?.status ?? 'not_started';
     const currQuranStatus = dayTasks?.quran?.status ?? 'not_started';
+    const currEnglishKubraStatus = isEnglishKubraClassroom(student.classroomId)
+      ? dayTasks?.english?.status ?? 'not_started'
+      : 'not_started';
     const prev = prevManualStatusesRef.current;
 
     if (prev.studentId !== student.id || prev.day !== dayIndex) {
@@ -771,6 +811,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         day: dayIndex,
         noor: currNoorStatus,
         quran: currQuranStatus,
+        englishKubra: currEnglishKubraStatus,
       };
       pendingHomeApprovalRef.current = false;
     } else {
@@ -778,7 +819,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         prev.noor !== 'teacher_approved' && currNoorStatus === 'teacher_approved';
       const quranNewlyApproved =
         prev.quran !== 'teacher_approved' && currQuranStatus === 'teacher_approved';
-      if (noorNewlyApproved || quranNewlyApproved) {
+      const englishKubraNewlyApproved =
+        prev.englishKubra !== 'teacher_approved' &&
+        currEnglishKubraStatus === 'teacher_approved';
+      if (noorNewlyApproved || quranNewlyApproved || englishKubraNewlyApproved) {
         pendingHomeApprovalRef.current = true;
       }
       prevManualStatusesRef.current = {
@@ -786,6 +830,7 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         day: dayIndex,
         noor: currNoorStatus,
         quran: currQuranStatus,
+        englishKubra: currEnglishKubraStatus,
       };
     }
 
@@ -797,10 +842,15 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     const unseenNoorApproved = unseenNoorNotifications.find(
       (n) => n.evaluation === 'mastered' || n.status === 'teacher_approved'
     );
+    const unseenEnglishKubraApproved = unseenEnglishKubraNotifications.find(
+      (n) => n.status === 'teacher_approved'
+    );
     const unseenKey = unseenMastered
       ? `${student.id}:spelling:${unseenMastered.day}:${unseenMastered.reviewedAt}`
       : unseenNoorApproved
       ? `${student.id}:noor:${unseenNoorApproved.day}:${unseenNoorApproved.reviewedAt}`
+      : unseenEnglishKubraApproved
+      ? `${student.id}:english:${unseenEnglishKubraApproved.day}:${unseenEnglishKubraApproved.reviewedAt}`
       : null;
 
     if (unseenKey && !announcedSpellingApprovalKeysRef.current.has(unseenKey)) {
@@ -820,11 +870,14 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
     }
   }, [
     student.id,
+    student.classroomId,
     dayIndex,
     dayTasks?.noor?.status,
     dayTasks?.quran?.status,
+    dayTasks?.english?.status,
     unseenSpellingNotifications,
     unseenNoorNotifications,
+    unseenEnglishKubraNotifications,
     isHomeScreenVisible,
   ]);
 
@@ -1315,6 +1368,87 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               </div>
             )}
 
+            {/* Unseen English Kubra Review Notification Banner (Train & Fun only) */}
+            {unseenEnglishKubraNotifications.length > 0 && (
+              <div
+                data-english-kubra-unseen-notifications="true"
+                className="sm:col-span-2 p-4 sm:p-5 rounded-3xl border-2 border-indigo-300 bg-indigo-50/90 space-y-3"
+              >
+                <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold text-indigo-950">
+                  <Bell className="w-5 h-5 text-indigo-700 shrink-0" />
+                  <span>
+                    لديك تقييم جديد من معلمة اللغة الإنجليزية (
+                    {toArabicDigits(unseenEnglishKubraNotifications.length)})
+                  </span>
+                </div>
+                <div
+                  className={`grid grid-cols-1 ${
+                    unseenEnglishKubraNotifications.length > 1 ? 'sm:grid-cols-2' : ''
+                  } gap-2.5`}
+                >
+                  {unseenEnglishKubraNotifications.map((notif) => {
+                    const isNotifDayOpen = isAcademyDayAccessAllowed(
+                      notif.day,
+                      gateProps
+                    );
+                    const kubraTitle =
+                      getEnglishKubraDayLesson(notif.day)?.shortLabelAr ??
+                      `اليوم ${toArabicDigits(notif.day)}`;
+                    const evaluationLabel =
+                      notif.reviewDecision === 'return_for_review'
+                        ? 'إعادة للمراجعة'
+                        : notif.status === 'teacher_approved'
+                        ? 'تم الاعتماد من المعلمة'
+                        : getStatusLabel(notif.status);
+
+                    return (
+                      <button
+                        key={notif.day}
+                        type="button"
+                        disabled={!isNotifDayOpen}
+                        aria-disabled={!isNotifDayOpen}
+                        data-english-kubra-notif-day={notif.day}
+                        onClick={() => {
+                          if (!isNotifDayOpen) return;
+                          audioService.playClick();
+                          setEnglishKubraInitialDay(notif.day);
+                          if (dayIndex !== notif.day) {
+                            void onSelectDay(notif.day);
+                          }
+                          setActiveBuilding('languages_tower');
+                        }}
+                        className={`w-full text-right p-3.5 rounded-2xl bg-white border border-indigo-200 transition-colors space-y-1 ${
+                          isNotifDayOpen
+                            ? 'hover:border-indigo-400 cursor-pointer'
+                            : 'opacity-80 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+                          <span>
+                            {kubraTitle} — {evaluationLabel}
+                          </span>
+                          <span
+                            className={
+                              isNotifDayOpen ? 'text-indigo-800' : 'text-slate-500'
+                            }
+                          >
+                            {isNotifDayOpen
+                              ? 'عرض الآن'
+                              : 'مغلق حاليًا — تقييمك محفوظ'}
+                          </span>
+                        </div>
+                        {notif.teacherNote && (
+                          <p className="text-xs text-slate-600 line-clamp-2">
+                            ملاحظة المعلمة: {notif.teacherNote}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Unseen Spelling Review Notification Banner */}
             {unseenSpellingNotifications.length > 0 && (
               <div
@@ -1543,7 +1677,12 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           <div className="divide-y divide-slate-100">
             {CLASSROOM_SUBJECT_BUTTONS.map((btn) => {
               const task = dayTasks?.[btn.subjectId] ?? { status: 'not_started' };
-              const recordingNote = getRecordingStatusSummary(btn.subjectId, task);
+              const recordingNote = getRecordingStatusSummary(
+                btn.subjectId,
+                task,
+                student.classroomId,
+                dayIndex
+              );
 
               return (
                 <div
@@ -1848,6 +1987,32 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           />
         )}
 
+      {/* Dedicated English Kubra Interactive Lesson View for Train & Fun (Days 1..10 ONLY) */}
+      {activeBuilding === 'languages_tower' &&
+        isEnglishKubraDay(student.classroomId, dayIndex) && (
+          <EnglishKubraLessonView
+            student={effectiveStudent}
+            initialDay={englishKubraInitialDay ?? dayIndex}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
+            onSelectDay={onSelectDay}
+            onUploadRecording={onUploadRecording}
+            onSubmitManualTask={onSubmitManualTask}
+            onMarkNotificationSeen={(day, reviewedAt) =>
+              setSeenEnglishKubraReviews((prev) =>
+                prev[day] === reviewedAt ? prev : { ...prev, [day]: reviewedAt }
+              )
+            }
+            onClose={() => {
+              setEnglishKubraInitialDay(undefined);
+              setActiveBuilding(null);
+            }}
+          />
+        )}
+
       {/* Existing Subject / Activity / Certificate Modal for all other classrooms & subjects */}
       {activeBuilding &&
         activeBuilding !== 'castle' &&
@@ -1862,6 +2027,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         !(
           activeBuilding === 'languages_tower' &&
           (student.classroomId === 'honey' || student.classroomId === 'ocean')
+        ) &&
+        !(
+          activeBuilding === 'languages_tower' &&
+          isEnglishKubraDay(student.classroomId, dayIndex)
         ) &&
         !(
           activeBuilding === 'numbers_city' &&

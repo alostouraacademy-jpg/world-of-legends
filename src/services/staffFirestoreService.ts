@@ -19,6 +19,7 @@ import {
   TeacherUserSummary,
 } from '../types/academy';
 import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
+import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 import { apiClient, type TaskReviewResponse } from './apiClient';
 import { createEmptyDaysMap } from './authSessionService';
 import { getFirebaseDb } from './firebaseClient';
@@ -398,11 +399,13 @@ export function computeClassroomReportSummary(
         ) {
           tenDayApprovedCount++;
         }
-        if (subj === 'english' || subj === 'math') {
+        const isEnglishKubra =
+          subj === 'english' && isEnglishKubraClassroom(classroomId);
+        if ((subj === 'english' && !isEnglishKubra) || subj === 'math') {
           if (task.status === 'auto_approved' || task.status === 'teacher_approved') {
             autoApprovedCount++;
           }
-        } else if (subj === 'noor' || subj === 'quran') {
+        } else if (subj === 'noor' || subj === 'quran' || isEnglishKubra) {
           const tier =
             typeof task.awardedTier === 'number'
               ? task.awardedTier
@@ -910,10 +913,17 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
         );
       }
 
-      if (subjectId !== 'quran' && subjectId !== 'noor' && subjectId !== 'spelling') {
+      const isEnglishKubraTarget =
+        subjectId === 'english' && isEnglishKubraClassroom(student.classroomId);
+      if (
+        subjectId !== 'quran' &&
+        subjectId !== 'noor' &&
+        subjectId !== 'spelling' &&
+        !isEnglishKubraTarget
+      ) {
         throw new StaffFirestoreError(
           'AUTO_GRADED_SUBJECT',
-          'مادتا الإنجليزية والحساب تُصححان تلقائيًا عبر الخادم ولا تقبلان المراجعة أو الاعتماد اليدوي.'
+          'مادتا الإنجليزية (العسل والمحيط) والحساب تُصححان تلقائيًا عبر الخادم ولا تقبلان المراجعة أو الاعتماد اليدوي.'
         );
       }
 

@@ -22,6 +22,7 @@ import {
 } from './_shared/supabaseStorage';
 import { assertAcademyDayOpen } from './_shared/academyAccess';
 import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
+import { isEnglishKubraDay } from './_shared/englishKubra';
 
 const MAX_DURATION_SECONDS = 180;
 const MULTIPART_ENVELOPE_OVERHEAD_BYTES = 128_000;
@@ -92,10 +93,15 @@ function parseDayField(raw: string | undefined): number {
 function parseSubjectField(
   raw: string | undefined
 ): RecordingSubjectId {
-  if (raw !== 'quran' && raw !== 'noor' && raw !== 'spelling') {
+  if (
+    raw !== 'quran' &&
+    raw !== 'noor' &&
+    raw !== 'spelling' &&
+    raw !== 'english'
+  ) {
     throw new AuthGuardError(
       400,
-      'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي فقط.'
+      'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي ومنهج English كبرى فقط.'
     );
   }
   return raw;
@@ -603,6 +609,13 @@ export function createRecordingsUploadHandler(
     }
 
     classroomId = studentClassroom as ClassroomId;
+    if (subjectId === 'english' && !isEnglishKubraDay(classroomId, day)) {
+      return jsonResponse(req, 400, {
+        uploaded: false,
+        error:
+          'التسجيل الصوتي في مادة الإنجليزية متاح فقط لمنهج English كبرى في صفّي القطار ومملكة المرح.',
+      });
+    }
     const isAttemptTrackedNoorDay1 =
       subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day);
     const usesAttemptTracking =

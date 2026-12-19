@@ -32,6 +32,7 @@ import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLesson
 import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
 import { OceanEnglishLessonView } from './OceanEnglishLessonView';
+import { EnglishKubraLessonView } from './EnglishKubraLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { BuildingActivityModal } from './BuildingActivityModal';
@@ -39,6 +40,7 @@ import {
   isYoungLearnersNoorDay1,
   usesThreeWayEvaluation,
 } from '../data/noorYoungLearnersDay1';
+import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 
 function formatModalReviewDecision(
   decision: 'approve' | 'return_for_review' | SpellingReviewDecision
@@ -183,8 +185,9 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
 
           {/* Reward policy notice */}
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
-            <strong>ملاحظة نظام النجوم:</strong> واجبات الإنجليزية والحساب تُعتمد
-            تلقائيًا (+٢ نجمة عند الإجابة الصحيحة). أما القرآن الكريم ونور البيان
+            <strong>ملاحظة نظام النجوم:</strong> واجبات الإنجليزية في العسل
+            والمحيط والحساب تُعتمد تلقائيًا (+٢ نجمة عند الإجابة الصحيحة). أما
+            القرآن الكريم ونور البيان ومنهج English كبرى (القطار ومملكة المرح)
             فيمنح الإرسال الأول (+١ نجمة تسليم) دون إثبات إتقان، وتُمنح (+١ نجمة
             اعتماد) مرة واحدة فقط عند اعتماد المعلمة أو المشرفة.
           </div>
@@ -215,9 +218,18 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                       {visibleSubjects.map((subj) => {
                         const task = student.days[day]?.[subj];
                         const status = task?.status ?? 'not_started';
+                        const isEnglishKubraRow =
+                          subj === 'english' &&
+                          isEnglishKubraClassroom(student.classroomId);
                         const isManualSubj =
-                          subj === 'quran' || subj === 'noor' || subj === 'spelling';
-                        const isStarredManualSubj = subj === 'quran' || subj === 'noor';
+                          subj === 'quran' ||
+                          subj === 'noor' ||
+                          subj === 'spelling' ||
+                          isEnglishKubraRow;
+                        const isStarredManualSubj =
+                          subj === 'quran' ||
+                          subj === 'noor' ||
+                          isEnglishKubraRow;
                         const playKey = `${student.id}_${day}_${subj}`;
                         const isPlaying =
                           playbackState.status === 'playing' &&
@@ -445,7 +457,15 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
       {previewSubject && previewDay !== null && (
         <div className="fixed inset-0 z-60 bg-white flex flex-col overflow-hidden">
           {previewSubject === 'english' && (
-            student.classroomId === 'ocean' ? (
+            isEnglishKubraClassroom(student.classroomId) ? (
+              <EnglishKubraLessonView
+                student={{ ...student, currentDay: previewDay }}
+                initialDay={previewDay}
+                isSupervisorPreview={true}
+                onSelectDay={() => undefined}
+                onClose={() => { setPreviewSubject(null); setPreviewDay(null); }}
+              />
+            ) : student.classroomId === 'ocean' ? (
               <OceanEnglishLessonView
                 student={{ ...student, currentDay: previewDay }}
                 isSupervisorPreview={true}

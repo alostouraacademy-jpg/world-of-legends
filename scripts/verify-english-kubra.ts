@@ -1,0 +1,1361 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import { createRecordingsSignedUrlHandler } from '../netlify/functions/recordings-signed-url.ts';
+import { createRecordingsUploadHandler } from '../netlify/functions/recordings-upload.ts';
+import { createTasksReviewHandler } from '../netlify/functions/tasks-review.ts';
+import { createTasksSubmitHandler } from '../netlify/functions/tasks-submit.ts';
+import { createTasksSubmitManualHandler } from '../netlify/functions/tasks-submit-manual.ts';
+import { verifyAutoGradedAnswer } from '../netlify/functions/_shared/curriculumKey.ts';
+import {
+  getEnglishKubraDayTitleAr as getServerEnglishKubraTitle,
+  isEnglishKubraClassroom as isServerEnglishKubraClassroom,
+  isEnglishKubraDay as isServerEnglishKubraDay,
+} from '../netlify/functions/_shared/englishKubra.ts';
+import { ClassroomHomeView } from '../src/components/ClassroomHomeView.tsx';
+import { EnglishKubraLessonView } from '../src/components/EnglishKubraLessonView.tsx';
+import { EnglishKubraWordIcon } from '../src/components/EnglishKubraWordIcon.tsx';
+import { SupervisorDashboard } from '../src/components/SupervisorDashboard.tsx';
+import { TeacherDashboard } from '../src/components/TeacherDashboard.tsx';
+import { STAFF_ACCOUNTS, getEnglishDayLesson } from '../src/data/academyData.ts';
+import {
+  ENGLISH_KUBRA_DAYS,
+  ENGLISH_KUBRA_IMPLEMENTED_DAYS,
+  ENGLISH_KUBRA_SINGLE_AUDIO,
+  getEnglishKubraDayLesson,
+  isEnglishKubraClassroom,
+  isEnglishKubraDay,
+  resolveEnglishKubraDayAudioSegment,
+} from '../src/data/englishKubraCurriculum.ts';
+import { createEmptyDaysMap } from '../src/services/authSessionService.ts';
+import type { AcademyAccessSettings } from '../src/services/academySettingsService.ts';
+import { computeClassroomReportSummary } from '../src/services/staffFirestoreService.ts';
+import {
+  getUnseenEnglishKubraNotifications,
+  getUnseenNoorNotifications,
+  getUnseenSpellingNotifications,
+  loadSeenEnglishKubraReviewsMap,
+  markEnglishKubraReviewSeen,
+} from '../src/services/studentFirestoreService.ts';
+import type {
+  ClassroomId,
+  HoneyEnglishExerciseSubmission,
+  HoneyEnglishStructuredAnswer,
+  OceanEnglishStructuredAnswer,
+  StudentRecord,
+} from '../src/types/academy.ts';
+
+function makeStudent(
+  classroomId: ClassroomId,
+  day = 1,
+  overrides: Partial<StudentRecord> = {}
+): StudentRecord {
+  const id =
+    classroomId === 'train'
+      ? '4001'
+      : classroomId === 'fun'
+      ? '3001'
+      : classroomId === 'ocean'
+      ? '2001'
+      : '1001';
+  return {
+    id,
+    authUid: `stu_${id}`,
+    name:
+      classroomId === 'train'
+        ? 'طالبة القطار'
+        : classroomId === 'fun'
+        ? 'طالبة مملكة المرح'
+        : classroomId === 'ocean'
+        ? 'طالب المحيط'
+        : 'طالب العسل',
+    classroomId,
+    avatar: {
+      gender: 'girl',
+      outfitColor: '#2563EB',
+      hairColor: '#27272A',
+      headwearColor: '#F472B6',
+      backpackColor: '#0EA5E9',
+    },
+    stars: 0,
+    badges: [],
+    currentDay: day,
+    days: createEmptyDaysMap(),
+    ...overrides,
+  };
+}
+
+function makeAcademySettings(openedDays: number[]): AcademyAccessSettings {
+  return {
+    openedDays,
+    updatedAt: '2026-12-19T00:00:00.000Z',
+    updatedByName: 'أ. رقية',
+  };
+}
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full));
+    } else if (/\.(ts|tsx|js|jsx|json)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+test('1. English Kubra curriculum defines exact 10 CVC days with BIG in Day 3 and zero PIG anywhere in src/ or netlify/', () => {
+  assert.deepEqual(
+    [...ENGLISH_KUBRA_IMPLEMENTED_DAYS],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  );
+  assert.equal(ENGLISH_KUBRA_DAYS.length, 10);
+  assert.equal(getEnglishKubraDayLesson(0), null);
+  assert.equal(getEnglishKubraDayLesson(11), null);
+
+  const expectedByDay: Record<number, string[]> = {
+    1: ['CAT', 'MAP', 'BAG'],
+    2: ['BED', 'HEN', 'PEN'],
+    3: ['BIG', 'PIN', 'SIT'],
+    4: ['DOG', 'POT', 'HOT'],
+    5: ['SUN', 'CUP', 'BUS'],
+    6: ['JAM', 'RED', 'FIN'],
+    7: ['CAP', 'NET', 'LIP'],
+    8: ['VAN', 'LEG', 'LOG'],
+    9: ['FAN', 'WET', 'MOP'],
+    10: ['RAG', 'TEN', 'HUT'],
+  };
+
+  let totalWords = 0;
+  for (let day = 1; day <= 10; day++) {
+    const lesson = getEnglishKubraDayLesson(day);
+    assert.ok(lesson, `Day ${day} must exist`);
+    assert.deepEqual(
+      lesson.words.map((w) => w.word),
+      expectedByDay[day],
+      `Day ${day} words mismatch`
+    );
+    totalWords += lesson.words.length;
+  }
+  assert.equal(totalWords, 30);
+
+  // Zero PIG anywhere in src/ or netlify/
+  const files = [
+    ...walkFiles(path.resolve(process.cwd(), 'src')),
+    ...walkFiles(path.resolve(process.cwd(), 'netlify')),
+  ];
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.equal(
+      /\bpig\b/i.test(content),
+      false,
+      `Forbidden word PIG found in ${path.relative(process.cwd(), file)}`
+    );
+  }
+});
+
+test('2. Single combined WAV file exists with exact approved segments, true PCM duration, and safe missing-audio fallback', () => {
+  const expectedUrl = '/assets/aistudio/English_e86f2af3.wav';
+  assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
+
+  const wavPath = path.resolve(
+    process.cwd(),
+    'public',
+    expectedUrl.replace(/^\/+/, '')
+  );
+  assert.equal(
+    fs.existsSync(wavPath),
+    true,
+    'Combined English Kubra WAV file must exist under public/'
+  );
+
+  // Compute true PCM duration via sampleRate * blockAlign (header byteRate=96000 quirk)
+  const wavBuf = fs.readFileSync(wavPath);
+  assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
+  let sampleRate = 0;
+  let blockAlign = 0;
+  let dataSize = 0;
+  let offset = 12;
+  while (offset + 8 <= wavBuf.length) {
+    const chunkId = wavBuf.toString('ascii', offset, offset + 4);
+    const chunkSize = wavBuf.readUInt32LE(offset + 4);
+    if (chunkId === 'fmt ') {
+      sampleRate = wavBuf.readUInt32LE(offset + 12);
+      blockAlign = wavBuf.readUInt16LE(offset + 20);
+    } else if (chunkId === 'data') {
+      dataSize = chunkSize;
+      break;
+    }
+    offset += 8 + chunkSize;
+  }
+  assert.ok(sampleRate > 0 && blockAlign > 0 && dataSize > 0);
+  const actualDurationSec = dataSize / (sampleRate * blockAlign);
+  assert.ok(
+    Math.abs(actualDurationSec - 111.53) < 0.05,
+    `Expected ~111.53s, got ${actualDurationSec}`
+  );
+
+  const approvedSegments: Record<number, [number, number]> = {
+    1: [3.15, 15.0],
+    2: [15.0, 26.1],
+    3: [26.1, 36.8],
+    4: [36.8, 47.65],
+    5: [47.65, 58.3],
+    6: [58.3, 69.2],
+    7: [69.2, 79.75],
+    8: [79.75, 90.7],
+    9: [90.7, 101.25],
+    10: [101.25, 111.53],
+  };
+
+  let prevEnd = 0;
+  for (let day = 1; day <= 10; day++) {
+    const seg = resolveEnglishKubraDayAudioSegment(day);
+    assert.equal(seg.ready, true, `Day ${day} segment must be ready`);
+    if (seg.ready) {
+      assert.equal(seg.audioUrl, expectedUrl);
+      assert.deepEqual([seg.startSec, seg.endSec], approvedSegments[day]);
+      assert.ok(seg.startSec >= prevEnd, `Day ${day} overlaps previous day`);
+      assert.ok(seg.endSec > seg.startSec, `Day ${day} end must exceed start`);
+      assert.ok(
+        seg.endSec <= actualDurationSec + 0.01,
+        `Day ${day} exceeds WAV EOF`
+      );
+      prevEnd = seg.endSec;
+    }
+  }
+  assert.equal(resolveEnglishKubraDayAudioSegment(11).ready, false);
+
+  // Missing-audio fallback stays safe
+  const unresolved = resolveEnglishKubraDayAudioSegment(1, {
+    audioUrl: null,
+    segmentsByDay: {},
+  });
+  assert.equal(unresolved.ready, false);
+  if (!unresolved.ready) {
+    assert.equal(unresolved.reason, 'no_audio_file');
+  }
+});
+
+test('3. Classroom and day gating isolates train/fun Days 1..10 on both client and server', () => {
+  assert.equal(isEnglishKubraClassroom('train'), true);
+  assert.equal(isEnglishKubraClassroom('fun'), true);
+  assert.equal(isEnglishKubraClassroom('honey'), false);
+  assert.equal(isEnglishKubraClassroom('ocean'), false);
+
+  assert.equal(isServerEnglishKubraClassroom('train'), true);
+  assert.equal(isServerEnglishKubraClassroom('fun'), true);
+  assert.equal(isServerEnglishKubraClassroom('honey'), false);
+  assert.equal(isServerEnglishKubraClassroom('ocean'), false);
+
+  for (let day = 1; day <= 10; day++) {
+    assert.equal(isEnglishKubraDay('train', day), true);
+    assert.equal(isEnglishKubraDay('fun', day), true);
+    assert.equal(isServerEnglishKubraDay('train', day), true);
+    assert.equal(isServerEnglishKubraDay('fun', day), true);
+    assert.ok(getServerEnglishKubraTitle(day)?.includes('English كبرى'));
+
+    assert.equal(isEnglishKubraDay('honey', day), false);
+    assert.equal(isEnglishKubraDay('ocean', day), false);
+    assert.equal(isServerEnglishKubraDay('honey', day), false);
+    assert.equal(isServerEnglishKubraDay('ocean', day), false);
+  }
+
+  for (const outOfRange of [0, -1, 11, 12]) {
+    assert.equal(isEnglishKubraDay('train', outOfRange), false);
+    assert.equal(isEnglishKubraDay('fun', outOfRange), false);
+    assert.equal(isServerEnglishKubraDay('train', outOfRange), false);
+    assert.equal(isServerEnglishKubraDay('fun', outOfRange), false);
+  }
+});
+
+test('4. Reused 4 local SVGs exist in public/ and remaining 26 words render inline SVG illustrations', () => {
+  const expectedLocal: Record<string, string> = {
+    CAT: '/assets/english/honey/cat.svg',
+    BAG: '/assets/english/ocean/bag.svg',
+    DOG: '/assets/english/honey/dog.svg',
+    FAN: '/assets/english/honey/fan.svg',
+  };
+
+  let localCount = 0;
+  let inlineSvgCount = 0;
+
+  for (const lesson of ENGLISH_KUBRA_DAYS) {
+    for (const item of lesson.words) {
+      const html = renderToStaticMarkup(
+        React.createElement(EnglishKubraWordIcon, { item })
+      );
+      if (item.word in expectedLocal) {
+        localCount++;
+        assert.equal(item.imageUrl, expectedLocal[item.word]);
+        const diskPath = path.resolve(
+          process.cwd(),
+          'public',
+          expectedLocal[item.word].replace(/^\/+/, '')
+        );
+        assert.equal(
+          fs.existsSync(diskPath),
+          true,
+          `Missing reused asset ${diskPath}`
+        );
+        assert.ok(
+          html.includes(`<img`) && html.includes(expectedLocal[item.word]),
+          `${item.word} should render reused local SVG via <img>`
+        );
+      } else {
+        inlineSvgCount++;
+        assert.equal(
+          item.imageUrl,
+          undefined,
+          `${item.word} should use inline SVG`
+        );
+        assert.ok(
+          html.includes('<svg'),
+          `${item.word} should render inline <svg>`
+        );
+      }
+    }
+  }
+  assert.equal(localCount, 4);
+  assert.equal(inlineSvgCount, 26);
+});
+
+test('5. EnglishKubraLessonView renders identical 3 words + audio element in train & fun with distinct themes, central gate, and zero TTS', () => {
+  const source = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/EnglishKubraLessonView.tsx'),
+    'utf8'
+  );
+  assert.equal(source.includes('speechSynthesis'), false);
+  assert.equal(source.includes('audioService.speak'), false);
+
+  const settings = makeAcademySettings([1, 2, 3]);
+
+  const trainHtml = renderToStaticMarkup(
+    React.createElement(EnglishKubraLessonView, {
+      student: makeStudent('train', 3),
+      initialDay: 3,
+      academySettings: settings,
+      academySettingsLoaded: true,
+      academySettingsError: null,
+      onClose: () => undefined,
+    })
+  );
+  const funHtml = renderToStaticMarkup(
+    React.createElement(EnglishKubraLessonView, {
+      student: makeStudent('fun', 3),
+      initialDay: 3,
+      academySettings: settings,
+      academySettingsLoaded: true,
+      academySettingsError: null,
+      onClose: () => undefined,
+    })
+  );
+
+  for (const word of ['BIG', 'PIN', 'SIT']) {
+    assert.ok(trainHtml.includes(word), `train missing ${word}`);
+    assert.ok(funHtml.includes(word), `fun missing ${word}`);
+  }
+  assert.equal(trainHtml.includes('PIG'), false);
+  assert.equal(funHtml.includes('PIG'), false);
+  assert.ok(trainHtml.includes('/assets/aistudio/English_e86f2af3.wav'));
+  assert.ok(funHtml.includes('/assets/aistudio/English_e86f2af3.wav'));
+  assert.ok(trainHtml.includes('فصل القطار'));
+  assert.ok(funHtml.includes('فصل مملكة المرح'));
+  assert.notEqual(trainHtml, funHtml);
+
+  // All 10 day selector buttons rendered
+  for (let d = 1; d <= 10; d++) {
+    assert.ok(trainHtml.includes(`data-english-kubra-day-btn="${d}"`));
+  }
+
+  // Closed day is blocked cleanly via central gate
+  const lockedHtml = renderToStaticMarkup(
+    React.createElement(EnglishKubraLessonView, {
+      student: makeStudent('train', 5),
+      initialDay: 5,
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      academySettingsError: null,
+      onClose: () => undefined,
+    })
+  );
+  assert.ok(lockedHtml.includes('مغلق') || lockedHtml.includes('قفل'));
+
+  // ClassroomHomeView summary reflects English Kubra for train/fun, leaves honey/ocean intact
+  const trainHomeHtml = renderToStaticMarkup(
+    React.createElement(ClassroomHomeView, {
+      student: makeStudent('train', 1),
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onUpdateAvatar: () => undefined,
+      onSelectDay: () => undefined,
+      onSubmitAutoTask: async () => {
+        throw new Error('unused');
+      },
+      onSubmitManualTask: async () => {
+        throw new Error('unused');
+      },
+      onUploadRecording: async () => {
+        throw new Error('unused');
+      },
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(trainHomeHtml.includes('English كبرى'));
+  assert.ok(trainHomeHtml.includes('CAT · MAP · BAG'));
+
+  const honeyHomeHtml = renderToStaticMarkup(
+    React.createElement(ClassroomHomeView, {
+      student: makeStudent('honey', 1),
+      academySettings: makeAcademySettings([1]),
+      academySettingsLoaded: true,
+      onUpdateAvatar: () => undefined,
+      onSelectDay: () => undefined,
+      onSubmitAutoTask: async () => {
+        throw new Error('unused');
+      },
+      onSubmitManualTask: async () => {
+        throw new Error('unused');
+      },
+      onUploadRecording: async () => {
+        throw new Error('unused');
+      },
+      onLogout: () => undefined,
+    })
+  );
+  assert.equal(honeyHomeHtml.includes('English كبرى'), false);
+});
+
+type DocMap = Map<string, Record<string, unknown>>;
+
+function createFakeFirestore(seed: {
+  openedDays: number[];
+  students?: Record<string, Record<string, unknown>>;
+  users?: Record<string, Record<string, unknown>>;
+  submissions?: Record<string, Record<string, unknown>>;
+}) {
+  const cols = new Map<string, DocMap>([
+    ['academySettings', new Map([['academy', { openedDays: seed.openedDays }]])],
+    ['students', new Map(Object.entries(structuredClone(seed.students ?? {})))],
+    ['users', new Map(Object.entries(structuredClone(seed.users ?? {})))],
+    [
+      'submissions',
+      new Map(Object.entries(structuredClone(seed.submissions ?? {}))),
+    ],
+  ]);
+
+  const makeRef = (col: string, id: string) => ({
+    __col: col,
+    __id: id,
+    async get() {
+      const data = cols.get(col)?.get(id);
+      return {
+        exists: data !== undefined,
+        id,
+        data: () => (data ? structuredClone(data) : undefined),
+      };
+    },
+    async set(data: Record<string, unknown>, opts?: { merge?: boolean }) {
+      if (!cols.has(col)) cols.set(col, new Map());
+      const cur = opts?.merge ? cols.get(col)!.get(id) ?? {} : {};
+      cols.get(col)!.set(id, { ...cur, ...structuredClone(data) });
+    },
+    async update(data: Record<string, unknown>) {
+      if (!cols.has(col)) cols.set(col, new Map());
+      const cur = cols.get(col)!.get(id) ?? {};
+      cols.get(col)!.set(id, { ...cur, ...structuredClone(data) });
+    },
+  });
+
+  return {
+    cols,
+    db: {
+      collection(col: string) {
+        return {
+          doc(id: string) {
+            return makeRef(col, id);
+          },
+        };
+      },
+      async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+        const tx = {
+          async get(ref: { __col: string; __id: string }) {
+            const data = cols.get(ref.__col)?.get(ref.__id);
+            return {
+              exists: data !== undefined,
+              id: ref.__id,
+              data: () => (data ? structuredClone(data) : undefined),
+            };
+          },
+          set(
+            ref: { __col: string; __id: string },
+            data: Record<string, unknown>,
+            opts?: { merge?: boolean }
+          ) {
+            if (!cols.has(ref.__col)) cols.set(ref.__col, new Map());
+            const cur = opts?.merge
+              ? cols.get(ref.__col)!.get(ref.__id) ?? {}
+              : {};
+            cols
+              .get(ref.__col)!
+              .set(ref.__id, { ...cur, ...structuredClone(data) });
+          },
+          update(
+            ref: { __col: string; __id: string },
+            data: Record<string, unknown>
+          ) {
+            const cur = cols.get(ref.__col)?.get(ref.__id) ?? {};
+            cols
+              .get(ref.__col)!
+              .set(ref.__id, { ...cur, ...structuredClone(data) });
+          },
+        };
+        return fn(tx);
+      },
+    },
+  };
+}
+
+function makeStudentToken(
+  studentId: string,
+  classroomId: ClassroomId
+): DecodedIdToken {
+  return {
+    uid: `stu_${studentId}`,
+    role: 'student',
+    studentId,
+    classroomId,
+  } as unknown as DecodedIdToken;
+}
+
+function makeTeacherToken(
+  staffId: string,
+  classrooms: ClassroomId[],
+  subjects: string[]
+): DecodedIdToken {
+  return {
+    uid: `staff_${staffId}`,
+    role: 'teacher',
+    staffId,
+    claimsVersion: 1,
+    classrooms,
+    subjects,
+  } as unknown as DecodedIdToken;
+}
+
+function makeJsonReq(url: string, body: unknown): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test-token',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test('6. Full server pipeline (upload, submit kubra_v1, signed-url, review) isolates train/fun English Kubra and enforces stars/badge', async () => {
+  const fake = createFakeFirestore({
+    openedDays: [1, 3],
+    users: {
+      stu_4001: {
+        role: 'student',
+        active: true,
+        studentId: '4001',
+        classroomId: 'train',
+      },
+      stu_3001: {
+        role: 'student',
+        active: true,
+        studentId: '3001',
+        classroomId: 'fun',
+      },
+      stu_1001: {
+        role: 'student',
+        active: true,
+        studentId: '1001',
+        classroomId: 'honey',
+      },
+      staff_teacher_sara_k: {
+        role: 'teacher',
+        active: true,
+        staffId: 'teacher_sara_k',
+        claimsVersion: 1,
+        displayName: 'أ. سارة الخلاقي',
+        classrooms: ['train', 'fun'],
+        subjects: ['english'],
+      },
+      staff_supervisor_main: {
+        role: 'supervisor',
+        active: true,
+        staffId: 'supervisor_main',
+        claimsVersion: 1,
+        displayName: 'أ. رقية',
+      },
+    },
+    students: {
+      '4001': {
+        id: '4001',
+        authUid: 'stu_4001',
+        classroomId: 'train',
+        stars: 0,
+        badges: [],
+      },
+      '3001': {
+        id: '3001',
+        authUid: 'stu_3001',
+        classroomId: 'fun',
+        stars: 0,
+        badges: [],
+      },
+      '1001': {
+        id: '1001',
+        authUid: 'stu_1001',
+        classroomId: 'honey',
+        stars: 0,
+        badges: [],
+      },
+    },
+    submissions: {},
+  });
+
+  const fakeWebm = new Uint8Array(2048);
+  fakeWebm[0] = 0x1a;
+  fakeWebm[1] = 0x45;
+  fakeWebm[2] = 0xdf;
+  fakeWebm[3] = 0xa3;
+
+  // 6a. recordings-upload rejects honey/ocean English, accepts train/fun English
+  const uploadHoney = createRecordingsUploadHandler({
+    verifyBearerToken: async () => makeStudentToken('1001', 'honey'),
+    getAdminDb: () => fake.db as never,
+    uploadRecordingObject: async () => {
+      throw new Error('should not upload for honey english');
+    },
+    deleteRecordingObject: async ({ objectPath }) => ({
+      bucket: 'wol-recordings',
+      objectPath,
+      deleted: true,
+    }),
+  });
+  const fdHoney = new FormData();
+  fdHoney.append('day', '1');
+  fdHoney.append('subjectId', 'english');
+  fdHoney.append('durationSec', '6');
+  fdHoney.append(
+    'file',
+    new Blob([fakeWebm], { type: 'audio/webm' }),
+    'rec.webm'
+  );
+  const honeyUploadRes = await uploadHoney(
+    new Request('https://example.test/api/recordings-upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token' },
+      body: fdHoney,
+    })
+  );
+  assert.equal(honeyUploadRes.status, 400);
+
+  const uploadTrain = createRecordingsUploadHandler({
+    verifyBearerToken: async () => makeStudentToken('4001', 'train'),
+    getAdminDb: () => fake.db as never,
+    uploadRecordingObject: async ({ objectPath, data, contentType }) => ({
+      bucket: 'wol-recordings',
+      objectPath,
+      fullKey: `wol-recordings/${objectPath}`,
+      sizeBytes: data.byteLength,
+      contentType,
+    }),
+    deleteRecordingObject: async ({ objectPath }) => ({
+      bucket: 'wol-recordings',
+      objectPath,
+      deleted: true,
+    }),
+  });
+  const fdTrain = new FormData();
+  fdTrain.append('day', '3');
+  fdTrain.append('subjectId', 'english');
+  fdTrain.append('durationSec', '9');
+  fdTrain.append(
+    'file',
+    new Blob([fakeWebm], { type: 'audio/webm' }),
+    'rec.webm'
+  );
+  const trainUploadRes = await uploadTrain(
+    new Request('https://example.test/api/recordings-upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-token' },
+      body: fdTrain,
+    })
+  );
+  assert.equal(trainUploadRes.status, 200);
+  const subKey = '4001_3_english';
+  assert.ok(fake.cols.get('submissions')?.has(subKey));
+
+  // 6b. tasks-submit-manual rejects honey english, rejects missing recording, rejects wrong mode
+  const submitHoney = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => makeStudentToken('1001', 'honey'),
+    getAdminDb: () => fake.db as never,
+  });
+  const honeySubRes = await submitHoney(
+    makeJsonReq('https://example.test/api/tasks-submit-manual', {
+      day: 1,
+      subjectId: 'english',
+      submission: { mode: 'kubra_v1' },
+    })
+  );
+  assert.equal(honeySubRes.status, 400);
+
+  const submitTrain = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => makeStudentToken('4001', 'train'),
+    getAdminDb: () => fake.db as never,
+  });
+  // Missing recording (Day 1 has no upload) -> rejected with 0 stars
+  const missingRecRes = await submitTrain(
+    makeJsonReq('https://example.test/api/tasks-submit-manual', {
+      day: 1,
+      subjectId: 'english',
+      submission: { mode: 'kubra_v1', confirmedComplete: true },
+    })
+  );
+  assert.equal(missingRecRes.status, 400);
+  assert.equal(fake.cols.get('students')?.get('4001')?.stars, 0);
+
+  // Wrong mode -> rejected
+  const badModeRes = await submitTrain(
+    makeJsonReq('https://example.test/api/tasks-submit-manual', {
+      day: 3,
+      subjectId: 'english',
+      submission: { mode: 'legacy_v1', confirmedComplete: true },
+    })
+  );
+  assert.equal(badModeRes.status, 400);
+
+  // Valid kubra_v1 submit -> +1 star, pending_review, submissionMeta.curriculumTrack: english_kubra
+  const okSubRes = await submitTrain(
+    makeJsonReq('https://example.test/api/tasks-submit-manual', {
+      day: 3,
+      subjectId: 'english',
+      submission: { mode: 'kubra_v1', confirmedComplete: true },
+    })
+  );
+  assert.equal(okSubRes.status, 200);
+  const okSubJson = (await okSubRes.json()) as Record<string, unknown>;
+  assert.equal(okSubJson.submitted, true);
+  assert.equal(okSubJson.status, 'pending_review');
+  assert.equal(okSubJson.starsAwarded, 1);
+  assert.equal(okSubJson.totalStars, 1);
+  assert.equal(
+    (
+      fake.cols.get('submissions')?.get(subKey)?.submissionMeta as
+        | Record<string, unknown>
+        | undefined
+    )?.curriculumTrack,
+    'english_kubra'
+  );
+
+  // Re-submit is idempotent (no duplicate star)
+  const resubmitJson = (await (
+    await submitTrain(
+      makeJsonReq('https://example.test/api/tasks-submit-manual', {
+        day: 3,
+        subjectId: 'english',
+        submission: { mode: 'kubra_v1', confirmedComplete: true },
+      })
+    )
+  ).json()) as Record<string, unknown>;
+  assert.equal(resubmitJson.starsAwarded, 0);
+  assert.equal(resubmitJson.totalStars, 1);
+
+  // 6c. recordings-signed-url allows teacher_sara_k for train/fun English Kubra, rejects honey
+  const signedUrlHandler = createRecordingsSignedUrlHandler({
+    verifyBearerToken: async () =>
+      makeTeacherToken('teacher_sara_k', ['train', 'fun'], ['english']),
+    getAdminDb: () => fake.db as never,
+    createSignedPlaybackUrl: async ({ objectPath, expiresInSeconds }) => ({
+      bucket: 'wol-recordings',
+      objectPath,
+      signedUrl: `https://signed.example.test/${encodeURIComponent(objectPath)}`,
+      expiresInSeconds: expiresInSeconds ?? 120,
+    }),
+  });
+  const okSignedRes = await signedUrlHandler(
+    makeJsonReq('https://example.test/api/recordings-signed-url', {
+      studentId: '4001',
+      day: 3,
+      subjectId: 'english',
+    })
+  );
+  assert.equal(okSignedRes.status, 200);
+  const honeySignedRes = await signedUrlHandler(
+    makeJsonReq('https://example.test/api/recordings-signed-url', {
+      studentId: '1001',
+      day: 1,
+      subjectId: 'english',
+    })
+  );
+  assert.equal(honeySignedRes.status, 403);
+
+  const supSignedUrlHandler = createRecordingsSignedUrlHandler({
+    verifyBearerToken: async () =>
+      ({
+        uid: 'staff_supervisor_main',
+        role: 'supervisor',
+        staffId: 'supervisor_main',
+        claimsVersion: 1,
+      }) as unknown as DecodedIdToken,
+    getAdminDb: () => fake.db as never,
+    createSignedPlaybackUrl: async ({ objectPath, expiresInSeconds }) => ({
+      bucket: 'wol-recordings',
+      objectPath,
+      signedUrl: `https://signed.example.test/${encodeURIComponent(objectPath)}`,
+      expiresInSeconds: expiresInSeconds ?? 120,
+    }),
+  });
+  const supHoneySignedRes = await supSignedUrlHandler(
+    makeJsonReq('https://example.test/api/recordings-signed-url', {
+      studentId: '1001',
+      day: 1,
+      subjectId: 'english',
+    })
+  );
+  assert.equal(supHoneySignedRes.status, 400);
+
+  // 6d. tasks-review allows teacher_sara_k approve (+1 star + 'نجم الإنجليزية' badge), rejects honey english
+  const reviewHandler = createTasksReviewHandler({
+    verifyBearerToken: async () =>
+      makeTeacherToken('teacher_sara_k', ['train', 'fun'], ['english']),
+    getAdminDb: () => fake.db as never,
+  });
+  const honeyReviewRes = await reviewHandler(
+    makeJsonReq('https://example.test/api/tasks-review', {
+      studentId: '1001',
+      day: 1,
+      subjectId: 'english',
+      decision: 'approve',
+    })
+  );
+  assert.equal(honeyReviewRes.status, 403);
+
+  const supReviewHandler = createTasksReviewHandler({
+    verifyBearerToken: async () =>
+      ({
+        uid: 'staff_supervisor_main',
+        role: 'supervisor',
+        staffId: 'supervisor_main',
+        claimsVersion: 1,
+      }) as unknown as DecodedIdToken,
+    getAdminDb: () => fake.db as never,
+  });
+  const supHoneyReviewRes = await supReviewHandler(
+    makeJsonReq('https://example.test/api/tasks-review', {
+      studentId: '1001',
+      day: 1,
+      subjectId: 'english',
+      decision: 'approve',
+    })
+  );
+  assert.equal(supHoneyReviewRes.status, 400);
+
+  const okApproveRes = await reviewHandler(
+    makeJsonReq('https://example.test/api/tasks-review', {
+      studentId: '4001',
+      day: 3,
+      subjectId: 'english',
+      decision: 'approve',
+      note: 'نطق ممتاز للكلمات الثلاث!',
+    })
+  );
+  assert.equal(okApproveRes.status, 200);
+  const okApproveJson = (await okApproveRes.json()) as Record<string, unknown>;
+  assert.equal(okApproveJson.status, 'teacher_approved');
+  assert.equal(okApproveJson.starsAwarded, 1);
+  assert.equal(okApproveJson.totalStars, 2);
+  assert.ok(
+    Array.isArray(okApproveJson.badges) &&
+      okApproveJson.badges.includes('نجم الإنجليزية')
+  );
+
+  // Re-approving awards 0 extra stars
+  const reApproveJson = (await (
+    await reviewHandler(
+      makeJsonReq('https://example.test/api/tasks-review', {
+        studentId: '4001',
+        day: 3,
+        subjectId: 'english',
+        decision: 'approve',
+      })
+    )
+  ).json()) as Record<string, unknown>;
+  assert.equal(reApproveJson.starsAwarded, 0);
+  assert.equal(reApproveJson.totalStars, 2);
+});
+
+test('7. TeacherDashboard (teacher_sara_k) & SupervisorDashboard render English Kubra manual review for train/fun and auto-graded for honey/ocean', () => {
+  const sara = STAFF_ACCOUNTS.find((a) => a.id === 'teacher_sara_k');
+  assert.ok(sara, 'teacher_sara_k must exist');
+  assert.deepEqual([...sara.classrooms].sort(), ['fun', 'train']);
+  assert.deepEqual([...sara.subjects], ['english']);
+
+  const trainStudent = makeStudent('train', 1);
+  trainStudent.days[1].english = {
+    status: 'pending_review',
+    awardedTier: 1,
+    recording: {
+      hasRecording: true,
+      bucket: 'wol-recordings',
+      sha256: 'a'.repeat(64),
+      mimeType: 'audio/webm',
+      sizeBytes: 18400,
+      durationSec: 7,
+      uploadedAt: '2026-12-19T02:00:00.000Z',
+    },
+  };
+  const honeyStudent = makeStudent('honey', 1);
+  honeyStudent.days[1].english = {
+    status: 'auto_approved',
+    score: 100,
+  };
+
+  const teacherHtml = renderToStaticMarkup(
+    React.createElement(TeacherDashboard, {
+      teacher: sara,
+      students: [trainStudent, honeyStudent],
+      syncReady: true,
+      sessionReviewEvents: [],
+      onReviewTask: async () => undefined,
+      onLogout: () => undefined,
+    })
+  );
+  assert.ok(teacherHtml.includes('استمع للتسجيل'));
+  assert.ok(teacherHtml.includes('اعتماد'));
+  assert.ok(teacherHtml.includes('إعادة للمراجعة'));
+  assert.ok(teacherHtml.includes('English كبرى'));
+
+  // SupervisorDashboard defaults to subjectFilter='all' or 'english' — verify source wiring cleanly too
+  const supSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/SupervisorDashboard.tsx'),
+    'utf8'
+  );
+  assert.ok(supSrc.includes('isEnglishKubraClassroom(s.classroomId)'));
+  assert.ok(supSrc.includes('rowIsManualReview'));
+});
+
+test('8. Direct POST to /api/tasks-submit rejects english auto-grading for train and fun with HTTP 400 and 0 stars while keeping honey/ocean intact', async () => {
+  const fake = createFakeFirestore({
+    openedDays: [1, 2, 3],
+    users: {
+      stu_4001: {
+        role: 'student',
+        active: true,
+        studentId: '4001',
+        classroomId: 'train',
+      },
+      stu_3001: {
+        role: 'student',
+        active: true,
+        studentId: '3001',
+        classroomId: 'fun',
+      },
+      stu_1001: {
+        role: 'student',
+        active: true,
+        studentId: '1001',
+        classroomId: 'honey',
+      },
+      stu_2001: {
+        role: 'student',
+        active: true,
+        studentId: '2001',
+        classroomId: 'ocean',
+      },
+    },
+    students: {
+      '4001': {
+        id: '4001',
+        authUid: 'stu_4001',
+        classroomId: 'train',
+        stars: 0,
+        badges: [],
+      },
+      '3001': {
+        id: '3001',
+        authUid: 'stu_3001',
+        classroomId: 'fun',
+        stars: 0,
+        badges: [],
+      },
+      '1001': {
+        id: '1001',
+        authUid: 'stu_1001',
+        classroomId: 'honey',
+        stars: 0,
+        badges: [],
+      },
+      '2001': {
+        id: '2001',
+        authUid: 'stu_2001',
+        classroomId: 'ocean',
+        stars: 0,
+        badges: [],
+      },
+    },
+    submissions: {},
+  });
+
+  // Build genuine valid Honey KG1 & Ocean KG2 Day 1 payloads
+  const honeyDay1 = getEnglishDayLesson('honey', 1);
+  const honeyValidAnswer: HoneyEnglishStructuredAnswer = {
+    mode: 'honey_kg1_v1',
+    exercises: honeyDay1.exercises.map((ex): HoneyEnglishExerciseSubmission => {
+      if (ex.kind === 'match_uppercase_lowercase') {
+        return {
+          id: ex.id,
+          kind: 'match_uppercase_lowercase',
+          pairs: (ex.matchPairs ?? []).map((p) => ({
+            uppercase: p.uppercase,
+            lowercase: p.lowercase,
+          })),
+        };
+      }
+      if (ex.kind === 'pick_word_by_letter') {
+        return {
+          id: ex.id,
+          kind: 'pick_word_by_letter',
+          targetLetter: ex.targetLetter,
+          selectedWord: ex.correctWord!,
+        };
+      }
+      return {
+        id: ex.id,
+        kind: 'distinguish_case',
+        targetLetter: ex.targetLetter,
+        expectedCase: ex.expectedCase!,
+        selectedChar: ex.correctChar!,
+      };
+    }),
+  };
+
+  const oceanDay1 = getEnglishDayLesson('ocean', 1);
+  const oceanValidAnswer: OceanEnglishStructuredAnswer = {
+    mode: 'ocean_kg2_v1',
+    exercises: oceanDay1.exercises.map((ex): HoneyEnglishExerciseSubmission => {
+      if (ex.kind === 'match_uppercase_lowercase') {
+        return {
+          id: ex.id,
+          kind: 'match_uppercase_lowercase',
+          pairs: (ex.matchPairs ?? []).map((p) => ({
+            uppercase: p.uppercase,
+            lowercase: p.lowercase,
+          })),
+        };
+      }
+      if (ex.kind === 'pick_word_by_letter') {
+        return {
+          id: ex.id,
+          kind: 'pick_word_by_letter',
+          targetLetter: ex.targetLetter,
+          selectedWord: ex.correctWord!,
+        };
+      }
+      return {
+        id: ex.id,
+        kind: 'distinguish_case',
+        targetLetter: ex.targetLetter,
+        expectedCase: ex.expectedCase!,
+        selectedChar: ex.correctChar!,
+      };
+    }),
+  };
+
+  // Direct POST bypass attempt from train student (both legacy letter and valid structured payloads)
+  const trainAutoHandler = createTasksSubmitHandler({
+    verifyBearerToken: async () => makeStudentToken('4001', 'train'),
+    getAdminDb: () => fake.db as never,
+  });
+  for (const validPayload of [{ letter: 'A' }, honeyValidAnswer, oceanValidAnswer]) {
+    const trainBypassRes = await trainAutoHandler(
+      makeJsonReq('https://example.test/api/tasks-submit', {
+        day: 1,
+        subjectId: 'english',
+        answer: validPayload,
+      })
+    );
+    assert.equal(trainBypassRes.status, 400);
+    const trainBypassJson = (await trainBypassRes.json()) as Record<string, unknown>;
+    assert.equal(trainBypassJson.approved, false);
+    assert.equal(trainBypassJson.starsAwarded, 0);
+  }
+  assert.equal(fake.cols.get('students')?.get('4001')?.stars, 0);
+  assert.deepEqual(fake.cols.get('students')?.get('4001')?.badges, []);
+  assert.equal(fake.cols.get('submissions')?.has('4001_1_english'), false);
+
+  // Direct POST bypass attempt from fun student (with valid Day 1/Day 2 answers)
+  const funAutoHandler = createTasksSubmitHandler({
+    verifyBearerToken: async () => makeStudentToken('3001', 'fun'),
+    getAdminDb: () => fake.db as never,
+  });
+  for (const [attemptDay, validPayload] of [
+    [1, honeyValidAnswer],
+    [1, oceanValidAnswer],
+    [2, { letter: 'B' }],
+  ] as const) {
+    const funBypassRes = await funAutoHandler(
+      makeJsonReq('https://example.test/api/tasks-submit', {
+        day: attemptDay,
+        subjectId: 'english',
+        answer: validPayload,
+      })
+    );
+    assert.equal(funBypassRes.status, 400);
+    const funBypassJson = (await funBypassRes.json()) as Record<string, unknown>;
+    assert.equal(funBypassJson.approved, false);
+    assert.equal(funBypassJson.starsAwarded, 0);
+  }
+  assert.equal(fake.cols.get('students')?.get('3001')?.stars, 0);
+  assert.deepEqual(fake.cols.get('students')?.get('3001')?.badges, []);
+  assert.equal(fake.cols.get('submissions')?.has('3001_1_english'), false);
+  assert.equal(fake.cols.get('submissions')?.has('3001_2_english'), false);
+
+  // Defense-in-depth inside verifyAutoGradedAnswer itself
+  const trainVerify = verifyAutoGradedAnswer(
+    1,
+    'english',
+    honeyValidAnswer,
+    { classroomId: 'train' }
+  );
+  assert.equal(trainVerify.valid, false);
+  const funVerify = verifyAutoGradedAnswer(
+    1,
+    'english',
+    oceanValidAnswer,
+    { classroomId: 'fun' }
+  );
+  assert.equal(funVerify.valid, false);
+
+  // Honey KG1 and Ocean KG2 english auto-grading remain untouched
+  const honeyAutoHandler = createTasksSubmitHandler({
+    verifyBearerToken: async () => makeStudentToken('1001', 'honey'),
+    getAdminDb: () => fake.db as never,
+  });
+  const honeyOkRes = await honeyAutoHandler(
+    makeJsonReq('https://example.test/api/tasks-submit', {
+      day: 1,
+      subjectId: 'english',
+      answer: honeyValidAnswer,
+    })
+  );
+  assert.equal(honeyOkRes.status, 200);
+  const honeyOkJson = (await honeyOkRes.json()) as Record<string, unknown>;
+  assert.equal(honeyOkJson.approved, true);
+  assert.equal(honeyOkJson.starsAwarded, 2);
+
+  const oceanAutoHandler = createTasksSubmitHandler({
+    verifyBearerToken: async () => makeStudentToken('2001', 'ocean'),
+    getAdminDb: () => fake.db as never,
+  });
+  const oceanOkRes = await oceanAutoHandler(
+    makeJsonReq('https://example.test/api/tasks-submit', {
+      day: 1,
+      subjectId: 'english',
+      answer: oceanValidAnswer,
+    })
+  );
+  assert.equal(oceanOkRes.status, 200);
+  const oceanOkJson = (await oceanOkRes.json()) as Record<string, unknown>;
+  assert.equal(oceanOkJson.approved, true);
+  assert.equal(oceanOkJson.starsAwarded, 2);
+});
+
+test('9. computeClassroomReportSummary separates train/fun English Kubra manual stars from autoApprovedCount without affecting honey/ocean/other subjects', () => {
+  const trainStu = makeStudent('train', 1, { stars: 4 });
+  trainStu.days[1].english = { status: 'teacher_approved', awardedTier: 2 };
+  trainStu.days[2].english = { status: 'pending_review', awardedTier: 1 };
+  trainStu.days[1].math = { status: 'auto_approved', score: 100 };
+  trainStu.days[1].noor = { status: 'pending_review', awardedTier: 1 };
+
+  const funStu = makeStudent('fun', 1, { stars: 3 });
+  funStu.days[1].english = { status: 'pending_review', awardedTier: 1 };
+  funStu.days[1].quran = { status: 'teacher_approved', awardedTier: 2 };
+
+  const honeyStu = makeStudent('honey', 1, { stars: 5 });
+  honeyStu.days[1].english = { status: 'auto_approved', score: 100 };
+  honeyStu.days[1].math = { status: 'auto_approved', score: 100 };
+  honeyStu.days[1].noor = { status: 'pending_review', awardedTier: 1 };
+
+  const oceanStu = makeStudent('ocean', 1, { stars: 4 });
+  oceanStu.days[1].english = { status: 'auto_approved', score: 100 };
+  oceanStu.days[1].quran = { status: 'teacher_approved', awardedTier: 2 };
+
+  const trainReport = computeClassroomReportSummary('train', [trainStu, funStu, honeyStu, oceanStu], 1);
+  // English Day 1 (tier 2) + English Day 2 (tier 1) + Noor Day 1 (tier 1) => 3 submission stars, 1 approval star
+  assert.equal(trainReport.manualSubmissionStarsCount, 3);
+  assert.equal(trainReport.manualApprovalStarsCount, 1);
+  // Only math Day 1 is auto-approved
+  assert.equal(trainReport.autoApprovedCount, 1);
+
+  const funReport = computeClassroomReportSummary('fun', [trainStu, funStu, honeyStu, oceanStu], 1);
+  // English Day 1 (tier 1) + Quran Day 1 (tier 2) => 2 submission stars, 1 approval star
+  assert.equal(funReport.manualSubmissionStarsCount, 2);
+  assert.equal(funReport.manualApprovalStarsCount, 1);
+  assert.equal(funReport.autoApprovedCount, 0);
+
+  const honeyReport = computeClassroomReportSummary('honey', [trainStu, funStu, honeyStu, oceanStu], 1);
+  assert.equal(honeyReport.manualSubmissionStarsCount, 1);
+  assert.equal(honeyReport.manualApprovalStarsCount, 0);
+  assert.equal(honeyReport.autoApprovedCount, 2);
+
+  const oceanReport = computeClassroomReportSummary('ocean', [trainStu, funStu, honeyStu, oceanStu], 1);
+  assert.equal(oceanReport.manualSubmissionStarsCount, 1);
+  assert.equal(oceanReport.manualApprovalStarsCount, 1);
+  assert.equal(oceanReport.autoApprovedCount, 1);
+});
+
+test('10. English Kubra unseen review notifications render on ClassroomHomeView, deduplicate via seen stamps, and preserve Noor/Spelling notifications', () => {
+  // Mock window.localStorage cleanly for unit test
+  const memStore = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => memStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memStore.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memStore.delete(k);
+      },
+    },
+  };
+
+  try {
+    const trainStu = makeStudent('train', 3);
+    trainStu.days[3].english = {
+      status: 'teacher_approved',
+      reviewDecision: 'approve',
+      reviewedAt: '2026-12-19T03:00:00.000Z',
+      reviewedBy: 'أ. سارة الخلاقي',
+      teacherNote: 'ممتازة يا بطلة',
+    };
+    trainStu.days[2].noor = {
+      status: 'teacher_approved',
+      reviewDecision: 'approve',
+      reviewedAt: '2026-12-19T02:30:00.000Z',
+      reviewedBy: 'معلمة نور البيان',
+    };
+    trainStu.days[1].spelling = {
+      status: 'teacher_approved',
+      spellingEvaluation: 'mastered',
+      reviewedAt: '2026-12-19T02:00:00.000Z',
+    };
+
+    const seenMap = loadSeenEnglishKubraReviewsMap(trainStu.id);
+    const unseen = getUnseenEnglishKubraNotifications(trainStu, seenMap);
+    assert.equal(unseen.length, 1);
+    assert.equal(unseen[0].day, 3);
+    assert.equal(unseen[0].teacherNote, 'ممتازة يا بطلة');
+
+    // Honey/Ocean never receive English Kubra notifications
+    const honeyStu = makeStudent('honey', 1);
+    honeyStu.days[1].english = {
+      status: 'auto_approved',
+      reviewedAt: '2026-12-19T03:00:00.000Z',
+    };
+    assert.equal(getUnseenEnglishKubraNotifications(honeyStu, {}).length, 0);
+
+    // ClassroomHomeView displays English Kubra + Noor + Spelling notifications side-by-side
+    const homeWithNotif = renderToStaticMarkup(
+      React.createElement(ClassroomHomeView, {
+        student: trainStu,
+        academySettings: makeAcademySettings([1, 2, 3]),
+        academySettingsLoaded: true,
+        onUpdateAvatar: () => undefined,
+        onSelectDay: () => undefined,
+        onSubmitAutoTask: async () => {
+          throw new Error('unused');
+        },
+        onSubmitManualTask: async () => {
+          throw new Error('unused');
+        },
+        onUploadRecording: async () => {
+          throw new Error('unused');
+        },
+        onLogout: () => undefined,
+      })
+    );
+    assert.ok(homeWithNotif.includes('data-english-kubra-unseen-notifications="true"'));
+    assert.ok(homeWithNotif.includes('ممتازة يا بطلة'));
+    assert.ok(homeWithNotif.includes('data-noor-unseen-notifications="true"'));
+    assert.ok(homeWithNotif.includes('data-spelling-unseen-notifications="true"'));
+
+    // Marking notification seen prevents repeat notification while keeping Noor & Spelling unseen
+    const updatedSeen = markEnglishKubraReviewSeen(
+      trainStu.id,
+      3,
+      '2026-12-19T03:00:00.000Z'
+    );
+    assert.equal(getUnseenEnglishKubraNotifications(trainStu, updatedSeen).length, 0);
+    assert.equal(getUnseenNoorNotifications(trainStu, {}).length, 1);
+    assert.equal(getUnseenSpellingNotifications(trainStu, {}).length, 1);
+
+    const homeAfterSeen = renderToStaticMarkup(
+      React.createElement(ClassroomHomeView, {
+        student: trainStu,
+        academySettings: makeAcademySettings([1, 2, 3]),
+        academySettingsLoaded: true,
+        onUpdateAvatar: () => undefined,
+        onSelectDay: () => undefined,
+        onSubmitAutoTask: async () => {
+          throw new Error('unused');
+        },
+        onSubmitManualTask: async () => {
+          throw new Error('unused');
+        },
+        onUploadRecording: async () => {
+          throw new Error('unused');
+        },
+        onLogout: () => undefined,
+      })
+    );
+    assert.equal(
+      homeAfterSeen.includes('data-english-kubra-unseen-notifications="true"'),
+      false
+    );
+    assert.ok(homeAfterSeen.includes('data-noor-unseen-notifications="true"'));
+    assert.ok(homeAfterSeen.includes('data-spelling-unseen-notifications="true"'));
+
+    // Simulated page refresh / Firestore reload reads persisted seen state and still shows 0 duplicate notifications
+    const reloadedSeen = loadSeenEnglishKubraReviewsMap(trainStu.id);
+    assert.equal(getUnseenEnglishKubraNotifications(trainStu, reloadedSeen).length, 0);
+
+    // A subsequent newer teacher review (new reviewedAt) notifies again cleanly
+    trainStu.days[3].english.reviewedAt = '2026-12-19T04:00:00.000Z';
+    assert.equal(getUnseenEnglishKubraNotifications(trainStu, reloadedSeen).length, 1);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('11. EnglishKubraLessonView handles loadedmetadata-guarded single-file seeking and enforces day boundaries cleanly', () => {
+  const src = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/EnglishKubraLessonView.tsx'),
+    'utf8'
+  );
+  assert.ok(src.includes('waitForAudioMetadata'));
+  assert.ok(src.includes('pendingStartSeekRef'));
+  assert.ok(src.includes('el.readyState < 1'));
+  assert.ok(src.includes('audioSessionTokenRef'));
+  assert.ok(src.includes('el.currentTime >= audioSegment.endSec'));
+  assert.ok(src.includes('el.currentTime < audioSegment.startSec'));
+  assert.ok(src.includes('markEnglishKubraReviewSeen'));
+});

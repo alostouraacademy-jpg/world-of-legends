@@ -26,6 +26,7 @@ import {
   TaskProgress,
   TaskStatus,
 } from '../types/academy';
+import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 import { createEmptyDaysMap } from './authSessionService';
 import { getFirebaseAuth, getFirebaseDb } from './firebaseClient';
 
@@ -198,7 +199,11 @@ function mapSubmissionMetaSummary(
       ? 'kubra_v1'
       : undefined;
   const curriculumTrack =
-    meta.curriculumTrack === 'noor_kubra' ? 'noor_kubra' : undefined;
+    meta.curriculumTrack === 'noor_kubra'
+      ? 'noor_kubra'
+      : meta.curriculumTrack === 'english_kubra'
+      ? 'english_kubra'
+      : undefined;
   const lessonTitle =
     typeof meta.lessonTitle === 'string' && meta.lessonTitle.trim()
       ? meta.lessonTitle.trim()
@@ -850,7 +855,7 @@ export function createStudentFirestoreService(deps: StudentFirestoreDeps = {}) {
       uid: string;
       studentId: string;
       day: number;
-      subjectId: 'quran' | 'noor' | 'spelling';
+      subjectId: 'quran' | 'noor' | 'spelling' | 'english';
       expectedSha256: string;
     }): Promise<CloudRecordingSummary | null> {
       const { uid, studentId, day, subjectId, expectedSha256 } = params;
@@ -1159,6 +1164,124 @@ export function getUnseenNoorNotifications(
       reviewedBy: task.reviewedBy,
       teacherNote: task.teacherNote,
       isThreeWay: Boolean(task.spellingEvaluation),
+    });
+  }
+  return list.sort((a, b) => b.day - a.day);
+}
+
+export interface EnglishKubraStudentNotification {
+  day: number;
+  status: TaskStatus;
+  reviewDecision?: TaskProgress['reviewDecision'];
+  reviewedAt: string;
+  reviewedBy?: string;
+  teacherNote?: string;
+}
+
+const ENGLISH_KUBRA_SEEN_PREFIX = 'wol_english_kubra_review_seen_v1_';
+
+export function getEnglishKubraReviewStamp(
+  task: TaskProgress | undefined
+): string | null {
+  if (!task) return null;
+  const hasReview =
+    task.reviewDecision === 'approve' ||
+    task.reviewDecision === 'return_for_review' ||
+    task.status === 'teacher_approved' ||
+    task.status === 'needs_practice' ||
+    task.status === 're_record_requested';
+  if (!hasReview) return null;
+
+  const stamp =
+    task.reviewedAt ||
+    task.updatedAt ||
+    (task.reviewHistory && task.reviewHistory.length > 0
+      ? task.reviewHistory[task.reviewHistory.length - 1]?.reviewedAt
+      : undefined);
+  return typeof stamp === 'string' && stamp.trim() ? stamp.trim() : null;
+}
+
+export function loadSeenEnglishKubraReviewsMap(
+  studentId: string
+): Record<number, string> {
+  const result: Record<number, string> = {};
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      const raw = window.localStorage.getItem(
+        `${ENGLISH_KUBRA_SEEN_PREFIX}${studentId}`
+      );
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          for (const [k, v] of Object.entries(parsed)) {
+            const dayNum = Number(k);
+            if (
+              Number.isInteger(dayNum) &&
+              dayNum >= 1 &&
+              dayNum <= 10 &&
+              typeof v === 'string' &&
+              v.trim()
+            ) {
+              result[dayNum] = v.trim();
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore storage parsing errors safely
+    }
+  }
+  return result;
+}
+
+export function markEnglishKubraReviewSeen(
+  studentId: string,
+  day: number,
+  reviewedAt: string
+): Record<number, string> {
+  const clean = typeof reviewedAt === 'string' ? reviewedAt.trim() : '';
+  const existing = loadSeenEnglishKubraReviewsMap(studentId);
+  if (!clean || !Number.isInteger(day) || day < 1 || day > 10) {
+    return existing;
+  }
+  if (existing[day] === clean) {
+    return existing;
+  }
+  const next = { ...existing, [day]: clean };
+  if (typeof window !== 'undefined' && 'localStorage' in window) {
+    try {
+      window.localStorage.setItem(
+        `${ENGLISH_KUBRA_SEEN_PREFIX}${studentId}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore storage quota issues safely
+    }
+  }
+  return next;
+}
+
+export function getUnseenEnglishKubraNotifications(
+  student: StudentRecord,
+  seenByDay: Record<number, string>
+): EnglishKubraStudentNotification[] {
+  if (!isEnglishKubraClassroom(student.classroomId)) {
+    return [];
+  }
+  const list: EnglishKubraStudentNotification[] = [];
+  for (let d = 1; d <= 10; d++) {
+    const task = student.days[d]?.english;
+    const stamp = getEnglishKubraReviewStamp(task);
+    if (!task || !stamp) continue;
+    if (seenByDay[d] === stamp) continue;
+
+    list.push({
+      day: d,
+      status: task.status,
+      reviewDecision: task.reviewDecision,
+      reviewedAt: stamp,
+      reviewedBy: task.reviewedBy,
+      teacherNote: task.teacherNote,
     });
   }
   return list.sort((a, b) => b.day - a.day);

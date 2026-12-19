@@ -13,6 +13,7 @@ import {
   type AutoGradedSubjectId,
 } from './_shared/curriculumKey';
 import { assertAcademyDayOpen } from './_shared/academyAccess';
+import { isEnglishKubraClassroom } from './_shared/englishKubra';
 
 const FORBIDDEN_CLIENT_FIELDS = [
   'score',
@@ -165,6 +166,15 @@ export function createTasksSubmitHandler(deps: TasksSubmitDeps = {}) {
   if (subjectId === 'spelling') {
     return jsonResponse(req, 400, {
       error: 'مهام التهجي التفاعلية غير مفعلة في هذه المرحلة.',
+    });
+  }
+
+  if (subjectId === 'english' && isEnglishKubraClassroom(classroomId)) {
+    return jsonResponse(req, 400, {
+      approved: false,
+      starsAwarded: 0,
+      error:
+        'مادة الإنجليزية في صفّي القطار ومملكة المرح (منهج English كبرى) تتطلب التسجيل الصوتي والمراجعة اليدوية ولا تقبل التصحيح التلقائي.',
     });
   }
 

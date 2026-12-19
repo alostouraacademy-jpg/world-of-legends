@@ -150,7 +150,7 @@ export const StudentDesignPreview: React.FC<StudentDesignPreviewProps> = ({
   };
 
   const handlePreviewSubmitManualTask = async (
-    _subjectId: 'noor' | 'quran' | 'spelling',
+    _subjectId: 'noor' | 'quran' | 'spelling' | 'english',
     _submission: ManualTaskSubmitRequest['submission'],
     _dayOverride?: number
   ): Promise<ManualTaskSubmitResponse> => {

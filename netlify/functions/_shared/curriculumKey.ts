@@ -7,6 +7,8 @@
  * - NEVER import this module inside `src/` or any browser bundle.
  */
 
+import { isEnglishKubraClassroom } from './englishKubra';
+
 export type AutoGradedSubjectId = 'english' | 'math';
 export type ManualSubjectId = 'noor' | 'quran';
 
@@ -2536,6 +2538,13 @@ export function verifyAutoGradedAnswer(
   const answerObj = rawAnswer as Record<string, unknown>;
 
   if (subjectId === 'english') {
+    if (options?.classroomId && isEnglishKubraClassroom(options.classroomId)) {
+      return {
+        valid: false,
+        error:
+          'مادة الإنجليزية في صفّي القطار ومملكة المرح (منهج English كبرى) تتطلب التسجيل الصوتي والمراجعة اليدوية ولا تقبل التصحيح التلقائي.',
+      };
+    }
     if (options?.classroomId === 'honey') {
       return verifyHoneyEnglishAnswer(day, answerObj);
     }
@@ -2814,7 +2823,7 @@ export function validateSavedRecordingMeta(params: {
   expectedAuthUid: string;
   expectedClassroomId: string;
   expectedDay: number;
-  expectedSubjectId: 'quran' | 'noor' | 'spelling';
+  expectedSubjectId: 'quran' | 'noor' | 'spelling' | 'english';
 }): SavedQuranRecordingCheckResult {
   const {
     submissionDocExists,
@@ -2831,12 +2840,16 @@ export function validateSavedRecordingMeta(params: {
       ? 'مادة التهجي'
       : expectedSubjectId === 'noor'
       ? 'مادة نور البيان'
+      : expectedSubjectId === 'english'
+      ? 'مادة الإنجليزية'
       : 'مادة القرآن الكريم';
   const missingMsg =
     expectedSubjectId === 'spelling'
       ? 'يجب تسجيل قراءة درس التهجي ورفعها بنجاح قبل إرسالها للمعلمة.'
       : expectedSubjectId === 'noor'
       ? 'يجب تسجيل قراءة درس نور البيان ورفعها بنجاح قبل إرسالها للمعلمة.'
+      : expectedSubjectId === 'english'
+      ? 'يجب تسجيل قراءة كلمات English كبرى ورفعها بنجاح قبل إرسالها للمعلمة.'
       : 'يجب تسجيل تلاوة الآية ورفعها وحفظها في السحابة أولًا قبل إرسال واجب القرآن للمعلمة.';
 
   if (!submissionDocExists || !submissionData) {

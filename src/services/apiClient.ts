@@ -127,6 +127,14 @@ export type ManualTaskSubmitRequest =
       submission: {
         confirmedComplete: true;
       };
+    }
+  | {
+      day: number;
+      subjectId: 'english';
+      submission: {
+        confirmedComplete: true;
+        mode: 'kubra_v1';
+      };
     };
 
 export interface ManualTaskSubmitResponse {
@@ -163,6 +171,13 @@ export type TaskReviewRequest =
       subjectId: 'spelling';
       decision: SpellingReviewDecision;
       teacherNote?: string;
+    }
+  | {
+      studentId: string;
+      day: number;
+      subjectId: 'english';
+      decision: 'approve' | 'return_for_review';
+      teacherNote?: string;
     };
 
 export interface TaskReviewResponse {
@@ -184,7 +199,7 @@ export interface TaskReviewResponse {
 export interface RecordingUploadRequest {
   file: Blob;
   day: number;
-  subjectId: 'quran' | 'noor' | 'spelling';
+  subjectId: 'quran' | 'noor' | 'spelling' | 'english';
   durationSec: number;
   studentId?: string;
   classroomId?: ClassroomId;
@@ -217,7 +232,7 @@ export interface RecordingUploadResponse {
 export interface RecordingSignedUrlRequest {
   studentId?: string;
   day: number;
-  subjectId: 'quran' | 'noor' | 'spelling';
+  subjectId: 'quran' | 'noor' | 'spelling' | 'english';
   attemptNumber?: number;
   expiresInSeconds?: number;
 }

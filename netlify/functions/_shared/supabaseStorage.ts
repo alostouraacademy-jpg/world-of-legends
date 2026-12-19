@@ -27,7 +27,7 @@ export const ALLOWED_AUDIO_MIME_TYPES = new Set<string>([
   'audio/ogg',
 ]);
 
-export type RecordingSubjectId = 'quran' | 'noor' | 'spelling';
+export type RecordingSubjectId = 'quran' | 'noor' | 'spelling' | 'english';
 
 export interface SupabaseStorageConfig {
   supabaseUrl: string;

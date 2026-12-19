@@ -15,6 +15,7 @@ import {
   SupabaseStorageError,
   type RecordingSubjectId,
 } from './_shared/supabaseStorage';
+import { isEnglishKubraDay } from './_shared/englishKubra';
 
 const MIN_PLAYBACK_TTL_SECONDS = 60;
 const MAX_PLAYBACK_TTL_SECONDS = 120;
@@ -173,9 +174,15 @@ export function createRecordingsSignedUrlHandler(
   }
 
   const subjectId = body.subjectId;
-  if (subjectId !== 'quran' && subjectId !== 'noor' && subjectId !== 'spelling') {
+  if (
+    subjectId !== 'quran' &&
+    subjectId !== 'noor' &&
+    subjectId !== 'spelling' &&
+    subjectId !== 'english'
+  ) {
     return jsonResponse(req, 400, {
-      error: 'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي فقط.',
+      error:
+        'التسجيل الصوتي متاح لمواد القرآن الكريم ونور البيان والتهجي ومنهج English كبرى فقط.',
     });
   }
   const typedSubjectId = subjectId as RecordingSubjectId;
@@ -325,6 +332,13 @@ export function createRecordingsSignedUrlHandler(
         error: 'غير مصرح: هذا الفصل غير مسند إلى المعلمة.',
       });
     }
+  }
+
+  if (typedSubjectId === 'english' && !isEnglishKubraDay(classroomId, day)) {
+    return jsonResponse(req, 400, {
+      error:
+        'الاستماع إلى التسجيلات الصوتية في الإنجليزية متاح فقط لمنهج English كبرى في صفّي القطار ومملكة المرح.',
+    });
   }
 
   const subSnap = await subRef.get();

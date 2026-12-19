@@ -38,6 +38,7 @@ import {
   toArabicDigits,
 } from '../data/academyData';
 import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
+import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 import {
   apiClient,
   type CreateStudentRequest,
@@ -1832,11 +1833,15 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                   </div>
                 </div>
 
-                {!isManualReviewSubject ? (
+                {subjectFilter === 'english' ? (
+                  <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs font-medium">
+                    مادة <strong>الإنجليزية</strong>: فصلا <strong>العسل (KG1)</strong> و<strong>المحيط (KG2)</strong> يُصححان تلقائيًا، بينما يعتمد فصلا <strong>القطار</strong> و<strong>مملكة المرح</strong> (منهج English كبرى) على التسجيل الصوتي والمراجعة اليدوية (+١ نجمة تسليم، +١ نجمة اعتماد ووسام «نجم الإنجليزية»).
+                  </div>
+                ) : !isManualReviewSubject ? (
                   <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-medium">
                     مادة <strong>{SUBJECTS[subjectFilter].name}</strong> تُصحح
                     تلقائيًا عبر الخادم ولا تقبل المراجعة أو الاعتماد اليدوي.
-                    للمراجعة الإشرافية، اختر القرآن الكريم أو نور البيان أو التهجي.
+                    للمراجعة الإشرافية، اختر القرآن الكريم أو نور البيان أو التهجي أو الإنجليزية (لصفّي القطار ومملكة المرح).
                   </div>
                 ) : isSpellingSubject ? (
                   <div className="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200 text-rose-950 text-xs font-medium">
@@ -1909,6 +1914,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                               masteredBusy ||
                               needsPracticeBusy ||
                               reRecordBusy;
+                            const rowIsManualReview =
+                              isManualReviewSubject ||
+                              (subjectFilter === 'english' &&
+                                isEnglishKubraClassroom(s.classroomId));
                             const rowUsesThreeWay = usesThreeWayEvaluation(
                               subjectFilter,
                               s.classroomId,
@@ -1984,7 +1993,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         المحاولات: {toArabicDigits(rowAttempts.length)}
                                       </div>
                                     )}
-                                  {isManualReviewSubject &&
+                                  {rowIsManualReview &&
                                     !isSpellingSubject &&
                                     typeof task.awardedTier === 'number' &&
                                     task.awardedTier > 0 && (
@@ -1994,7 +2003,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                           : 'نجمة تسليم فقط'}
                                       </div>
                                     )}
-                                  {!isManualReviewSubject &&
+                                  {!rowIsManualReview &&
                                     typeof task.score === 'number' && (
                                       <div className="text-[11px] text-slate-500 tabular-nums">
                                         الدرجة: {toArabicDigits(task.score)}٪
@@ -2008,7 +2017,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                   )}
                                 </td>
                                 <td className="py-3 px-4 align-top space-y-1.5 min-w-[230px]">
-                                  {isManualReviewSubject &&
+                                  {rowIsManualReview &&
                                     task.recording?.hasRecording && (
                                       <div className="space-y-1">
                                         <div className="flex flex-wrap items-center gap-2">
@@ -2103,7 +2112,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         })}
                                       </div>
                                     )}
-                                  {isManualReviewSubject ? (
+                                  {rowIsManualReview ? (
                                     <input
                                       type="text"
                                       maxLength={300}
@@ -2128,7 +2137,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                   )}
                                 </td>
                                 <td className="py-3 px-4 align-top">
-                                  {!isManualReviewSubject ? (
+                                  {!rowIsManualReview ? (
                                     <span className="text-xs font-semibold text-slate-500">
                                       تصحيح تلقائي
                                     </span>
@@ -2536,10 +2545,10 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                 <div className="p-4 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 leading-relaxed">
                   <strong>توضيح احتساب النجوم في التقارير:</strong> تُحسب{' '}
                   <strong>نجمة التسليم (+١)</strong> عند إرسال الطالب واجب
-                  القرآن أو نور البيان لأول مرة، ولا تُعد اعتمادًا للإتقان. أما{' '}
+                  القرآن أو نور البيان أو English كبرى (القطار ومملكة المرح) لأول مرة، ولا تُعد اعتمادًا للإتقان. أما{' '}
                   <strong>نجمة الاعتماد (+١ إضافية)</strong> فتُمنح مرة واحدة
                   فقط عند اعتماد المعلمة أو المشرفة. بينما واجبات الإنجليزية
-                  والحساب تُمنح <strong>(+٢ نجمة)</strong> تلقائيًا عند الإجابة
+                  في العسل والمحيط والحساب تُمنح <strong>(+٢ نجمة)</strong> تلقائيًا عند الإجابة
                   الصحيحة.
                 </div>
 

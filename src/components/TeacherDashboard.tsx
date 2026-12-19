@@ -21,6 +21,7 @@ import {
   toArabicDigits,
 } from '../data/academyData';
 import { usesThreeWayEvaluation } from '../data/noorYoungLearnersDay1';
+import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 import {
   type CloudPlaybackState,
   formatRecordingSizeMb,
@@ -131,6 +132,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     activeSubject === 'quran' ||
     activeSubject === 'noor' ||
     activeSubject === 'spelling';
+  const isEnglishKubraTeacherView =
+    activeSubject === 'english' &&
+    teacher.classrooms.some((c) => isEnglishKubraClassroom(c));
+  const showManualReviewHeader =
+    isManualReviewSubject || isEnglishKubraTeacherView;
 
   useEffect(() => {
     const unsubscribe = recordingService.subscribePlaybackState((next) => {
@@ -402,7 +408,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 <div className="text-xs font-semibold text-slate-500">
                   {isSpellingSubject
                     ? 'تدريب / إعادة تسجيل'
-                    : isManualReviewSubject
+                    : showManualReviewHeader
                     ? 'تسجيلات صوتية مرفوعة'
                     : 'لم يبدأ بعد'}
                 </div>
@@ -410,7 +416,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                   {toArabicDigits(
                     isSpellingSubject
                       ? stats.needsAttention
-                      : isManualReviewSubject
+                      : showManualReviewHeader
                       ? stats.recordingsCount
                       : stats.notStarted
                   )}
@@ -419,7 +425,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             </div>
 
             {/* Subject Scope Notice */}
-            {!isManualReviewSubject ? (
+            {!showManualReviewHeader ? (
               <div className="p-4 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs sm:text-sm font-medium">
                 مادة <strong>{SUBJECTS[activeSubject].name}</strong> تُصحح وتُعتمد
                 تلقائيًا عبر الخادم عند إجابة الطالب؛ تُعرض هنا للمتابعة فقط ولا
@@ -440,6 +446,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 {activeSubject === 'noor' && selectedDay === 1 && (
                   <div className="text-amber-900 font-semibold">
                     ملاحظة اليوم الأول (نور البيان): يدعم فصلا العسل (KG1) والمحيط (KG2) التقييم الثلاثي (متقن / يحتاج تدريبًا / إعادة التسجيل) مع حفظ جميع التسجيلات السابقة وتطبيق نظام نجوم نور البيان (+١ تسليم و+١ اعتماد).
+                  </div>
+                )}
+                {isEnglishKubraTeacherView && (
+                  <div className="text-indigo-900 font-semibold">
+                    منهج English كبرى (القطار ومملكة المرح): يعتمد على التسجيل الصوتي ومراجعة المعلمة اليدوية (+١ نجمة تسليم، +١ نجمة اعتماد ووسام «نجم الإنجليزية»).
                   </div>
                 )}
               </div>
@@ -614,6 +625,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               masteredBusy ||
                               needsPracticeBusy ||
                               reRecordBusy;
+                            const rowIsManualReview =
+                              isManualReviewSubject ||
+                              (activeSubject === 'english' &&
+                                isEnglishKubraClassroom(s.classroomId));
                             const rowUsesThreeWay = usesThreeWayEvaluation(
                               activeSubject,
                               s.classroomId,
@@ -687,7 +702,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       عدد المحاولات: {toArabicDigits(rowAttempts.length)}
                                     </div>
                                   )}
-                                  {isManualReviewSubject &&
+                                  {rowIsManualReview &&
                                     !isSpellingSubject &&
                                     typeof task.awardedTier === 'number' &&
                                     task.awardedTier > 0 && (
@@ -697,7 +712,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                           : 'نجمة تسليم بانتظار الاعتماد'}
                                       </div>
                                     )}
-                                  {!isManualReviewSubject &&
+                                  {!rowIsManualReview &&
                                     typeof task.score === 'number' && (
                                       <div className="text-xs text-slate-500 tabular-nums">
                                         النتيجة: {toArabicDigits(task.score)}٪
@@ -711,7 +726,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                   )}
                                 </td>
                                 <td className="py-3.5 px-4 align-top space-y-2 min-w-[250px]">
-                                  {isManualReviewSubject &&
+                                  {rowIsManualReview &&
                                     !isSpellingSubject &&
                                     task.submissionMeta?.recitationMode && (
                                       <div className="text-xs text-slate-600">
@@ -728,7 +743,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       </div>
                                     )}
 
-                                  {isManualReviewSubject &&
+                                  {rowIsManualReview &&
                                     task.recording?.hasRecording && (
                                       <div className="space-y-1">
                                         <div className="flex flex-wrap items-center gap-2">
@@ -827,7 +842,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                       </div>
                                     )}
 
-                                  {isManualReviewSubject ? (
+                                  {rowIsManualReview ? (
                                     <input
                                       type="text"
                                       maxLength={300}
@@ -852,7 +867,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                                   )}
                                 </td>
                                 <td className="py-3.5 px-4 align-top">
-                                  {!isManualReviewSubject ? (
+                                  {!rowIsManualReview ? (
                                     <span className="text-xs font-semibold text-slate-500">
                                       تصحيح تلقائي
                                     </span>
