@@ -824,6 +824,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
       primaryColor={theme.primaryColor}
       accentColor={theme.accentColor}
       classroomNameAr={theme.nameAr}
+      resetScrollKey={`${lesson.day}-${stageIndex}`}
       onClose={onClose}
     >
       {!isAllowedClassroom ? (
@@ -1116,16 +1117,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                   className="space-y-5"
                   data-noor-kubra-stage="record"
                 >
-                  {/* Identical Word Board during recording */}
-                  <NoorKubraWordsBoard
-                    lesson={lesson}
-                    cardBorderClass={theme.cardBorderClass}
-                    cardSurfaceClass={theme.cardSurfaceClass}
-                    badgeClass={theme.badgeClass}
-                    stageTag="record"
-                  />
-
-                  {/* Large Child-Friendly Recording Controls */}
+                  {/* Large Child-Friendly Recording Controls (placed above the word board for immediate top access on mobile) */}
                   <div
                     data-noor-kubra-recorder="true"
                     className={`rounded-3xl border-2 ${theme.cardBorderClass} bg-white p-5 sm:p-6 shadow-sm space-y-4`}
@@ -1341,6 +1333,15 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Identical Word Board during recording */}
+                  <NoorKubraWordsBoard
+                    lesson={lesson}
+                    cardBorderClass={theme.cardBorderClass}
+                    cardSurfaceClass={theme.cardSurfaceClass}
+                    badgeClass={theme.badgeClass}
+                    stageTag="record"
+                  />
                 </div>
               )}
             </>

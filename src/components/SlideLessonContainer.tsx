@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ChevronRight, ChevronLeft, X, Sparkles, CheckCircle2 } from 'lucide-react';
 
 export interface SlideLessonContainerProps {
@@ -15,6 +15,7 @@ export interface SlideLessonContainerProps {
   accentColor: string;
   classroomNameAr: string;
   onClose: () => void;
+  resetScrollKey?: string | number;
   children: React.ReactNode;
 }
 
@@ -32,33 +33,42 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
   accentColor,
   classroomNameAr,
   onClose,
+  resetScrollKey,
   children,
 }) => {
   const progressPercent = Math.round(((currentSlideIndex + 1) / totalSlides) * 100);
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = contentScrollRef.current;
+    if (el) {
+      el.scrollTop = 0;
+    }
+  }, [currentSlideIndex, resetScrollKey]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/80 backdrop-blur-md p-2 sm:p-4 md:p-6 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/80 backdrop-blur-md p-2 sm:p-4 md:p-6 overflow-hidden overscroll-contain supports-[height:100dvh]:h-dvh supports-[height:100dvh]:max-h-dvh">
       {/* Main Container Card */}
-      <div className="flex flex-col flex-1 max-w-5xl w-full mx-auto bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 max-w-5xl w-full mx-auto bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
         
         {/* Header Bar */}
         <div
-          className="px-6 py-4 flex items-center justify-between text-white shadow-md relative"
+          className="shrink-0 px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-between gap-2 text-white shadow-md relative"
           style={{ background: `linear-gradient(135deg, ${primaryColor}, ${accentColor})` }}
         >
-          <div className="flex items-center gap-3">
-            <span className="px-3 py-1 bg-white/20 backdrop-blur-sm rounded-full text-xs font-bold tracking-wide">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="shrink-0 px-2.5 sm:px-3 py-1 bg-white/20 backdrop-blur-sm rounded-full text-[11px] sm:text-xs font-bold tracking-wide">
               {classroomNameAr}
             </span>
-            <div>
-              <h2 className="text-lg sm:text-xl font-black">{titleAr}</h2>
-              <p className="text-xs sm:text-sm text-white/95 font-medium">{subtitleAr}</p>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-xl font-black leading-snug">{titleAr}</h2>
+              <p className="text-xs sm:text-sm text-white/95 font-medium leading-snug">{subtitleAr}</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors cursor-pointer"
+            className="shrink-0 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors cursor-pointer"
             title="إغلاق"
             aria-label="إغلاق الدرس"
           >
@@ -67,7 +77,7 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
         </div>
 
         {/* Progress Bar & Slide Indicator */}
-        <div className="bg-slate-50 px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="shrink-0 bg-slate-50 px-4 py-2.5 sm:px-6 sm:py-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-500 animate-pulse" />
             <span className="text-sm font-bold text-slate-700">
@@ -90,19 +100,23 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
           </span>
         </div>
 
-        {/* Content Viewport */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-8 flex flex-col items-center justify-center bg-gradient-to-b from-slate-50/50 to-white">
-          <div className="w-full max-w-3xl mx-auto flex flex-col items-center justify-center">
+        {/* Content Viewport: justify-start + child my-auto safely centers short slides without clipping tall content above scrollTop=0 */}
+        <div
+          ref={contentScrollRef}
+          data-slide-scroll-viewport="true"
+          className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain p-3 sm:p-8 flex flex-col items-center justify-start bg-gradient-to-b from-slate-50/50 to-white"
+        >
+          <div className="w-full max-w-3xl mx-auto shrink-0 my-auto pb-2 flex flex-col items-center">
             {children}
           </div>
         </div>
 
         {/* Bottom Navigation Footer */}
-        <div className="px-6 py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-between">
+        <div className="shrink-0 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 bg-slate-100 border-t border-slate-200 flex items-center justify-between gap-2">
           <button
             onClick={onPrev}
             disabled={!canPrev}
-            className={`px-5 py-2.5 rounded-2xl font-bold flex items-center gap-2 transition-all ${
+            className={`px-4 sm:px-5 py-2.5 rounded-2xl font-bold flex items-center gap-2 transition-all ${
               canPrev
                 ? 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 shadow-sm cursor-pointer'
                 : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-60'
@@ -119,7 +133,7 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
           <button
             onClick={onNext}
             disabled={!canNext}
-            className={`px-6 py-2.5 rounded-2xl font-bold flex items-center gap-2 transition-all shadow-md ${
+            className={`px-5 sm:px-6 py-2.5 rounded-2xl font-bold flex items-center gap-2 transition-all shadow-md ${
               canNext
                 ? 'text-white cursor-pointer hover:opacity-95 scale-105'
                 : 'bg-slate-300 text-slate-500 cursor-not-allowed opacity-60'
