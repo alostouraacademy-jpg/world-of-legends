@@ -164,20 +164,20 @@ export interface YoungLearnersMathLessonViewProps
   onClose: () => void;
   onSubmitAutoTask?: (
     subjectId: 'english' | 'math',
-    answer: MathAutoAnswerPayload
+    answer: MathAutoAnswerPayload,
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
 }
 
 function getStatusLabel(status?: string): string {
   switch (status) {
     case 'auto_approved':
-      return 'مكتمل تلقائيًا';
     case 'teacher_approved':
-      return 'معتمد من المعلمة';
+      return 'معتمد';
     case 'pending_review':
-      return 'قيد المراجعة';
+      return 'بانتظار المعلمة';
     default:
-      return 'متاح للتعلّم';
+      return 'لم يبدأ';
   }
 }
 
@@ -314,19 +314,20 @@ export const YoungLearnersMathLessonView: React.FC<
     1,
     Math.min(10, Math.round(explicitDayIndex ?? (student.currentDay || 1)))
   );
+  const [activeDay, setActiveDay] = useState<number>(dayIndex);
   const gateMode = getAcademyDayAccessMode(gateProps);
-  const isDayAllowed = isAcademyDayAccessAllowed(dayIndex, gateProps);
+  const isDayAllowed = isAcademyDayAccessAllowed(activeDay, gateProps);
 
   const curriculum = useMemo(
     () => getMathCurriculumForClassroom(resolvedClassroomId),
     [resolvedClassroomId]
   );
   const lesson = useMemo(
-    () => getMathDayLesson(resolvedClassroomId, dayIndex),
-    [resolvedClassroomId, dayIndex]
+    () => getMathDayLesson(resolvedClassroomId, activeDay),
+    [resolvedClassroomId, activeDay]
   );
 
-  const dayProgress = student.days[dayIndex];
+  const dayProgress = student.days[activeDay];
   const mathTask = dayProgress?.math ?? { status: 'not_started' };
   const isAlreadyApproved =
     mathTask.status === 'auto_approved' ||
@@ -336,7 +337,6 @@ export const YoungLearnersMathLessonView: React.FC<
   const traceTargetNumber =
     lesson.writingPractice.targetNumber ?? lesson.targetNumber ?? 1;
 
-  const [activeDay, setActiveDay] = useState<number>(dayIndex);
   const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
 
   const [tracedNumbers, setTracedNumbers] = useState<Record<number, boolean>>({});
@@ -364,6 +364,9 @@ export const YoungLearnersMathLessonView: React.FC<
 
   useEffect(() => {
     setActiveDay(dayIndex);
+  }, [dayIndex, resolvedClassroomId]);
+
+  useEffect(() => {
     setCurrentSlideIndex(0);
     setTracedNumbers({});
     setCountedTokens([]);
@@ -373,7 +376,7 @@ export const YoungLearnersMathLessonView: React.FC<
     setPrevNextAnswers({});
     setSubmitError(null);
     setSubmitResult(null);
-  }, [dayIndex, resolvedClassroomId]);
+  }, [activeDay, resolvedClassroomId]);
 
   const hasPlayedMathIntroRef = useRef(false);
 
@@ -569,18 +572,25 @@ export const YoungLearnersMathLessonView: React.FC<
     submitInFlightRef.current = true;
     setIsSubmitting(true);
     try {
-      const res = await onSubmitAutoTask('math', {
-        mode: 'young_math_v1',
-        exercises,
-      });
+      const res = await onSubmitAutoTask(
+        'math',
+        {
+          mode: 'young_math_v1',
+          exercises,
+        },
+        activeDay
+      );
+      const isAuthoritativelyApproved =
+        res.approved === true &&
+        (res.status === 'auto_approved' || res.status === 'teacher_approved');
       setSubmitResult({
-        ok: res.approved,
-        starsAwarded: res.starsAwarded,
+        ok: isAuthoritativelyApproved,
+        starsAwarded: isAuthoritativelyApproved ? res.starsAwarded : 0,
         message: res.feedback,
       });
       audioService.playCatalogClip(
-        res.approved ? 'complete_activity' : 'try_again',
-        res.approved ? undefined : { dedupeWindowMs: 2500 }
+        isAuthoritativelyApproved ? 'complete_activity' : 'try_again',
+        isAuthoritativelyApproved ? undefined : { dedupeWindowMs: 2500 }
       );
     } catch (err) {
       setSubmitError(
@@ -620,6 +630,60 @@ export const YoungLearnersMathLessonView: React.FC<
     );
   };
 
+  const daySelectorStrip = (
+    <div
+      role="navigation"
+      aria-label="أيام منهج عالم الأرقام"
+      data-testid="young-math-day-selector"
+      className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+    >
+      {Array.from({ length: curriculum.totalDays }, (_, i) => i + 1).map(
+        (d) => {
+          const dLesson = getMathDayLesson(resolvedClassroomId, d);
+          const isSelected = d === activeDay;
+          const isDayOpen = isAcademyDayAccessAllowed(d, gateProps);
+          const dStatus = student.days[d]?.math?.status;
+          const done =
+            dStatus === 'auto_approved' || dStatus === 'teacher_approved';
+          const label = dLesson.isSkillsPracticeDay
+            ? `مهارات ${toArabicDigits(d)}`
+            : `الرقم ${dLesson.targetArabic ?? toArabicDigits(d)}`;
+
+          return (
+            <button
+              key={d}
+              type="button"
+              disabled={isSubmitting || !isDayOpen}
+              aria-disabled={!isDayOpen}
+              data-math-day={d}
+              data-day-locked={!isDayOpen ? 'true' : 'false'}
+              onClick={() => {
+                if (isSubmitting || !isDayOpen) return;
+                setActiveDay(d);
+                void onSelectDay(d);
+              }}
+              className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
+                !isDayOpen
+                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+                  : isSelected
+                  ? `${theme.dayBtnSelected} cursor-pointer`
+                  : done
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
+                  : `${theme.dayBtnIdle} cursor-pointer`
+              }`}
+            >
+              {!isDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
+              <span>
+                اليوم {toArabicDigits(d)}: {label}
+                {done ? ' ✓' : ''}
+              </span>
+            </button>
+          );
+        }
+      )}
+    </div>
+  );
+
   return (
     <div
       dir="rtl"
@@ -655,71 +719,25 @@ export const YoungLearnersMathLessonView: React.FC<
       </header>
 
       <main className="max-w-5xl mx-auto w-full px-4 sm:px-6 py-4 space-y-4 flex-1 flex flex-col">
-        {/* 10-Day Selector Strip */}
-        <section
-          aria-label="أيام منهج عالم الأرقام"
-          className={`${theme.cardBg} rounded-3xl p-3 sm:p-4 border ${theme.cardBorder} shadow-xs shrink-0`}
-        >
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {Array.from({ length: curriculum.totalDays }, (_, i) => i + 1).map(
-              (d) => {
-                const dLesson = getMathDayLesson(resolvedClassroomId, d);
-                const isSelected = d === activeDay;
-                const isDayOpen = isAcademyDayAccessAllowed(d, gateProps);
-                const dStatus = student.days[d]?.math?.status;
-                const done =
-                  dStatus === 'auto_approved' || dStatus === 'teacher_approved';
-                const label = dLesson.isSkillsPracticeDay
-                  ? `مهارات ${toArabicDigits(d)}`
-                  : `الرقم ${dLesson.targetArabic ?? toArabicDigits(d)}`;
-
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    disabled={isSubmitting || !isDayOpen}
-                    aria-disabled={!isDayOpen}
-                    data-math-day={d}
-                    data-day-locked={!isDayOpen ? 'true' : 'false'}
-                    onClick={() => {
-                      if (isSubmitting || !isDayOpen) return;
-                      setActiveDay(d);
-                      void onSelectDay(d);
-                    }}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-2xl border text-xs sm:text-sm font-extrabold whitespace-nowrap shrink-0 transition-colors tabular-nums inline-flex items-center gap-1.5 ${
-                      !isDayOpen
-                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-75'
-                        : isSelected
-                        ? `${theme.dayBtnSelected} cursor-pointer`
-                        : done
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 cursor-pointer'
-                        : `${theme.dayBtnIdle} cursor-pointer`
-                    }`}
-                  >
-                    {!isDayOpen && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                    <span>
-                      اليوم {toArabicDigits(d)}: {label}
-                      {done ? ' ✓' : ''}
-                    </span>
-                  </button>
-                );
-              }
-            )}
-          </div>
-        </section>
-
-        {/* Slide Lesson Container Container */}
+        {/* Slide Lesson Container */}
         {!isDayAllowed ? (
-          <div className="py-6">
-            <AcademyDayGateNotice
-              mode={gateMode}
-              day={dayIndex}
-              subjectLabelAr={`عالم الأرقام — ${theme.classroomLabelAr}`}
-              errorMessage={academySettingsError}
-              onRetry={onRetryAcademySettings}
-              onClose={onClose}
-            />
-          </div>
+          <>
+            <section
+              className={`${theme.cardBg} rounded-3xl p-3 sm:p-4 border ${theme.cardBorder} shadow-xs shrink-0`}
+            >
+              {daySelectorStrip}
+            </section>
+            <div className="py-6">
+              <AcademyDayGateNotice
+                mode={gateMode}
+                day={activeDay}
+                subjectLabelAr={`عالم الأرقام — ${theme.classroomLabelAr}`}
+                errorMessage={academySettingsError}
+                onRetry={onRetryAcademySettings}
+                onClose={onClose}
+              />
+            </div>
+          </>
         ) : (
         <div className="flex-1 flex flex-col relative min-h-[450px]">
           <SlideLessonContainer
@@ -735,6 +753,8 @@ export const YoungLearnersMathLessonView: React.FC<
             primaryColor={resolvedClassroomId === 'honey' ? '#78350F' : '#082F49'}
             accentColor={resolvedClassroomId === 'honey' ? '#B45309' : '#0F766E'}
             classroomNameAr={theme.classroomLabelAr}
+            resetScrollKey={activeDay}
+            headerSlot={daySelectorStrip}
             onClose={onClose}
           >
             {/* INTRO SLIDE */}
@@ -746,7 +766,7 @@ export const YoungLearnersMathLessonView: React.FC<
 
                 <div className="space-y-2">
                   <span className="px-4 py-1.5 bg-amber-100 text-amber-900 rounded-full text-xs font-black tracking-wider">
-                    اليوم {toArabicDigits(dayIndex)} من رحلة الأرقام
+                    اليوم {toArabicDigits(activeDay)} من رحلة الأرقام · {getStatusLabel(mathTask.status)}
                   </span>
                   <h3 className="text-2xl sm:text-3xl font-black text-slate-900">
                     {lesson.titleAr}
@@ -1156,7 +1176,7 @@ export const YoungLearnersMathLessonView: React.FC<
                         </div>
 
                         <NumberOrderDragExercise
-                          key={`${resolvedClassroomId}-${dayIndex}-${orderEx.id}`}
+                          key={`${resolvedClassroomId}-${activeDay}-${orderEx.id}`}
                           promptAscAr={orderEx.promptAscAr}
                           promptDescAr={orderEx.promptDescAr}
                           ascendingItems={orderEx.ascendingItems}
@@ -1318,7 +1338,7 @@ export const YoungLearnersMathLessonView: React.FC<
                       <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
                       <span className="font-black text-base sm:text-lg">
                         {submitResult.starsAwarded && submitResult.starsAwarded > 0
-                          ? '+٢ نجوم أسرارية أُضيفت لرصيدك!'
+                          ? `+${toArabicDigits(submitResult.starsAwarded)} نجوم أسطورية أُضيفت لرصيدك!`
                           : 'الدرس مكتمل مسبقًا — تم حفظ تقدمك دون تكرار النجوم ⭐'}
                       </span>
                     </div>
@@ -1346,9 +1366,21 @@ export const YoungLearnersMathLessonView: React.FC<
                 )}
 
                 {!isSubmitting && !submitResult && !submitError && (
-                  <div className="flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 py-3 px-6 rounded-2xl shadow-sm">
-                    <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
-                    <span className="font-black text-amber-900 text-lg">+٢ نجوم أسطورية أُضيفت لرصيدك</span>
+                  <div className="flex flex-col items-center justify-center gap-2.5 bg-slate-50 border border-slate-200 py-3.5 px-6 rounded-2xl shadow-sm text-slate-800">
+                    <p className="font-bold text-sm">
+                      {isAlreadyApproved
+                        ? 'هذا الدرس معتمد مسبقًا في سجلّك — لم تُضَف نجوم جديدة.'
+                        : 'لم تُحفظ النجوم بعد — سيتم اعتمادها فور تأكيد الخادم.'}
+                    </p>
+                    {onSubmitAutoTask && isAllExercisesFilled && isDayAllowed && !isAlreadyApproved && (
+                      <button
+                        type="button"
+                        onClick={handleSubmit}
+                        className={`px-4 py-2 rounded-xl text-xs font-extrabold text-white transition-opacity hover:opacity-95 cursor-pointer ${theme.primaryBtn}`}
+                      >
+                        إرسال الإجابات واعتماد النجوم
+                      </button>
+                    )}
                   </div>
                 )}
 

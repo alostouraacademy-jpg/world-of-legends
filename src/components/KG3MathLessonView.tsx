@@ -46,7 +46,8 @@ export interface KG3MathLessonViewProps extends AcademyDayGateProps {
   onClose: () => void;
   onSubmitAutoTask?: (
     subjectId: 'english' | 'math',
-    answer: MathAutoAnswerPayload
+    answer: MathAutoAnswerPayload,
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
 }
 
@@ -78,7 +79,21 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
   );
   const gateMode = getAcademyDayAccessMode(gateProps);
   const isDayAllowed = isAcademyDayAccessAllowed(activeDay, gateProps);
+  const activeMathTask = student.days[activeDay]?.math;
+  const isAlreadyApproved =
+    activeMathTask?.status === 'auto_approved' ||
+    activeMathTask?.status === 'teacher_approved';
   const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
+
+  useEffect(() => {
+    setActiveDay(dayIndex);
+    setCurrentSlideIndex(0);
+    setUserAnswers({});
+    setFeedbackState({});
+    setPassedTracings({});
+    setSubmitResult(null);
+    setSubmitError(null);
+  }, [dayIndex, classroomId]);
 
   const [userAnswers, setUserAnswers] = useState<Record<string, any>>({});
   const [feedbackState, setFeedbackState] = useState<Record<string, 'correct' | 'incorrect' | null>>({});
@@ -279,10 +294,13 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
 
     try {
       const payload = buildStructuredSubmission();
-      const res = await onSubmitAutoTask('math', payload);
+      const res = await onSubmitAutoTask('math', payload, activeDay);
+      const isAuthoritativelyApproved =
+        res.approved === true &&
+        (res.status === 'auto_approved' || res.status === 'teacher_approved');
       setSubmitResult({
-        ok: res.approved,
-        starsAwarded: res.starsAwarded,
+        ok: isAuthoritativelyApproved,
+        starsAwarded: isAuthoritativelyApproved ? res.starsAwarded : 0,
         message: res.feedback,
       });
       audioService.playCatalogClip(
@@ -655,7 +673,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
                   <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
                   <span className="font-black text-base sm:text-lg">
                     {submitResult.starsAwarded && submitResult.starsAwarded > 0
-                      ? '+٣ نجوم أسطورية أُضيفت لرصيدك!'
+                      ? `+${toArabicNumeral(submitResult.starsAwarded)} نجوم أسطورية أُضيفت لرصيدك!`
                       : 'الدرس مكتمل مسبقًا — تم حفظ تقدمك دون تكرار النجوم ⭐'}
                   </span>
                 </div>
@@ -682,9 +700,22 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
             )}
 
             {!isSubmitting && !submitResult && !submitError && (
-              <div className="flex items-center justify-center gap-2 bg-amber-50 border border-amber-200 py-3 px-6 rounded-2xl shadow-sm">
-                <Star className="w-6 h-6 text-amber-500 fill-amber-400" />
-                <span className="font-black text-amber-900 text-lg">+٣ نجوم أسطورية أُضيفت لرصيدك</span>
+              <div className="flex flex-col items-center justify-center gap-2.5 bg-slate-50 border border-slate-200 py-3.5 px-6 rounded-2xl shadow-sm text-slate-800">
+                <p className="font-bold text-sm">
+                  {isAlreadyApproved
+                    ? 'هذا الدرس معتمد مسبقًا في سجلّك — لم تُضَف نجوم جديدة.'
+                    : 'لم تُحفظ النجوم بعد — سيتم اعتمادها فور تأكيد الخادم.'}
+                </p>
+                {onSubmitAutoTask && isAllExercisesFilled && isDayAllowed && !isAlreadyApproved && (
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    className="px-4 py-2 rounded-xl text-xs font-extrabold text-white transition-opacity hover:opacity-95 cursor-pointer"
+                    style={{ background: `linear-gradient(135deg, ${curriculum.theme.primaryColor}, ${curriculum.theme.accentColor})` }}
+                  >
+                    إرسال الإجابات واعتماد النجوم
+                  </button>
+                )}
               </div>
             )}
 

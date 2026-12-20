@@ -20,6 +20,10 @@ import {
   isYoungLearnersNoorDay1,
 } from './_shared/noorDay1YoungLearners';
 import {
+  getYoungLearnersNoorExtendedTitleAr,
+  isYoungLearnersNoorExtendedDay,
+} from './_shared/noorYoungLearnersExtended';
+import {
   getNoorKubraDayTitleAr,
   isNoorKubraDay,
 } from './_shared/noorKubra';
@@ -237,6 +241,10 @@ export function createTasksSubmitManualHandler(
       subjectId === 'noor' &&
       rawSubObj !== null &&
       rawSubObj.mode === 'kubra_v1';
+    const isNoorYoungLettersModeRequest =
+      subjectId === 'noor' &&
+      rawSubObj !== null &&
+      rawSubObj.mode === 'young_learners_letters_v1';
     const isEnglishKubraModeRequest =
       subjectId === 'english' &&
       rawSubObj !== null &&
@@ -245,24 +253,66 @@ export function createTasksSubmitManualHandler(
       subjectId === 'noor' &&
       rawSubObj !== null &&
       !isNoorKubraModeRequest &&
+      !isNoorYoungLettersModeRequest &&
       (rawSubObj.mode === 'young_learners_day1_v1' ||
         rawSubObj.tappedSyllables === undefined);
+
+    const isSpellingWatchOnlyRequest =
+      subjectId === 'spelling' &&
+      rawSubObj !== null &&
+      rawSubObj.mode === 'watch_only';
 
     if (subjectId === 'spelling') {
       if (!rawSubObj || rawSubObj.confirmedComplete !== true) {
         return jsonResponse(req, 400, {
           submitted: false,
           starsAwarded: 0,
-          error: 'يجب تأكيد إتمام تسجيل قراءة درس التهجي قبل الإرسال للمعلمة.',
+          error: isSpellingWatchOnlyRequest
+            ? 'يجب تأكيد إكمال مشاهدة فيديو درس التهجي.'
+            : 'يجب تأكيد إتمام تسجيل قراءة درس التهجي قبل الإرسال للمعلمة.',
+        });
+      }
+      if (
+        rawSubObj.mode !== undefined &&
+        rawSubObj.mode !== 'watch_only' &&
+        rawSubObj.mode !== 'recorded'
+      ) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'نمط تسليم درس التهجي غير صالح.',
+        });
+      }
+      if (isSpellingWatchOnlyRequest && (day === 5 || day === 10)) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'يتطلب هذا اليوم في مادة التهجي تسجيل قراءة الطالب ورفعه قبل الإرسال للمعلمة.',
+        });
+      }
+      if (!isSpellingWatchOnlyRequest && day !== 5 && day !== 10) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'هذا اليوم في مادة التهجي للمشاهدة فقط ولا يقبل تسليم تسجيل صوتي؛ يرجى استخدام زر إكمال المشاهدة.',
         });
       }
       verification = {
         valid: true,
-        feedback: 'أحسنت يا بطل! تم إرسال تسجيل التهجي إلى المعلمة للمراجعة',
-        submissionMeta: {
-          kind: 'spelling',
-          recitationMode: 'recorded',
-        },
+        feedback: isSpellingWatchOnlyRequest
+          ? 'أحسنت يا بطل! تم تسجيل إكمال مشاهدة درس التهجي بنجاح.'
+          : 'أحسنت يا بطل! تم إرسال تسجيل التهجي إلى المعلمة للمراجعة',
+        submissionMeta: isSpellingWatchOnlyRequest
+          ? {
+              kind: 'spelling',
+              recitationMode: 'watch_only',
+            }
+          : {
+              kind: 'spelling',
+              recitationMode: 'recorded',
+            },
       };
     } else if (isNoorKubraModeRequest) {
       if (!isNoorKubraDay(classroomId, day)) {
@@ -289,6 +339,36 @@ export function createTasksSubmitManualHandler(
           curriculumTrack: 'noor_kubra',
           lessonMode: 'kubra_v1',
           lessonTitle: kubraTitle,
+          recitationMode: 'recorded',
+        },
+      };
+    } else if (isNoorYoungLettersModeRequest) {
+      if (!isYoungLearnersNoorExtendedDay(classroomId, day)) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error:
+            'مسار نور البيان للصغرى متاح للأيام 2–10 في فصل العسل والأيام 2–5 في فصل المحيط فقط.',
+        });
+      }
+      if (rawSubObj.confirmedComplete !== true) {
+        return jsonResponse(req, 400, {
+          submitted: false,
+          starsAwarded: 0,
+          error: 'يجب تأكيد إتمام تسجيل قراءة الدرس قبل الإرسال للمعلمة.',
+        });
+      }
+      const lettersTitle =
+        getYoungLearnersNoorExtendedTitleAr(classroomId, day) ??
+        `نور البيان – اليوم ${day}`;
+      verification = {
+        valid: true,
+        feedback: `أحسنت يا بطل! تم إرسال تسجيل ${lettersTitle} إلى المعلمة للمراجعة`,
+        submissionMeta: {
+          kind: 'noor',
+          curriculumTrack: 'noor_young_learners',
+          lessonMode: 'young_learners_letters_v1',
+          lessonTitle: lettersTitle,
           recitationMode: 'recorded',
         },
       };
@@ -426,6 +506,78 @@ export function createTasksSubmitManualHandler(
             prevStatus === 'needs_practice' ||
             prevStatus === 're_record_requested' ||
             (Array.isArray(subData?.attempts) && subData.attempts.length > 0));
+
+        if (subjectId === 'spelling' && isSpellingWatchOnlyRequest) {
+          const prevRecMeta =
+            subData?.recordingMeta &&
+            typeof subData.recordingMeta === 'object' &&
+            !Array.isArray(subData.recordingMeta)
+              ? (subData.recordingMeta as Record<string, unknown>)
+              : undefined;
+          const hasPriorRecordingOrReviewState =
+            subData?.spellingLocked === true ||
+            prevStatus === 'pending_review' ||
+            prevStatus === 'needs_practice' ||
+            prevStatus === 're_record_requested' ||
+            prevStatus === 'teacher_approved' ||
+            Boolean(prevRecMeta?.hasRecording) ||
+            (typeof prevRecMeta?.storagePath === 'string' &&
+              prevRecMeta.storagePath.trim().length > 0) ||
+            (Array.isArray(subData?.attempts) && subData.attempts.length > 0);
+
+          if (hasPriorRecordingOrReviewState) {
+            throw new AuthGuardError(
+              409,
+              'يوجد تسجيل صوتي أو حالة مراجعة سابقة محفوظة لهذا اليوم؛ لا يمكن استبدالها بحالة المشاهدة فقط.'
+            );
+          }
+
+          const currentStars =
+            typeof studentData.stars === 'number' && Number.isInteger(studentData.stars)
+              ? studentData.stars
+              : 0;
+          if (prevStatus === 'auto_approved') {
+            return {
+              submitted: true,
+              status: 'auto_approved' as const,
+              spellingLocked: false,
+              masteryVerified: false,
+              awardedTier:
+                typeof subData?.awardedTier === 'number' ? subData.awardedTier : 0,
+              starsAwarded: 0,
+              totalStars: currentStars,
+              alreadySubmitted: true,
+              rewardMeaning: 'تم حفظ إكمال مشاهدة هذا الدرس مسبقًا.',
+            };
+          }
+          const payload: Record<string, unknown> = {
+            studentId,
+            authUid: uid,
+            classroomId,
+            day,
+            subjectId,
+            status: 'auto_approved',
+            masteryVerified: false,
+            submissionMeta: verification.submissionMeta,
+            lastSubmittedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+          if (!subData?.submittedAt) {
+            payload.submittedAt = FieldValue.serverTimestamp();
+          }
+          tx.set(subRef, payload, { merge: true });
+          return {
+            submitted: true,
+            status: 'auto_approved' as const,
+            spellingLocked: false,
+            masteryVerified: false,
+            awardedTier: 0,
+            starsAwarded: 0,
+            totalStars: currentStars,
+            alreadySubmitted: false,
+            rewardMeaning: 'تم حفظ إكمال مشاهدة درس التهجي بنجاح.',
+          };
+        }
 
         if (subjectId === 'spelling' || hasYoungLearnersNoorDay1Progress) {
           if (
@@ -593,9 +745,13 @@ export function createTasksSubmitManualHandler(
           );
         }
 
-        // Noor Al-Bayan Kubra (train/fun Days 1..5) and English Kubra (train/fun Days 1..10)
-        // REQUIRE a valid saved recording bound to student + classroom + day + subject.
-        if (isNoorKubraModeRequest || isEnglishKubraModeRequest) {
+        // Noor Al-Bayan Kubra (train/fun Days 1..5), Young Learners extended (honey 2..10, ocean 2..5),
+        // and English Kubra (train/fun Days 1..10) REQUIRE a valid saved recording bound to student + classroom + day + subject.
+        if (
+          isNoorKubraModeRequest ||
+          isNoorYoungLettersModeRequest ||
+          isEnglishKubraModeRequest
+        ) {
           const expectedSubj = isEnglishKubraModeRequest ? 'english' : 'noor';
           const recordingCheck = validateSavedRecordingMeta({
             submissionDocExists: subSnap.exists,

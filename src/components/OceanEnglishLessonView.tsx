@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  MessageSquareText,
   Puzzle,
   Sparkles,
   Star,
@@ -14,10 +15,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  formatArabicNoteDateTime,
   getEnglishCurriculumForClassroom,
   getEnglishDayLesson,
   getStaffForAssignment,
   getStatusLabel,
+  getTeacherNoteAuthorLabel,
   toArabicDigits,
 } from '../data/academyData';
 import { getAudioCatalogEntry } from '../data/audioCatalog';
@@ -1087,6 +1090,31 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
             >
               {slideGuidance}
             </div>
+          )}
+
+          {englishTask.teacherNote && (
+            <section
+              data-testid="ocean-english-teacher-note"
+              aria-label="ملاحظة المعلمة"
+              className="p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/90 text-emerald-950 space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-extrabold">
+                <span className="inline-flex items-center gap-2 text-emerald-900">
+                  <MessageSquareText className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>ملاحظة المعلمة ({getTeacherNoteAuthorLabel(englishTask, 'ocean', 'english')})</span>
+                </span>
+                {(englishTask.noteUpdatedAt || englishTask.reviewedAt || englishTask.updatedAt) && (
+                  <span className="text-xs font-bold text-emerald-800/80">
+                    {formatArabicNoteDateTime(
+                      englishTask.noteUpdatedAt || englishTask.reviewedAt || englishTask.updatedAt
+                    )}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-semibold leading-relaxed text-slate-900">
+                {englishTask.teacherNote}
+              </p>
+            </section>
           )}
 
           <div className="flex items-center gap-2 text-sm font-extrabold text-[#0369A1]">

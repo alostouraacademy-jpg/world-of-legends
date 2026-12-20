@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   Lock,
+  MessageSquareText,
   PenTool,
   Puzzle,
   Sparkles,
@@ -13,10 +14,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  formatArabicNoteDateTime,
   getEnglishCurriculumForClassroom,
   getEnglishDayLesson,
   getStaffForAssignment,
   getStatusLabel,
+  getTeacherNoteAuthorLabel,
   toArabicDigits,
 } from '../data/academyData';
 import { getAudioCatalogEntry } from '../data/audioCatalog';
@@ -472,6 +475,31 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
             <p className="text-sm sm:text-base text-amber-100">{lesson.subtitleAr}</p>
           </div>
         </section>
+
+        {englishTask.teacherNote && (
+          <section
+            data-testid="honey-english-teacher-note"
+            aria-label="ملاحظة المعلمة"
+            className="rounded-3xl p-4 sm:p-5 bg-emerald-50/90 border-2 border-emerald-200 text-emerald-950 space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-extrabold">
+              <span className="inline-flex items-center gap-2 text-emerald-900">
+                <MessageSquareText className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>ملاحظة المعلمة ({getTeacherNoteAuthorLabel(englishTask, 'honey', 'english')})</span>
+              </span>
+              {(englishTask.noteUpdatedAt || englishTask.reviewedAt || englishTask.updatedAt) && (
+                <span className="text-xs font-bold text-emerald-800/80">
+                  {formatArabicNoteDateTime(
+                    englishTask.noteUpdatedAt || englishTask.reviewedAt || englishTask.updatedAt
+                  )}
+                </span>
+              )}
+            </div>
+            <p className="text-sm sm:text-base font-semibold leading-relaxed text-slate-900">
+              {englishTask.teacherNote}
+            </p>
+          </section>
+        )}
 
         {/* 3-Step Interactive Progress Navigation */}
         <nav

@@ -20,7 +20,12 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
-import { getStatusLabel, toArabicDigits } from '../data/academyData';
+import {
+  formatArabicNoteDateTime,
+  getStatusLabel,
+  getTeacherNoteAuthorLabel,
+  toArabicDigits,
+} from '../data/academyData';
 import {
   getYoungLearnersNoorDay1Config,
   isYoungLearnersClassroom,
@@ -823,9 +828,17 @@ export const YoungLearnersNoorDay1LessonView: React.FC<
                       : getStatusLabel(activeTask.status)}
                   </span>
                 </div>
-                {activeTask.reviewedBy && (
+                {(activeTask.noteUpdatedBy || activeTask.reviewedBy || activeTask.teacherNote) && (
                   <span className="text-xs font-bold opacity-80">
-                    بواسطة {activeTask.reviewedBy}
+                    بواسطة {getTeacherNoteAuthorLabel(activeTask, student.classroomId, 'noor')}
+                    {(activeTask.noteUpdatedAt ||
+                      activeTask.reviewedAt ||
+                      activeTask.updatedAt) &&
+                      ` · ${formatArabicNoteDateTime(
+                        activeTask.noteUpdatedAt ||
+                          activeTask.reviewedAt ||
+                          activeTask.updatedAt
+                      )}`}
                   </span>
                 )}
               </div>

@@ -16,6 +16,7 @@ export interface SlideLessonContainerProps {
   classroomNameAr: string;
   onClose: () => void;
   resetScrollKey?: string | number;
+  headerSlot?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -34,6 +35,7 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
   classroomNameAr,
   onClose,
   resetScrollKey,
+  headerSlot,
   children,
 }) => {
   const progressPercent = Math.round(((currentSlideIndex + 1) / totalSlides) * 100);
@@ -99,6 +101,12 @@ export const SlideLessonContainer: React.FC<SlideLessonContainerProps> = ({
             {progressPercent}% مكتمل
           </span>
         </div>
+
+        {headerSlot && (
+          <div className="shrink-0 bg-white border-b border-slate-100 px-3 py-2 sm:px-6 sm:py-2.5">
+            {headerSlot}
+          </div>
+        )}
 
         {/* Content Viewport: justify-start + child my-auto safely centers short slides without clipping tall content above scrollTop=0 */}
         <div

@@ -68,7 +68,11 @@ export interface SubmissionReviewHistoryItem {
   status: TaskStatus;
   awardedTier: number;
   masteryVerified: boolean;
-  reviewDecision?: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  reviewDecision?:
+    | 'approve'
+    | 'return_for_review'
+    | 'save_note'
+    | SpellingReviewDecision;
   spellingEvaluation?: SpellingEvaluation;
   attemptCount?: number;
   reviewedBy?: string;
@@ -78,6 +82,9 @@ export interface SubmissionReviewHistoryItem {
   lastSubmittedAt?: string;
   updatedAt?: string;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  noteAttemptNumber?: number;
   approvalStatusMeaning?: string;
   submissionRewardNote?: string;
   hasRecording: boolean;
@@ -320,6 +327,9 @@ export function extractSubmissionReviewHistory(params: {
           lastSubmittedAt: task.lastSubmittedAt,
           updatedAt: task.updatedAt,
           teacherNote: task.teacherNote,
+          noteUpdatedAt: task.noteUpdatedAt,
+          noteUpdatedBy: task.noteUpdatedBy,
+          noteAttemptNumber: task.noteAttemptNumber,
           approvalStatusMeaning: task.approvalStatusMeaning,
           submissionRewardNote: task.submissionRewardNote,
           hasRecording: Boolean(task.recording?.hasRecording),
@@ -901,10 +911,23 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
       student: StudentRecord;
       day: number;
       subjectId: SubjectId;
-      decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
+      decision:
+        | 'approve'
+        | 'return_for_review'
+        | 'save_note'
+        | SpellingReviewDecision;
       teacherNote?: string;
+      attemptNumber?: number;
     }): Promise<TaskReviewResponse> {
-      const { actor, student, day, subjectId, decision, teacherNote } = params;
+      const {
+        actor,
+        student,
+        day,
+        subjectId,
+        decision,
+        teacherNote,
+        attemptNumber,
+      } = params;
 
       if (actor.role !== 'teacher' && actor.role !== 'supervisor') {
         throw new StaffFirestoreError(
@@ -915,11 +938,16 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
 
       const isEnglishKubraTarget =
         subjectId === 'english' && isEnglishKubraClassroom(student.classroomId);
+      const isAutoGradedEnglishNoteTarget =
+        subjectId === 'english' &&
+        !isEnglishKubraTarget &&
+        decision === 'save_note';
       if (
         subjectId !== 'quran' &&
         subjectId !== 'noor' &&
         subjectId !== 'spelling' &&
-        !isEnglishKubraTarget
+        !isEnglishKubraTarget &&
+        !isAutoGradedEnglishNoteTarget
       ) {
         throw new StaffFirestoreError(
           'AUTO_GRADED_SUBJECT',
@@ -953,7 +981,7 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
       if (!task || task.status === 'not_started') {
         throw new StaffFirestoreError(
           'TASK_NOT_SUBMITTED',
-          'لم يرسل الطالب هذا الواجب بعد، لا يمكن مراجعته قبل التسليم.'
+          'لم يرسل الطالب هذا الواجب بعد، لا يمكن مراجعته أو إضافة ملاحظة قبل التسليم.'
         );
       }
 
@@ -965,6 +993,23 @@ export function createStaffFirestoreService(deps: StaffFirestoreDeps = {}) {
           'NOTE_TOO_LONG',
           'الملاحظة الكتابية يجب ألا تتجاوز ٣٠٠ حرف.'
         );
+      }
+
+      if (decision === 'save_note') {
+        if (!cleanedNote) {
+          throw new StaffFirestoreError(
+            'INVALID_DECISION',
+            'يرجى كتابة ملاحظة المعلمة قبل الحفظ.'
+          );
+        }
+        return await doReviewStudentTask({
+          studentId: student.id,
+          day,
+          subjectId: subjectId as 'quran' | 'noor' | 'spelling' | 'english',
+          decision: 'save_note',
+          teacherNote: cleanedNote,
+          ...(typeof attemptNumber === 'number' ? { attemptNumber } : {}),
+        });
       }
 
       if (usesThreeWayEvaluation(subjectId, student.classroomId, day)) {

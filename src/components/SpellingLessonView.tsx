@@ -20,10 +20,16 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
-import { getStatusLabel, toArabicDigits } from '../data/academyData';
+import {
+  formatArabicNoteDateTime,
+  getStatusLabel,
+  getTeacherNoteAuthorLabel,
+  toArabicDigits,
+} from '../data/academyData';
 import {
   getSpellingCurriculumForClassroom,
   getSpellingDayLesson,
+  getSpellingDayPlan,
   type SpellingDayLesson,
 } from '../data/spellingCurriculum';
 import {
@@ -243,7 +249,7 @@ export interface SpellingLessonViewProps {
   ) => Promise<RecordingUploadResponse>;
   onSubmitManualTask?: (
     subjectId: 'noor' | 'quran' | 'spelling',
-    submission: { confirmedComplete: true },
+    submission: { confirmedComplete: true; mode?: 'watch_only' },
     dayOverride?: number
   ) => Promise<ManualTaskSubmitResponse>;
   onMarkNotificationSeen?: (day: number, reviewedAt: string) => void;
@@ -371,6 +377,17 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     return student.days[activeDay]?.spelling ?? { status: 'not_started' };
   }, [student.days, activeDay]);
 
+  const activeDayPlan = useMemo(
+    () => (activeDay !== null ? getSpellingDayPlan(activeDay) : null),
+    [activeDay]
+  );
+  const requiresVideo = Boolean(activeDayPlan?.requiresVideo);
+  const requiresRecording = Boolean(activeDayPlan?.requiresRecording);
+  const isWatchOnlyDay = activeDayPlan?.mode === 'watch_only';
+  const isWatchCompleted =
+    activeTask.status === 'auto_approved' ||
+    activeTask.status === 'teacher_approved';
+
   const isTaskLocked = Boolean(
     activeTask.spellingLocked ||
       activeTask.status === 'pending_review' ||
@@ -378,7 +395,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
       activeTask.status === 'needs_practice'
   );
 
-  const canRecordOrSubmit = activeDay !== null && !isTaskLocked;
+  const canRecordOrSubmit = activeDay !== null && requiresRecording && !isTaskLocked;
 
   const latestAttempt = useMemo(() => {
     if (!Array.isArray(activeTask.attempts) || activeTask.attempts.length === 0) {
@@ -402,6 +419,10 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   const [recorderError, setRecorderError] = useState('');
   const [submitBusy, setSubmitBusy] = useState(false);
   const [submitSuccessMsg, setSubmitSuccessMsg] = useState('');
+  const [watchCompleteBusy, setWatchCompleteBusy] = useState(false);
+  const [watchCompleteError, setWatchCompleteError] = useState('');
+  const [watchCompleteSuccess, setWatchCompleteSuccess] = useState('');
+  const [confirmedDay5Video, setConfirmedDay5Video] = useState(false);
   const [pendingRecording, setPendingRecording] =
     useState<PendingLocalRecording | null>(() =>
       activeDay !== null
@@ -514,6 +535,10 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     setElapsedSec(0);
     setRecorderError('');
     setSubmitSuccessMsg('');
+    setWatchCompleteBusy(false);
+    setWatchCompleteError('');
+    setWatchCompleteSuccess('');
+    setConfirmedDay5Video(false);
     if (activeDay !== null) {
       setPendingRecording(
         recordingService.getPendingRecording(student.id, activeDay, 'spelling')
@@ -647,7 +672,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
         }
 
         const durationSec = Math.max(
-          0.5,
+          0,
           (Date.now() - recordingStartedAtRef.current) / 1000
         );
         const realMimeType = (
@@ -656,9 +681,12 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
           recordedChunks[0]?.type ||
           ''
         ).trim();
-        const blob = new Blob(recordedChunks, {
-          type: realMimeType || 'audio/mp4',
-        });
+        const blob =
+          recordedChunks.length > 0
+            ? new Blob(recordedChunks, {
+                type: realMimeType || 'audio/mp4',
+              })
+            : new Blob([], { type: realMimeType || 'audio/mp4' });
 
         const validation = validateLocalRecordingBeforeUpload({
           blob,
@@ -813,26 +841,107 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     }
   };
 
-  const slides = useMemo(
-    () => [
+  const handleConfirmWatchComplete = async () => {
+    if (activeDay === null || !activeDayPlan) return;
+    if (activeDayPlan.mode === 'video_and_record') {
+      audioService.playClick();
+      setConfirmedDay5Video(true);
+      setCurrentSlideIndex(1);
+      return;
+    }
+    if (!isWatchOnlyDay || watchCompleteBusy) return;
+    setWatchCompleteError('');
+    setWatchCompleteSuccess('');
+    if (!onSubmitManualTask) {
+      setWatchCompleteError('خدمة حفظ الإكمال غير متاحة حاليًا.');
+      return;
+    }
+    setWatchCompleteBusy(true);
+    try {
+      const res = await onSubmitManualTask(
+        'spelling',
+        { confirmedComplete: true, mode: 'watch_only' },
+        activeDay
+      );
+      if (!isMountedRef.current) return;
+      if (res.submitted) {
+        audioService.playSuccess();
+        setWatchCompleteSuccess(
+          res.feedback || 'أحسنت! تم حفظ إكمال مشاهدة درس التهجي بنجاح.'
+        );
+      } else {
+        setWatchCompleteError('تعذر حفظ إكمال المشاهدة حاليًا، يرجى المحاولة مجددًا.');
+      }
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setWatchCompleteError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر حفظ إكمال المشاهدة حاليًا، يرجى المحاولة مجددًا.'
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setWatchCompleteBusy(false);
+      }
+    }
+  };
+
+  const slides = useMemo(() => {
+    if (!activeDayPlan) {
+      return [
+        {
+          id: 'video' as const,
+          title: 'فيديو درس التهجي',
+          subtitle: 'شاهد فيديو الدرس ثم اضغط «تم إكمال المشاهدة»',
+        },
+      ];
+    }
+    if (activeDayPlan.mode === 'watch_only') {
+      return [
+        {
+          id: 'video' as const,
+          title: 'فيديو درس التهجي',
+          subtitle: 'شاهد فيديو الدرس كاملًا ثم اضغط «تم إكمال المشاهدة»',
+        },
+        {
+          id: 'completion' as const,
+          title: 'ملخص يوم التهجي',
+          subtitle: 'متابعة حالة إكمال المشاهدة لهذا اليوم',
+        },
+      ];
+    }
+    if (activeDayPlan.mode === 'phrase_and_record') {
+      return [
+        {
+          id: 'content' as const,
+          title: 'القراءة والتسجيل الصوتي',
+          subtitle: 'اقرأ العبارة بالرسم العثماني وسجّل صوتك حتى ٣ دقائق ثم أرسله للمعلمة',
+        },
+        {
+          id: 'completion' as const,
+          title: 'ملخص يوم التهجي',
+          subtitle: 'متابعة حالة الإرسال وتقييم المعلمة لليوم العاشر',
+        },
+      ];
+    }
+    return [
       {
         id: 'video' as const,
         title: 'فيديو درس التهجي',
-        subtitle: 'شاهد فيديو الدرس أولًا ثم انتقل إلى القراءة والتسجيل الصوتي',
+        subtitle: 'شاهد فيديو الدرس أولًا ثم انتقل إلى عبارة البسملة والتسجيل الصوتي',
       },
       {
         id: 'content' as const,
-        title: 'محتوى الدرس والتسجيل الصوتي',
-        subtitle: 'اقرأ محتوى الدرس كاملًا في تسجيل صوتي واحد ثم أرسله للمعلمة',
+        title: 'عبارة البسملة والتسجيل الصوتي',
+        subtitle: 'اقرأ البسملة بالرسم العثماني وسجّل صوتك حتى ٣ دقائق ثم أرسله للمعلمة',
       },
       {
         id: 'completion' as const,
         title: 'ملخص يوم التهجي',
-        subtitle: 'متابعة حالة الإرسال وتقييم المعلمة لليوم المختار',
+        subtitle: 'متابعة حالة الإرسال وتقييم المعلمة لليوم الخامس',
       },
-    ],
-    []
-  );
+    ];
+  }, [activeDayPlan]);
 
   const totalSlides = hasAnyOpenDay ? slides.length : 1;
   const safeSlideIndex = hasAnyOpenDay
@@ -926,7 +1035,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
   const [videoLoadError, setVideoLoadError] = useState<string>('');
 
   useEffect(() => {
-    if (activeDay === null) {
+    if (activeDay === null || !requiresVideo) {
       setSecureVideoUrl('');
       setIsVideoLoading(false);
       setVideoLoadError('');
@@ -954,7 +1063,7 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [activeDay, apiClientService]);
+  }, [activeDay, requiresVideo, apiClientService]);
 
   const { previewUrl, externalUrl } = useMemo(
     () => resolveGoogleDriveVideoUrls(secureVideoUrl),
@@ -969,6 +1078,74 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
 
   const attemptsList = activeTask.attempts ?? [];
   const reviewHistoryList = activeTask.reviewHistory ?? [];
+
+  const daySelectorStrip = (
+    <div
+      className="w-full flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+      aria-label="أيام منهج التهجي العشرة"
+      data-testid="spelling-day-selector"
+    >
+      {curriculum.days.map((d) => {
+        const isUnlocked =
+          isSupervisorPreview ||
+          (!hasSettingsSyncError &&
+            !isSettingsLoading &&
+            isSpellingDayUnlocked({
+              day: d.day,
+              academySettings,
+              academySettingsLoaded,
+              academySettingsError: effectiveSettingsError,
+              unlockedDays,
+            }));
+        const isSelected = isUnlocked && activeDay === d.day;
+        const dayTask = student.days[d.day]?.spelling;
+        const dayStatus = dayTask?.status ?? 'not_started';
+
+        return (
+          <button
+            key={d.day}
+            type="button"
+            data-spelling-day={d.day}
+            data-day-locked={!isUnlocked ? 'true' : 'false'}
+            onClick={() => handleDaySelect(d.day)}
+            disabled={!isUnlocked}
+            aria-disabled={!isUnlocked}
+            className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 tabular-nums ${
+              isSelected
+                ? 'text-white shadow-md scale-105'
+                : !isUnlocked
+                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-70'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
+            }`}
+            style={
+              isSelected
+                ? {
+                    background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
+                  }
+                : undefined
+            }
+          >
+            {!isUnlocked ? (
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+            ) : dayStatus === 'teacher_approved' || dayStatus === 'auto_approved' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+            ) : dayStatus === 're_record_requested' ? (
+              <RefreshCw className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+            ) : dayStatus === 'pending_review' ? (
+              <Clock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+            ) : null}
+            <span>اليوم {toArabicDigits(d.day)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const remainingSec = Math.max(0, CLIENT_MAX_RECORDING_DURATION_SECONDS - elapsedSec);
+  const recordingProgressPct = Math.min(
+    100,
+    Math.round((elapsedSec / CLIENT_MAX_RECORDING_DURATION_SECONDS) * 100)
+  );
 
   return (
     <SlideLessonContainer
@@ -991,67 +1168,10 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
       primaryColor={theme.primaryColor}
       accentColor={theme.accentColor}
       classroomNameAr={theme.nameAr}
+      resetScrollKey={`${classroomId}_${activeDay ?? 'locked'}`}
+      headerSlot={daySelectorStrip}
       onClose={onClose}
     >
-      {/* 10-Day Selector Strip — strictly governed by central Supervisor unlock */}
-      <div
-        className="w-full mb-6 pb-3 border-b border-slate-200 flex items-center gap-2 overflow-x-auto"
-        aria-label="أيام منهج التهجي العشرة"
-      >
-        {curriculum.days.map((d) => {
-          const isUnlocked =
-            isSupervisorPreview ||
-            (!hasSettingsSyncError &&
-              !isSettingsLoading &&
-              isSpellingDayUnlocked({
-                day: d.day,
-                academySettings,
-                academySettingsLoaded,
-                academySettingsError: effectiveSettingsError,
-                unlockedDays,
-              }));
-          const isSelected = isUnlocked && activeDay === d.day;
-          const dayTask = student.days[d.day]?.spelling;
-          const dayStatus = dayTask?.status ?? 'not_started';
-
-          return (
-            <button
-              key={d.day}
-              type="button"
-              data-spelling-day={d.day}
-              data-day-locked={!isUnlocked ? 'true' : 'false'}
-              onClick={() => handleDaySelect(d.day)}
-              disabled={!isUnlocked}
-              aria-disabled={!isUnlocked}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all flex items-center gap-1.5 tabular-nums ${
-                isSelected
-                  ? 'text-white shadow-md scale-105'
-                  : !isUnlocked
-                  ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-70'
-                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
-              }`}
-              style={
-                isSelected
-                  ? {
-                      background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
-                    }
-                  : undefined
-              }
-            >
-              {!isUnlocked ? (
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-              ) : dayStatus === 'teacher_approved' ? (
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-              ) : dayStatus === 're_record_requested' ? (
-                <RefreshCw className="w-3.5 h-3.5 shrink-0 text-rose-500" />
-              ) : dayStatus === 'pending_review' ? (
-                <Clock className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-              ) : null}
-              <span>اليوم {toArabicDigits(d.day)}</span>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Error, Loading, or Locked State: Never display days as open when Firestore settings are unconfirmed */}
       {(!hasAnyOpenDay || !currentDayLesson || activeDay === null) && (
@@ -1245,21 +1365,96 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                     لم يُضف رابط فيديو الدرس بعد
                   </h4>
                   <p className="text-xs sm:text-sm text-slate-700 max-w-md mx-auto leading-relaxed">
-                    رابط فيديو Google Drive الخاص باليوم {toArabicDigits(activeDay)} غير مضاف حاليًا. سيتم تشغيله هنا فور إدخال الرابط المعتمد، ويمكنك الانتقال إلى الشريحة التالية بالضغط على «التالي».
+                    رابط فيديو Google Drive الخاص باليوم {toArabicDigits(activeDay)} غير مضاف حاليًا. سيتم تشغيله هنا فور إدخال الرابط المعتمد.
                   </p>
                 </div>
               </div>
             )}
+
+            {/* Watch Completion Action — NO recording on Days 1–4 & 6–9; Day 5 advances to Basmalah + Recording */}
+            <div className="w-full p-4 sm:p-5 rounded-3xl bg-white border-2 border-emerald-200 shadow-sm space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h4 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    {activeDayPlan?.mode === 'video_and_record'
+                      ? 'بعد الانتهاء من مشاهدة الفيديو:'
+                      : 'هل شاهدت الفيديو كاملًا؟'}
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    {activeDayPlan?.mode === 'video_and_record'
+                      ? 'اضغط لتأكيد المشاهدة والانتقال إلى عبارة البسملة وتسجيل صوتك (حتى ٣ دقائق).'
+                      : 'اضغط على الزر لحفظ إكمال مشاهدة درس اليوم (لا يوجد تسجيل صوتي في هذا اليوم).'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-spelling-watch-complete="true"
+                  disabled={watchCompleteBusy || (isWatchOnlyDay && isWatchCompleted)}
+                  onClick={() => void handleConfirmWatchComplete()}
+                  className={`min-h-[52px] px-6 py-3 rounded-2xl text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 shadow-md shrink-0 active:scale-[0.98] transition-colors ${
+                    isWatchOnlyDay && isWatchCompleted
+                      ? 'bg-emerald-700 opacity-90 cursor-default'
+                      : 'bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 cursor-pointer'
+                  }`}
+                >
+                  {watchCompleteBusy ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      <span>جارٍ الحفظ...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                      <span>
+                        {isWatchOnlyDay && isWatchCompleted
+                          ? 'تم إكمال المشاهدة ✓'
+                          : activeDayPlan?.mode === 'video_and_record'
+                          ? 'تم إكمال المشاهدة — الانتقال للتسجيل'
+                          : 'تم إكمال المشاهدة'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {activeDayPlan?.mode === 'video_and_record' && confirmedDay5Video && (
+                <p className="text-xs font-bold text-emerald-700">
+                  تم تأكيد مشاهدة فيديو اليوم الخامس — يمكنك التسجيل في الشريحة التالية.
+                </p>
+              )}
+
+              {watchCompleteSuccess && (
+                <div
+                  role="status"
+                  data-spelling-watch-success="true"
+                  className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-bold flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{watchCompleteSuccess}</span>
+                </div>
+              )}
+
+              {watchCompleteError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{watchCompleteError}</span>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-      {/* Slide 2: Written Content + Single Whole-Lesson Voice Recorder */}
+      {/* Slide 2: Uthmanic Phrase + Spacious 180s Voice Recorder (ONLY Days 5 & 10) */}
       {hasAnyOpenDay &&
         currentDayLesson &&
         activeDay !== null &&
+        requiresRecording &&
         currentSlide.id === 'content' && (
           <div
-            className="w-full max-w-2xl mx-auto space-y-6"
+            className="w-full max-w-3xl mx-auto space-y-6"
             data-spelling-slide="content"
           >
             {/* Teacher Evaluation & Note Banner when reviewed */}
@@ -1290,9 +1485,17 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                         : getStatusLabel(activeTask.status)}
                     </span>
                   </div>
-                  {activeTask.reviewedBy && (
+                  {(activeTask.noteUpdatedBy || activeTask.reviewedBy || activeTask.teacherNote) && (
                     <span className="text-xs font-bold opacity-80">
-                      بواسطة {activeTask.reviewedBy}
+                      بواسطة {getTeacherNoteAuthorLabel(activeTask, student.classroomId, 'spelling')}
+                      {(activeTask.noteUpdatedAt ||
+                        activeTask.reviewedAt ||
+                        activeTask.updatedAt) &&
+                        ` · ${formatArabicNoteDateTime(
+                          activeTask.noteUpdatedAt ||
+                            activeTask.reviewedAt ||
+                            activeTask.updatedAt
+                        )}`}
                     </span>
                   )}
                 </div>
@@ -1380,20 +1583,21 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
               )}
             </div>
 
-            {/* Voice Recording Panel for Child's Whole-Lesson Reading */}
+            {/* Voice Recording Panel for Child's Reading (Days 5 & 10 — Max 180s / 3 min) */}
             <div
               data-spelling-recorder="true"
               data-spelling-recording-locked={isTaskLocked ? 'true' : 'false'}
-              className={`p-5 sm:p-6 rounded-3xl border-2 ${theme.cardBorderClass} ${theme.cardSurfaceClass} space-y-4 shadow-xs`}
+              data-spelling-max-duration={CLIENT_MAX_RECORDING_DURATION_SECONDS}
+              className={`p-5 sm:p-8 rounded-3xl border-2 ${theme.cardBorderClass} ${theme.cardSurfaceClass} space-y-6 shadow-sm`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-base sm:text-lg font-extrabold text-slate-900 font-display flex items-center gap-2">
-                    <Mic className="w-5 h-5 text-rose-600 shrink-0" />
+                  <h4 className="text-base sm:text-xl font-extrabold text-slate-900 font-display flex items-center gap-2">
+                    <Mic className="w-5 h-5 sm:w-6 sm:h-6 text-rose-600 shrink-0" />
                     <span>تسجيل قراءة درس اليوم {toArabicDigits(activeDay)}</span>
                   </h4>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    تسجيل صوتي واحد لقراءة الدرس كاملًا — يمكنك الاستماع والحذف والإعادة قبل الإرسال
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    الحد الأقصى للتسجيل: ٣ دقائق (١٨٠ ثانية) — تبقى العبارة ظاهرة أمامك طوال التسجيل
                   </p>
                 </div>
                 <span
@@ -1413,42 +1617,88 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                 </span>
               </div>
 
-              {/* Spelling Recording Card / Image Box */}
+              {/* Large Uthmanic Phrase Card kept visible throughout recording */}
               <div
                 data-spelling-recording-card="true"
-                className="w-full p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-amber-50/90 via-white to-emerald-50/60 border-2 border-amber-300 shadow-sm text-center space-y-2.5 my-2"
+                data-spelling-phrase-day={activeDay}
+                className="w-full p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-amber-50/90 via-white to-emerald-50/60 border-2 border-amber-300 shadow-sm text-center space-y-3"
               >
-                <div className="text-xs font-extrabold text-amber-800">
-                  صورة التهجي ووقت التسجيل
+                <div className="text-xs sm:text-sm font-extrabold text-amber-800">
+                  {activeDayPlan?.phraseLabelAr || 'اقرأ العبارة بالرسم العثماني'}
                 </div>
                 <div
-                  className="text-2xl sm:text-3xl font-black text-slate-900 py-3 px-4 rounded-xl bg-white/95 border border-amber-200/80 shadow-2xs leading-relaxed"
+                  className="text-3xl sm:text-4xl md:text-[2.6rem] font-black text-slate-900 py-5 px-4 sm:px-6 rounded-2xl bg-white/95 border border-amber-200/80 shadow-2xs leading-[2]"
                   style={{ fontFamily: "'Amiri', 'Traditional Arabic', 'Scheherazade New', serif" }}
                   dir="rtl"
                 >
-                  بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                  {activeDayPlan?.phraseAr}
                 </div>
               </div>
+
+              {/* Live Elapsed & Remaining Timer Card (180 seconds max) */}
+              {canRecordOrSubmit && (
+                <div
+                  data-spelling-timer-panel="true"
+                  className="p-4 sm:p-5 rounded-2xl bg-white border-2 border-slate-200 space-y-3"
+                >
+                  <div className="grid grid-cols-2 gap-3 text-center">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-[11px] sm:text-xs font-bold text-slate-500">
+                        الوقت المسجّل
+                      </div>
+                      <div
+                        data-spelling-elapsed-timer="true"
+                        className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-0.5"
+                      >
+                        {formatRecordingDuration(elapsedSec)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                      <div className="text-[11px] sm:text-xs font-bold text-amber-800">
+                        المدة المتبقية
+                      </div>
+                      <div
+                        data-spelling-remaining-timer="true"
+                        className="text-xl sm:text-2xl font-black text-amber-900 tabular-nums mt-0.5"
+                      >
+                        {formatRecordingDuration(remainingSec)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 rounded-full ${
+                        isRecording ? 'bg-rose-500' : 'bg-slate-400'
+                      }`}
+                      style={{ width: `${recordingProgressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums">
+                    <span>٠:٠٠</span>
+                    <span>الحد الأقصى: ٠٣:٠٠ (١٨٠ ثانية)</span>
+                  </div>
+                </div>
+              )}
 
               {/* Active Controls only when unlocked */}
               {canRecordOrSubmit ? (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     {!isRecording ? (
                       <button
                         type="button"
                         data-spelling-record-start="true"
                         disabled={submitBusy}
                         onClick={() => void handleStartRecording()}
-                        className="min-h-[48px] px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm sm:text-base font-extrabold flex items-center gap-2 shadow-sm cursor-pointer active:scale-[0.98]"
+                        className="w-full sm:flex-1 min-h-[58px] px-6 py-4 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-base sm:text-lg font-extrabold flex items-center justify-center gap-2.5 shadow-md cursor-pointer active:scale-[0.98]"
                       >
-                        <Mic className="w-5 h-5 shrink-0" />
+                        <Mic className="w-6 h-6 shrink-0" />
                         <span>
                           {pendingRecording
                             ? 'إعادة التسجيل من جديد'
                             : activeTask.status === 're_record_requested'
                             ? 'سجّل قراءة جديدة الآن'
-                            : 'ابدأ تسجيل قراءة الدرس'}
+                            : 'بدء التسجيل'}
                         </span>
                       </button>
                     ) : (
@@ -1456,9 +1706,9 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                         type="button"
                         data-spelling-record-stop="true"
                         onClick={handleStopRecording}
-                        className="min-h-[48px] px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm sm:text-base font-extrabold flex items-center gap-2 shadow-sm cursor-pointer tabular-nums"
+                        className="w-full sm:flex-1 min-h-[58px] px-6 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-base sm:text-lg font-extrabold flex items-center justify-center gap-2.5 shadow-md cursor-pointer tabular-nums active:scale-[0.98]"
                       >
-                        <Square className="w-5 h-5 shrink-0 text-rose-400 fill-rose-400" />
+                        <Square className="w-6 h-6 shrink-0 text-rose-400 fill-rose-400" />
                         <span>
                           إيقاف التسجيل ({formatRecordingDuration(elapsedSec)} / ٠٣:٠٠)
                         </span>
@@ -1466,8 +1716,8 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                     )}
 
                     {isRecording && (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-700">
-                        <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
+                      <span className="inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-extrabold text-rose-700 shrink-0">
+                        <span className="w-3 h-3 rounded-full bg-rose-600 animate-pulse" />
                         جارٍ تسجيل صوتك الآن...
                       </span>
                     )}
@@ -1758,13 +2008,16 @@ export const SpellingLessonView: React.FC<SpellingLessonViewProps> = ({
                 أحسنت يا {student.name}!
               </h3>
               <p className="text-sm text-slate-600 leading-relaxed">
-                أنهيت استعراض درس التهجي لليوم {toArabicDigits(activeDay)} في {theme.nameAr}. يمكنك العودة لصفحة الفصل أو مراجعة الشريحة السابقة لتسجيل قراءتك.
+                {requiresRecording
+                  ? `أنهيت استعراض درس التهجي لليوم ${toArabicDigits(activeDay)} في ${theme.nameAr}. يمكنك العودة لصفحة الفصل أو الرجوع للشريحة السابقة لتسجيل قراءتك.`
+                  : `أنهيت مشاهدة درس التهجي لليوم ${toArabicDigits(activeDay)} في ${theme.nameAr}. لا يتطلب هذا اليوم تسجيلًا صوتيًا.`}
               </p>
             </div>
 
             <div
               className={`p-4 rounded-2xl border text-sm font-bold flex items-center justify-center gap-2 ${
-                activeTask.status === 'teacher_approved'
+                activeTask.status === 'teacher_approved' ||
+                activeTask.status === 'auto_approved'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                   : activeTask.status === 'needs_practice'
                   ? 'bg-sky-50 border-sky-200 text-sky-900'

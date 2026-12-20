@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import type { ClassroomId } from './authGuard';
 
 export const DEFAULT_RECORDINGS_BUCKET = 'student-recordings';
-export const MAX_RECORDING_SIZE_BYTES = 2_500_000; // 2.5 MB (well below Netlify 6 MB & Supabase 50 MB limits)
+export const MAX_RECORDING_SIZE_BYTES = 4_500_000; // 4.5 MB (supports full 180s audio safely below Netlify 6 MB & Supabase 50 MB limits)
 export const MIN_SIGNED_URL_TTL_SECONDS = 30;
 export const MAX_SIGNED_URL_TTL_SECONDS = 300;
 export const DEFAULT_SIGNED_URL_TTL_SECONDS = 120;

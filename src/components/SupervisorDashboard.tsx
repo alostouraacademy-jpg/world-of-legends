@@ -97,8 +97,13 @@ interface SupervisorDashboardProps {
     student: StudentRecord,
     day: number,
     subjectId: SubjectId,
-    decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
-    note?: string
+    decision:
+      | 'approve'
+      | 'return_for_review'
+      | 'save_note'
+      | SpellingReviewDecision,
+    note?: string,
+    attemptNumber?: number
   ) => Promise<void>;
   academySettings?: AcademyAccessSettings;
   onCreateStudent?: (
@@ -111,14 +116,26 @@ interface SupervisorDashboardProps {
   onLogout: () => void;
 }
 
+const SUPERVISOR_NOTE_PRESETS = [
+  'أحسنتِ يا بطلة',
+  'عمل رائع',
+  'حاولي مرة أخرى، أنتِ قادرة',
+] as const;
+
 function getSupervisorDecisionLabel(
-  decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+  decision:
+    | 'approve'
+    | 'return_for_review'
+    | 'save_note'
+    | SpellingReviewDecision
 ): string {
   switch (decision) {
     case 'approve':
       return 'اعتماد';
     case 'return_for_review':
       return 'إعادة للمراجعة';
+    case 'save_note':
+      return 'حفظ ملاحظة';
     case 'mastered':
       return 'متقن';
     case 'needs_practice':
@@ -624,12 +641,25 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
 
   const handleSupervisorDecision = async (
     student: StudentRecord,
-    decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+    decision:
+      | 'approve'
+      | 'return_for_review'
+      | 'save_note'
+      | SpellingReviewDecision
   ) => {
     const noteKey = `${student.id}_${selectedDay}_${subjectFilter}`;
     const existingNote =
       student.days[selectedDay]?.[subjectFilter]?.teacherNote ?? '';
     const noteToSend = (notesMap[noteKey] ?? existingNote).trim();
+    if (decision === 'save_note' && !noteToSend) {
+      const msg = 'يرجى كتابة ملاحظة المعلمة قبل الحفظ.';
+      setActionFeedback({ type: 'error', message: msg });
+      setRowFeedbackMap((prev) => ({
+        ...prev,
+        [noteKey]: { type: 'error', message: msg },
+      }));
+      return;
+    }
     const rowKey = `${student.id}_${selectedDay}_${subjectFilter}_${decision}`;
 
     setActionFeedback(null);
@@ -649,7 +679,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         noteToSend || undefined
       );
       const successMessage =
-        decision === 'approve'
+        decision === 'save_note'
+          ? `تم حفظ وإرسال الملاحظة للطالب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
+          : decision === 'approve'
           ? `تم الاعتماد الإشرافي لواجب ${student.name} في ${SUBJECTS[subjectFilter].name} (اليوم ${toArabicDigits(selectedDay)}).`
           : decision === 'return_for_review'
           ? `تمت إعادة واجب ${student.name} للمراجعة مع حفظ الملاحظة.`
@@ -663,7 +695,9 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         [noteKey]: {
           type: 'success',
           message:
-            decision === 'approve'
+            decision === 'save_note'
+              ? 'تم حفظ وإرسال الملاحظة بنجاح.'
+              : decision === 'approve'
               ? 'تم حفظ الاعتماد الإشرافي بنجاح.'
               : decision === 'return_for_review'
               ? 'تمت إعادة الواجب للمراجعة بنجاح.'
@@ -1908,16 +1942,22 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                             const reRecordBusy =
                               submittingKey ===
                               `${s.id}_${selectedDay}_${subjectFilter}_re_record`;
+                            const saveNoteBusy =
+                              submittingKey ===
+                              `${s.id}_${selectedDay}_${subjectFilter}_save_note`;
                             const rowBusy =
                               approveBusy ||
                               returnBusy ||
                               masteredBusy ||
                               needsPracticeBusy ||
-                              reRecordBusy;
+                              reRecordBusy ||
+                              saveNoteBusy;
                             const rowIsManualReview =
                               isManualReviewSubject ||
                               (subjectFilter === 'english' &&
                                 isEnglishKubraClassroom(s.classroomId));
+                            const rowSupportsTeacherNote =
+                              rowIsManualReview || subjectFilter === 'english';
                             const rowUsesThreeWay = usesThreeWayEvaluation(
                               subjectFilter,
                               s.classroomId,
@@ -2112,24 +2152,83 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
                                         })}
                                       </div>
                                     )}
-                                  {rowIsManualReview ? (
-                                    <input
-                                      type="text"
-                                      maxLength={300}
-                                      value={
-                                        notesMap[noteKey] ??
-                                        task.teacherNote ??
-                                        ''
-                                      }
-                                      onChange={(e) =>
-                                        setNotesMap((prev) => ({
-                                          ...prev,
-                                          [noteKey]: e.target.value,
-                                        }))
-                                      }
-                                      placeholder="ملاحظة إشرافية..."
-                                      className="w-full max-w-[230px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
-                                    />
+                                  {rowSupportsTeacherNote ? (
+                                    task.status === 'not_started' ? (
+                                      <span className="text-xs text-slate-400">
+                                        بانتظار حل الطالب لإضافة الملاحظة
+                                      </span>
+                                    ) : (
+                                      <div className="space-y-1.5 max-w-[270px]">
+                                        <label
+                                          htmlFor={`sup-note-${noteKey}`}
+                                          className="block text-[11px] font-bold text-slate-700"
+                                        >
+                                          ملاحظة المعلمة
+                                        </label>
+                                        <input
+                                          id={`sup-note-${noteKey}`}
+                                          type="text"
+                                          maxLength={300}
+                                          value={
+                                            notesMap[noteKey] ??
+                                            task.teacherNote ??
+                                            ''
+                                          }
+                                          onChange={(e) =>
+                                            setNotesMap((prev) => ({
+                                              ...prev,
+                                              [noteKey]: e.target.value,
+                                            }))
+                                          }
+                                          placeholder="اكتب ملاحظة تشجيعية أو إشرافية..."
+                                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                                        />
+                                        <div className="flex flex-wrap gap-1">
+                                          {SUPERVISOR_NOTE_PRESETS.map(
+                                            (preset) => (
+                                              <button
+                                                key={preset}
+                                                type="button"
+                                                disabled={rowBusy}
+                                                onClick={() =>
+                                                  setNotesMap((prev) => ({
+                                                    ...prev,
+                                                    [noteKey]: preset,
+                                                  }))
+                                                }
+                                                className="px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-[10px] font-bold text-amber-900 cursor-pointer"
+                                              >
+                                                {preset}
+                                              </button>
+                                            )
+                                          )}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          data-save-note-btn="true"
+                                          disabled={
+                                            rowBusy ||
+                                            !(
+                                              notesMap[noteKey] ??
+                                              task.teacherNote ??
+                                              ''
+                                            ).trim()
+                                          }
+                                          onClick={() =>
+                                            void handleSupervisorDecision(
+                                              s,
+                                              'save_note'
+                                            )
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-[11px] font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+                                        >
+                                          {saveNoteBusy && (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          )}
+                                          <span>حفظ وإرسال الملاحظة</span>
+                                        </button>
+                                      </div>
+                                    )
                                   ) : (
                                     <span className="text-xs text-slate-400">
                                       —

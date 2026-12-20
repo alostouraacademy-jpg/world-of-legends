@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Compass,
   Lock,
+  MessageSquareText,
   Pause,
   Play,
   Repeat,
@@ -17,8 +18,10 @@ import {
   CLASSROOMS,
   CLASSROOM_LIST,
   TEN_DAY_CURRICULUM,
+  formatArabicNoteDateTime,
   getStaffForAssignment,
   getStatusLabel,
+  getTeacherNoteAuthorLabel,
   toArabicDigits,
 } from '../data/academyData';
 import { audioService, type QuranPlaybackStatus } from '../services/audioService';
@@ -154,11 +157,13 @@ interface BuildingActivityModalProps extends AcademyDayGateProps {
   onUpdateAvatar: (avatar: AvatarConfig) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: EnglishAutoAnswerPayload | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number },
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
     subjectId: 'noor' | 'quran',
-    submission: NoorSubmissionPayload | QuranSubmissionPayload
+    submission: NoorSubmissionPayload | QuranSubmissionPayload,
+    dayOverride?: number
   ) => Promise<ManualTaskSubmitResponse>;
   onUploadRecording: (
     subjectId: RecordingSubjectId,
@@ -404,7 +409,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     setSubmittingSubject('english');
 
     try {
-      const res = await onSubmitAutoTask('english', { letter });
+      const res = await onSubmitAutoTask('english', { letter }, dayIndex);
       if (!isMountedRef.current) return;
 
       if (res.approved) {
@@ -444,7 +449,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     setSubmittingSubject('math');
 
     try {
-      const res = await onSubmitAutoTask('math', { number: num });
+      const res = await onSubmitAutoTask('math', { number: num }, dayIndex);
       if (!isMountedRef.current) return;
 
       if (res.approved) {
@@ -486,7 +491,7 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     }
     if (pendingNoorRecording?.uploadStatus === 'failed') {
       setSubmitError(
-        'يوجد تسجيل صوتي لم يكتمل رفعه بعد. يرجى الضغط على «إعادة محاولة الرفع» أو تجاهله قبل إرسال الواجب.'
+        'يوجد تسجيل صوتي لم يكتمل رفعه بعد. يرجى الضغط على «إعادة محاولة الرفع» ثم إعادة محاولة إرسال الواجب.'
       );
       return;
     }
@@ -501,10 +506,26 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
 
     setSubmittingSubject('noor');
     try {
-      const res = await onSubmitManualTask('noor', {
-        confirmedComplete: true,
-        tappedSyllables,
-      });
+      if (pendingNoorRecording && onUploadRecording) {
+        const uploadingState: PendingLocalRecording = {
+          ...pendingNoorRecording,
+          uploadStatus: 'uploading',
+          errorMessage: undefined,
+        };
+        setPendingNoorRecording(uploadingState);
+        await onUploadRecording('noor', uploadingState);
+        if (!isMountedRef.current) return;
+        setPendingNoorRecording(null);
+      }
+
+      const res = await onSubmitManualTask(
+        'noor',
+        {
+          confirmedComplete: true,
+          tappedSyllables,
+        },
+        dayIndex
+      );
       if (!isMountedRef.current) return;
 
       const starsNote =
@@ -516,10 +537,15 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
       audioService.playCatalogClip('submit_homework');
     } catch (err) {
       if (!isMountedRef.current) return;
+      if (pendingNoorRecording) {
+        setPendingNoorRecording(
+          recordingService.getPendingRecording(student.id, dayIndex, 'noor')
+        );
+      }
       setSubmitError(
         err instanceof Error && err.message
           ? err.message
-          : 'تعذر إرسال قراءة نور البيان، يرجى المحاولة مرة أخرى.'
+          : 'تعذر رفع التسجيل أو إرسال قراءة نور البيان، يرجى المحاولة مرة أخرى دون فقد التسجيل.'
       );
     } finally {
       if (isMountedRef.current) {
@@ -553,13 +579,17 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
     const ayahNumber: 285 | 286 = dayIndex <= 5 ? 285 : 286;
 
     try {
-      const res = await onSubmitManualTask('quran', {
-        confirmedComplete: true,
-        surahId: '2',
-        ayahNumber,
-        ayahRange: curriculum.quran.ayahRange,
-        recitationMode: 'recorded',
-      });
+      const res = await onSubmitManualTask(
+        'quran',
+        {
+          confirmedComplete: true,
+          surahId: '2',
+          ayahNumber,
+          ayahRange: curriculum.quran.ayahRange,
+          recitationMode: 'recorded',
+        },
+        dayIndex
+      );
       if (!isMountedRef.current) return;
 
       const starsNote =
@@ -711,6 +741,31 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                 </div>
               )}
 
+              {dayTasks.english.teacherNote && (
+                <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950 text-xs sm:text-sm space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold text-emerald-800">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>
+                        ملاحظة المعلمة ({getTeacherNoteAuthorLabel(dayTasks.english, student.classroomId, 'english')})
+                      </span>
+                    </span>
+                    {(dayTasks.english.noteUpdatedAt ||
+                      dayTasks.english.reviewedAt ||
+                      dayTasks.english.updatedAt) && (
+                      <span className="text-[11px] font-bold text-emerald-700/80">
+                        {formatArabicNoteDateTime(
+                          dayTasks.english.noteUpdatedAt ||
+                            dayTasks.english.reviewedAt ||
+                            dayTasks.english.updatedAt
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-semibold text-slate-800">{dayTasks.english.teacherNote}</p>
+                </div>
+              )}
+
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-sm">
                 <span className="text-slate-600">
                   الحالة الحالية: <strong>{getStatusLabel(dayTasks.english.status)}</strong>
@@ -790,8 +845,27 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
               )}
 
               {dayTasks.noor.teacherNote && (
-                <div className="p-3 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs font-bold">
-                  ملاحظة المعلمة: {dayTasks.noor.teacherNote}
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-xs sm:text-sm space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold text-amber-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>
+                        ملاحظة المعلمة ({getTeacherNoteAuthorLabel(dayTasks.noor, student.classroomId, 'noor')})
+                      </span>
+                    </span>
+                    {(dayTasks.noor.noteUpdatedAt ||
+                      dayTasks.noor.reviewedAt ||
+                      dayTasks.noor.updatedAt) && (
+                      <span className="text-[11px] font-bold text-amber-800/80">
+                        {formatArabicNoteDateTime(
+                          dayTasks.noor.noteUpdatedAt ||
+                            dayTasks.noor.reviewedAt ||
+                            dayTasks.noor.updatedAt
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-semibold text-slate-900">{dayTasks.noor.teacherNote}</p>
                 </div>
               )}
 
@@ -817,8 +891,8 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                     {dayTasks.noor.status === 'teacher_approved'
                       ? 'تم اعتماد القراءة من المعلمة'
                       : submittingSubject === 'noor'
-                      ? 'جارٍ الإرسال للمعلمة...'
-                      : 'أتممت القراءة — أرسل للمعلمة للمراجعة'}
+                      ? 'جارٍ رفع التسجيل وإرساله للمعلمة...'
+                      : 'إنهاء التسجيل وإرساله للمعلمة'}
                   </button>
                 </div>
               </div>
@@ -949,8 +1023,27 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
               )}
 
               {dayTasks.quran.teacherNote && (
-                <div className="p-3 rounded-xl border bg-amber-50 border-amber-200 text-amber-900 text-xs font-bold">
-                  ملاحظة المعلمة: {dayTasks.quran.teacherNote}
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 text-amber-950 text-xs sm:text-sm space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold text-amber-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>
+                        ملاحظة المعلمة ({getTeacherNoteAuthorLabel(dayTasks.quran, student.classroomId, 'quran')})
+                      </span>
+                    </span>
+                    {(dayTasks.quran.noteUpdatedAt ||
+                      dayTasks.quran.reviewedAt ||
+                      dayTasks.quran.updatedAt) && (
+                      <span className="text-[11px] font-bold text-amber-800/80">
+                        {formatArabicNoteDateTime(
+                          dayTasks.quran.noteUpdatedAt ||
+                            dayTasks.quran.reviewedAt ||
+                            dayTasks.quran.updatedAt
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-semibold text-slate-900">{dayTasks.quran.teacherNote}</p>
                 </div>
               )}
 
@@ -1242,6 +1335,31 @@ export const BuildingActivityModal: React.FC<BuildingActivityModalProps> = ({
                     }`}
                   >
                     {mathFeedback}
+                  </div>
+                )}
+
+                {dayTasks.math.teacherNote && (
+                  <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950 text-xs sm:text-sm space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold text-emerald-800">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MessageSquareText className="w-4 h-4 shrink-0" />
+                        <span>
+                          ملاحظة المعلمة ({getTeacherNoteAuthorLabel(dayTasks.math, student.classroomId, 'math')})
+                        </span>
+                      </span>
+                      {(dayTasks.math.noteUpdatedAt ||
+                        dayTasks.math.reviewedAt ||
+                        dayTasks.math.updatedAt) && (
+                        <span className="text-[11px] font-bold text-emerald-700/80">
+                          {formatArabicNoteDateTime(
+                            dayTasks.math.noteUpdatedAt ||
+                              dayTasks.math.reviewedAt ||
+                              dayTasks.math.updatedAt
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-semibold text-slate-800">{dayTasks.math.teacherNote}</p>
                   </div>
                 )}
 

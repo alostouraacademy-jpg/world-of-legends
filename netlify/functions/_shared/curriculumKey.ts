@@ -2787,7 +2787,8 @@ const ALLOWED_SAVED_AUDIO_MIME_TYPES = new Set<string>([
   'audio/ogg',
 ]);
 
-const MAX_SAVED_RECORDING_BYTES = 2_500_000;
+const MAX_SAVED_RECORDING_BYTES = 4_500_000;
+const MIN_SAVED_RECORDING_SECONDS = 1;
 const MAX_SAVED_RECORDING_SECONDS = 180;
 
 function isValidUploadedAtValue(rawValue: unknown): boolean {
@@ -2971,7 +2972,7 @@ export function validateSavedRecordingMeta(params: {
   if (
     typeof meta.durationSec !== 'number' ||
     !Number.isFinite(meta.durationSec) ||
-    meta.durationSec <= 0 ||
+    meta.durationSec < MIN_SAVED_RECORDING_SECONDS ||
     meta.durationSec > MAX_SAVED_RECORDING_SECONDS
   ) {
     return {

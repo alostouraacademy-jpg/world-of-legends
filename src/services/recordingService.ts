@@ -9,6 +9,7 @@ import {
 } from './apiClient';
 import { audioService } from './audioService';
 
+export const CLIENT_MIN_RECORDING_DURATION_SECONDS = 1;
 export const CLIENT_MAX_RECORDING_DURATION_SECONDS = 180;
 
 export const ALLOWED_CLIENT_RECORDING_MIME_TYPES = new Set<string>([
@@ -128,7 +129,7 @@ export function validateLocalRecordingBeforeUpload(params: {
       valid: false,
       code: 'PAYLOAD_TOO_LARGE',
       message:
-        'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (2.5 ميجابايت). يرجى تسجيل مقطع أقصر.',
+        'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (4.5 ميجابايت). يرجى تسجيل مقطع أقصر.',
     };
   }
 
@@ -141,6 +142,15 @@ export function validateLocalRecordingBeforeUpload(params: {
       valid: false,
       code: 'INVALID_DURATION',
       message: 'مدة التسجيل غير صالحة، يرجى إعادة المحاولة.',
+    };
+  }
+
+  if (durationSec < CLIENT_MIN_RECORDING_DURATION_SECONDS) {
+    return {
+      valid: false,
+      code: 'DURATION_TOO_SHORT',
+      message:
+        'مدة التسجيل قصيرة جدًا (أقل من ثانية واحدة)؛ يرجى قراءة العبارة كاملة وإعادة التسجيل.',
     };
   }
 

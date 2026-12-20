@@ -284,6 +284,9 @@ function mapSpellingAttempts(
           : undefined,
       teacherNote:
         typeof rec.teacherNote === 'string' ? rec.teacherNote : undefined,
+      noteUpdatedAt: formatFirestoreTimestamp(rec.noteUpdatedAt),
+      noteUpdatedBy:
+        typeof rec.noteUpdatedBy === 'string' ? rec.noteUpdatedBy : undefined,
       reviewedBy:
         typeof rec.reviewedBy === 'string' ? rec.reviewedBy : undefined,
       reviewedByStaffId:
@@ -395,6 +398,14 @@ export function mapSubmissionDocToTaskProgress(data: DocumentData): {
     lastSubmittedAt: formatFirestoreTimestamp(data.lastSubmittedAt),
     teacherNote:
       typeof data.teacherNote === 'string' ? data.teacherNote : undefined,
+    noteUpdatedAt: formatFirestoreTimestamp(data.noteUpdatedAt),
+    noteUpdatedBy:
+      typeof data.noteUpdatedBy === 'string' ? data.noteUpdatedBy : undefined,
+    noteAttemptNumber:
+      typeof data.noteAttemptNumber === 'number' &&
+      Number.isInteger(data.noteAttemptNumber)
+        ? data.noteAttemptNumber
+        : undefined,
     reviewedBy:
       typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
     reviewedByStaffId:
@@ -409,6 +420,7 @@ export function mapSubmissionDocToTaskProgress(data: DocumentData): {
     reviewDecision:
       data.reviewDecision === 'approve' ||
       data.reviewDecision === 'return_for_review' ||
+      data.reviewDecision === 'save_note' ||
       data.reviewDecision === 'mastered' ||
       data.reviewDecision === 'needs_practice' ||
       data.reviewDecision === 're_record'
@@ -901,6 +913,9 @@ export interface SpellingStudentNotification {
   reviewedAt: string;
   reviewedBy?: string;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  updatedAt?: string;
 }
 
 const SPELLING_SEEN_PREFIX = 'wol_spelling_review_seen_v1_';
@@ -980,6 +995,9 @@ export function getUnseenSpellingNotifications(
       reviewedAt: stamp,
       reviewedBy: task.reviewedBy,
       teacherNote: task.teacherNote,
+      noteUpdatedAt: task.noteUpdatedAt,
+      noteUpdatedBy: task.noteUpdatedBy,
+      updatedAt: task.updatedAt,
     });
   }
   return list.sort((a, b) => b.day - a.day);
@@ -1050,6 +1068,9 @@ export interface NoorStudentNotification {
   reviewedAt: string;
   reviewedBy?: string;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  updatedAt?: string;
   isThreeWay: boolean;
 }
 
@@ -1163,6 +1184,9 @@ export function getUnseenNoorNotifications(
       reviewedAt: stamp,
       reviewedBy: task.reviewedBy,
       teacherNote: task.teacherNote,
+      noteUpdatedAt: task.noteUpdatedAt,
+      noteUpdatedBy: task.noteUpdatedBy,
+      updatedAt: task.updatedAt,
       isThreeWay: Boolean(task.spellingEvaluation),
     });
   }
@@ -1176,6 +1200,9 @@ export interface EnglishKubraStudentNotification {
   reviewedAt: string;
   reviewedBy?: string;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  updatedAt?: string;
 }
 
 const ENGLISH_KUBRA_SEEN_PREFIX = 'wol_english_kubra_review_seen_v1_';
@@ -1282,6 +1309,9 @@ export function getUnseenEnglishKubraNotifications(
       reviewedAt: stamp,
       reviewedBy: task.reviewedBy,
       teacherNote: task.teacherNote,
+      noteUpdatedAt: task.noteUpdatedAt,
+      noteUpdatedBy: task.noteUpdatedBy,
+      updatedAt: task.updatedAt,
     });
   }
   return list.sort((a, b) => b.day - a.day);

@@ -773,18 +773,51 @@ export function getStatusLabel(status: string): string {
     case 'not_started':
       return 'لم يبدأ';
     case 'pending_review':
-      return 'تم الإرسال وبانتظار مراجعة المعلمة';
+      return 'بانتظار المعلمة';
     case 'needs_practice':
       return 'يحتاج تدريبًا (تمت مراجعة المعلمة)';
     case 're_record_requested':
       return 'مطلوب إعادة التسجيل من المعلمة';
     case 'auto_approved':
-      return 'معتمد تلقائيًا';
+      return 'معتمد (تلقائيًا)';
     case 'teacher_approved':
-      return 'متقن — تمت مراجعته واعتماده من المعلمة';
+      return 'معتمد (من المعلمة)';
     default:
       return status;
   }
+}
+
+export function formatArabicNoteDateTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('ar-SA', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(d);
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+}
+
+export function getTeacherNoteAuthorLabel(
+  task: {
+    noteUpdatedBy?: string;
+    reviewedBy?: string;
+  } | undefined,
+  classroomId: ClassroomId,
+  subjectId: SubjectId
+): string {
+  if (task?.noteUpdatedBy && task.noteUpdatedBy.trim()) {
+    return task.noteUpdatedBy.trim();
+  }
+  if (task?.reviewedBy && task.reviewedBy.trim()) {
+    return task.reviewedBy.trim();
+  }
+  return getStaffForAssignment(classroomId, subjectId)?.name ?? 'المعلمة';
 }
 
 export function toArabicDigits(input: number | string): string {

@@ -1095,10 +1095,18 @@ test('Test 5: Strict boundary isolation: Fun/Train Day 1, Honey/Ocean Day 2+, Te
   );
   assert.equal(day2Reject.status, 400);
 
-  // Spelling Day 1 still grants 0 submission + 0 mastery stars
+  // Spelling Day 5 still grants 0 submission + 0 mastery stars
+  const { db: spDay5OpenDb } = createMockDb({
+    ...createBaseAcademyDocs(),
+    'academySettings/academy': {
+      openedDays: [1, 5],
+      updatedAt: '2026-12-18T00:00:00.000Z',
+      updatedByName: 'أ. رقية أحمد',
+    },
+  });
   const honeyUpload = createRecordingsUploadHandler({
     verifyBearerToken: async () => tokenForStudent('1001', 'honey'),
-    getAdminDb: () => db,
+    getAdminDb: () => spDay5OpenDb,
     uploadRecordingObject: async (args) => ({
       bucket: 'student-recordings',
       objectPath: args.objectPath,
@@ -1107,19 +1115,23 @@ test('Test 5: Strict boundary isolation: Fun/Train Day 1, Honey/Ocean Day 2+, Te
       contentType: args.contentType,
     }),
   });
+  const honeyManualDay5Open = createTasksSubmitManualHandler({
+    verifyBearerToken: async () => tokenForStudent('1001', 'honey'),
+    getAdminDb: () => spDay5OpenDb,
+  });
   const spUp = await honeyUpload(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x77 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x77 }),
     })
   );
   assert.equal(spUp.status, 200);
-  const spSub = await honeyManual(
+  const spSub = await honeyManualDay5Open(
     new Request('https://example.test/api/tasks-submit-manual', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         submission: { confirmedComplete: true },
       }),
@@ -1214,7 +1226,7 @@ test('Test 7: staffFirestoreService.reviewTask enforces 3-way Noor Day 1 Honey/O
       subjects: ['quran'],
     },
     'academySettings/academy': {
-      openedDays: [1, 2],
+      openedDays: [1, 2, 5],
       updatedAt: '2026-12-18T00:00:00.000Z',
       updatedByName: 'أ. رقية أحمد',
     },
@@ -1521,7 +1533,7 @@ test('Test 7: staffFirestoreService.reviewTask enforces 3-way Noor Day 1 Honey/O
       await honeySpUp(
         new Request('https://example.test/api/recordings-upload', {
           method: 'POST',
-          body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x61 }),
+          body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x61 }),
         })
       )
     ).status,
@@ -1534,7 +1546,7 @@ test('Test 7: staffFirestoreService.reviewTask enforces 3-way Noor Day 1 Honey/O
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            day: 1,
+            day: 5,
             subjectId: 'spelling',
             submission: { confirmedComplete: true },
           }),
@@ -1543,13 +1555,13 @@ test('Test 7: staffFirestoreService.reviewTask enforces 3-way Noor Day 1 Honey/O
     ).status,
     200
   );
-  honeyStudent.days[1].spelling = { status: 'pending_review' };
+  honeyStudent.days[5].spelling = { status: 'pending_review' };
   await assert.rejects(
     () =>
       yasmin.service.reviewTask({
         actor: yasminActor,
         student: honeyStudent,
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         decision: 'approve',
       }),
@@ -1559,7 +1571,7 @@ test('Test 7: staffFirestoreService.reviewTask enforces 3-way Noor Day 1 Honey/O
   const spMastered = await yasmin.service.reviewTask({
     actor: yasminActor,
     student: honeyStudent,
-    day: 1,
+    day: 5,
     subjectId: 'spelling',
     decision: 'mastered',
     teacherNote: 'تهجي ممتاز',

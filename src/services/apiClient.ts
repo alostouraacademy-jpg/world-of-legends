@@ -16,7 +16,7 @@ import {
 } from './firebaseClient';
 
 export const DEFAULT_API_BASE_URL = '/api';
-export const CLIENT_MAX_RECORDING_SIZE_BYTES = 2_500_000;
+export const CLIENT_MAX_RECORDING_SIZE_BYTES = 4_500_000;
 const DEFAULT_JSON_TIMEOUT_MS = 15_000;
 const DEFAULT_UPLOAD_TIMEOUT_MS = 35_000;
 
@@ -107,6 +107,10 @@ export type ManualTaskSubmitRequest =
           }
         | {
             confirmedComplete: true;
+            mode: 'young_learners_letters_v1';
+          }
+        | {
+            confirmedComplete: true;
             mode: 'kubra_v1';
           };
     }
@@ -126,6 +130,7 @@ export type ManualTaskSubmitRequest =
       subjectId: 'spelling';
       submission: {
         confirmedComplete: true;
+        mode?: 'watch_only';
       };
     }
   | {
@@ -139,7 +144,7 @@ export type ManualTaskSubmitRequest =
 
 export interface ManualTaskSubmitResponse {
   submitted: boolean;
-  status: 'pending_review';
+  status: 'pending_review' | 'auto_approved' | 'teacher_approved';
   spellingLocked?: boolean;
   masteryVerified: boolean;
   awardedTier: number;
@@ -155,34 +160,46 @@ export type TaskReviewRequest =
       studentId: string;
       day: number;
       subjectId: 'quran';
-      decision: 'approve' | 'return_for_review';
+      decision: 'approve' | 'return_for_review' | 'save_note';
       teacherNote?: string;
+      attemptNumber?: number;
     }
   | {
       studentId: string;
       day: number;
       subjectId: 'noor';
-      decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
+      decision:
+        | 'approve'
+        | 'return_for_review'
+        | 'save_note'
+        | SpellingReviewDecision;
       teacherNote?: string;
+      attemptNumber?: number;
     }
   | {
       studentId: string;
       day: number;
       subjectId: 'spelling';
-      decision: SpellingReviewDecision;
+      decision: SpellingReviewDecision | 'save_note';
       teacherNote?: string;
+      attemptNumber?: number;
     }
   | {
       studentId: string;
       day: number;
       subjectId: 'english';
-      decision: 'approve' | 'return_for_review';
+      decision: 'approve' | 'return_for_review' | 'save_note';
       teacherNote?: string;
+      attemptNumber?: number;
     };
 
 export interface TaskReviewResponse {
   reviewed: boolean;
-  decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  decision:
+    | 'approve'
+    | 'return_for_review'
+    | 'save_note'
+    | SpellingReviewDecision;
   status: TaskStatus;
   spellingEvaluation?: SpellingEvaluation;
   spellingLocked?: boolean;
@@ -193,6 +210,9 @@ export interface TaskReviewResponse {
   badges: string[];
   reviewedBy: string;
   teacherNote: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  noteAttemptNumber?: number;
   alreadyApproved: boolean;
 }
 
@@ -356,7 +376,7 @@ function defaultArabicErrorMessage(status: number): string {
     case 409:
       return 'لا يمكن تعديل هذا السجل في حالته الحالية.';
     case 413:
-      return 'حجم الملف يتجاوز الحد الأقصى المسموح به (2.5 ميجابايت).';
+      return 'حجم الملف يتجاوز الحد الأقصى المسموح به (4.5 ميجابايت).';
     case 429:
       return 'تم تجاوز عدد المحاولات المسموح به مؤقتًا. يرجى الانتظار ثم المحاولة.';
     default:
@@ -616,7 +636,7 @@ export function createApiClient(deps: ApiClientDeps = {}) {
           new ApiClientError({
             status: 413,
             code: 'PAYLOAD_TOO_LARGE',
-            message: 'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (2.5 ميجابايت).',
+            message: 'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (4.5 ميجابايت).',
           })
         );
       }

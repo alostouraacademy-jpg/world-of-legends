@@ -30,6 +30,7 @@ import {
 } from '../types/academy';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
 import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
+import { YoungLearnersNoorLessonView } from './YoungLearnersNoorLessonView';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
 import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { EnglishKubraLessonView } from './EnglishKubraLessonView';
@@ -40,16 +41,23 @@ import {
   isYoungLearnersNoorDay1,
   usesThreeWayEvaluation,
 } from '../data/noorYoungLearnersDay1';
+import { isYoungLearnersNoorExtendedDay } from '../data/noorYoungLearnersLetters';
 import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 
 function formatModalReviewDecision(
-  decision: 'approve' | 'return_for_review' | SpellingReviewDecision
+  decision:
+    | 'approve'
+    | 'return_for_review'
+    | 'save_note'
+    | SpellingReviewDecision
 ): string {
   switch (decision) {
     case 'approve':
       return 'اعتماد';
     case 'return_for_review':
       return 'إعادة للمراجعة';
+    case 'save_note':
+      return 'حفظ ملاحظة';
     case 'mastered':
       return 'متقن';
     case 'needs_practice':
@@ -346,8 +354,21 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                               )}
 
                             {task?.teacherNote && (
-                              <div className="text-[11px] text-slate-600">
-                                ملاحظة: {task.teacherNote}
+                              <div className="text-[11px] text-slate-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                                <span className="font-bold">ملاحظة المعلمة:</span>{' '}
+                                {task.teacherNote}
+                                {(task.noteUpdatedBy ||
+                                  task.reviewedBy ||
+                                  task.noteUpdatedAt ||
+                                  task.reviewedAt) && (
+                                  <div className="text-[10px] text-slate-500 mt-0.5">
+                                    {task.noteUpdatedBy || task.reviewedBy || ''}
+                                    {(task.noteUpdatedAt || task.reviewedAt) &&
+                                      ` · ${formatArabicDateTime(
+                                        task.noteUpdatedAt || task.reviewedAt
+                                      )}`}
+                                  </div>
+                                )}
                               </div>
                             )}
 
@@ -517,9 +538,22 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                 }}
               />
             )}
+          {previewSubject === 'noor' &&
+            isYoungLearnersNoorExtendedDay(student.classroomId, previewDay) && (
+              <YoungLearnersNoorLessonView
+                student={student}
+                dayIndex={previewDay}
+                isSupervisorPreview={true}
+                onClose={() => {
+                  setPreviewSubject(null);
+                  setPreviewDay(null);
+                }}
+              />
+            )}
           {(previewSubject === 'quran' ||
             (previewSubject === 'noor' &&
-              !isYoungLearnersNoorDay1(student.classroomId, previewDay))) && (
+              !isYoungLearnersNoorDay1(student.classroomId, previewDay) &&
+              !isYoungLearnersNoorExtendedDay(student.classroomId, previewDay))) && (
             <BuildingActivityModal
               buildingId={previewSubject === 'quran' ? 'dome_of_light' : 'reading_house'}
               student={{ ...student, currentDay: previewDay }}

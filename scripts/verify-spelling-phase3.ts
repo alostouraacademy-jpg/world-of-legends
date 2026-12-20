@@ -436,8 +436,15 @@ function tokenForSupervisor(): DecodedIdToken {
   } as unknown as DecodedIdToken;
 }
 
-test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resubmit (409), and awards 0 stars', async () => {
-  const { db, store } = createMockDb(createBaseAcademyDocs());
+test('Test 1: Student Spelling upload + submit on Day 5 locks task, blocks re-upload/resubmit (409), and awards 0 stars', async () => {
+  const docs = createBaseAcademyDocs();
+  docs['academySettings/spelling'] = {
+    maxOpenDay: 5,
+    openedDays: [1, 5],
+    updatedAt: '2026-12-15T00:00:00.000Z',
+    updatedByName: 'أ. رقية أحمد',
+  };
+  const { db, store } = createMockDb(docs);
   let deletedCount = 0;
 
   const uploadHandler = createRecordingsUploadHandler({
@@ -465,11 +472,11 @@ test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resu
     getAdminDb: () => db,
   });
 
-  // 1) Upload recording for opened Day 1
+  // 1) Upload recording for opened recording Day 5
   const upRes = await uploadHandler(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x51 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x51 }),
     })
   );
   assert.equal(upRes.status, 200);
@@ -482,13 +489,13 @@ test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resu
   assert.equal(upBody.attemptNumber, 1);
   assert.equal(upBody.starsAwarded, 0);
 
-  // 2) Submit Spelling Day 1 -> becomes pending_review and locked
+  // 2) Submit Spelling Day 5 -> becomes pending_review and locked
   const subRes = await manualHandler(
     new Request('https://example.test/api/tasks-submit-manual', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         submission: { confirmedComplete: true },
       }),
@@ -506,7 +513,7 @@ test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resu
   assert.equal(subBody.starsAwarded, 0);
   assert.equal(subBody.totalStars, 4);
 
-  const subDoc = store.get('submissions/1001_1_spelling');
+  const subDoc = store.get('submissions/1001_5_spelling');
   assert.equal(subDoc?.spellingLocked, true);
   assert.equal(subDoc?.lastAttemptNumber, 1);
   assert.equal(Array.isArray(subDoc?.attempts), true);
@@ -516,7 +523,7 @@ test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resu
   const blockedUpRes = await uploadHandler(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x52 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x52 }),
     })
   );
   assert.equal(blockedUpRes.status, 409);
@@ -527,7 +534,7 @@ test('Test 1: Student Spelling upload + submit locks task, blocks re-upload/resu
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         submission: { confirmedComplete: true },
       }),
@@ -614,8 +621,15 @@ test('Test 2: Pre-submit local recording stays strictly in memory until upload +
   assert.equal(svc.getPendingRecording('1001', 1, 'spelling'), null);
 });
 
-test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero deletion, and attempt playback', async () => {
-  const { db, store } = createMockDb(createBaseAcademyDocs());
+test('Test 3 & 4: Teacher 3-way evaluation on Day 5, preserved attempts & history, zero deletion, and attempt playback', async () => {
+  const docs = createBaseAcademyDocs();
+  docs['academySettings/spelling'] = {
+    maxOpenDay: 5,
+    openedDays: [1, 5],
+    updatedAt: '2026-12-15T00:00:00.000Z',
+    updatedByName: 'أ. رقية أحمد',
+  };
+  const { db, store } = createMockDb(docs);
   let deleteCalls = 0;
 
   const uploadHandler = createRecordingsUploadHandler({
@@ -649,11 +663,11 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
     getAdminDb: () => db,
   });
 
-  // Upload Attempt 1 & Submit
+  // Upload Attempt 1 & Submit on recording Day 5
   const up1Res = await uploadHandler(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x11 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x11 }),
     })
   );
   assert.equal(up1Res.status, 200);
@@ -662,7 +676,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         submission: { confirmedComplete: true },
       }),
@@ -677,7 +691,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         studentId: '1001',
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         decision: 'needs_practice',
         teacherNote: 'أحسنت، تدربي على مد الألف',
@@ -693,13 +707,13 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
   assert.equal(npBody.status, 'needs_practice');
   assert.equal(npBody.spellingEvaluation, 'needs_practice');
   assert.equal(npBody.starsAwarded, 0);
-  assert.equal(store.get('submissions/1001_1_spelling')?.spellingLocked, true);
+  assert.equal(store.get('submissions/1001_5_spelling')?.spellingLocked, true);
 
   // Upload still blocked under needs_practice
   const blockedWhileNP = await uploadHandler(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x22 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x22 }),
     })
   );
   assert.equal(blockedWhileNP.status, 409);
@@ -711,7 +725,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         studentId: '1001',
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         decision: 're_record',
         teacherNote: 'أعيدي تسجيل الكلمات ببطء',
@@ -719,7 +733,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
     })
   );
   assert.equal(rrRes.status, 200);
-  const afterRR = store.get('submissions/1001_1_spelling');
+  const afterRR = store.get('submissions/1001_5_spelling');
   assert.equal(afterRR?.status, 're_record_requested');
   assert.equal(afterRR?.spellingLocked, false);
 
@@ -727,7 +741,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
   const up2Res = await uploadHandler(
     new Request('https://example.test/api/recordings-upload', {
       method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling', seed: 0x33 }),
+      body: makeRecordingFormData({ day: 5, subjectId: 'spelling', seed: 0x33 }),
     })
   );
   assert.equal(up2Res.status, 200);
@@ -739,7 +753,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         submission: { confirmedComplete: true },
       }),
@@ -754,7 +768,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         studentId: '1001',
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         decision: 'mastered',
         teacherNote: 'قراءة متقنة وممتازة!',
@@ -765,7 +779,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
   assert.equal(deleteCalls, 0);
   assert.equal(store.get('students/1001')?.stars, 4);
 
-  const finalSub = store.get('submissions/1001_1_spelling');
+  const finalSub = store.get('submissions/1001_5_spelling');
   const attempts = finalSub?.attempts as Array<Record<string, unknown>>;
   const history = finalSub?.reviewHistory as Array<Record<string, unknown>>;
   assert.equal(attempts.length, 2);
@@ -798,7 +812,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         studentId: '1001',
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         attemptNumber: 1,
       }),
@@ -811,7 +825,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         studentId: '1001',
-        day: 1,
+        day: 5,
         subjectId: 'spelling',
         attemptNumber: 2,
       }),
@@ -828,7 +842,7 @@ test('Test 3 & 4: Teacher 3-way evaluation, preserved attempts & history, zero d
     studentData: store.get('students/1001')!,
     submissionsDocs: [finalSub!],
   });
-  assert.equal((mappedStudent.days[1].spelling.attempts?.[0] as unknown as Record<string, unknown>)?.storagePath, undefined);
+  assert.equal((mappedStudent.days[5].spelling.attempts?.[0] as unknown as Record<string, unknown>)?.storagePath, undefined);
   const unseen = getUnseenSpellingNotifications(mappedStudent, {});
   assert.equal(unseen.length, 1);
   assert.equal(unseen[0].evaluation, 'mastered');
@@ -1473,42 +1487,19 @@ test('Test 12: Completing or mastering Day 1 does NOT auto-unlock Day 2; closed 
     verifyBearerToken: async () => tokenForStudent('1001', 'honey'),
     getAdminDb: () => db,
   });
-  const reviewHandler = createTasksReviewHandler({
-    verifyBearerToken: async () =>
-      tokenForTeacher('uid_yasmin', 'teacher_yasmin', ['train', 'honey'], ['noor', 'spelling']),
-    getAdminDb: () => db,
-  });
-
-  // Complete + master Day 1
-  await uploadHandler(
-    new Request('https://example.test/api/recordings-upload', {
-      method: 'POST',
-      body: makeRecordingFormData({ day: 1, subjectId: 'spelling' }),
-    })
-  );
-  await submitHandler(
+  // Complete Day 1 via watch_only
+  const day1SubRes = await submitHandler(
     new Request('https://example.test/api/tasks-submit-manual', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         day: 1,
         subjectId: 'spelling',
-        submission: { confirmedComplete: true },
+        submission: { confirmedComplete: true, mode: 'watch_only' },
       }),
     })
   );
-  await reviewHandler(
-    new Request('https://example.test/api/tasks-review', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        studentId: '1001',
-        day: 1,
-        subjectId: 'spelling',
-        decision: 'mastered',
-      }),
-    })
-  );
+  assert.equal(day1SubRes.status, 200);
 
   // academySettings/spelling.maxOpenDay MUST remain 1
   assert.equal(store.get('academySettings/spelling')?.maxOpenDay, 1);

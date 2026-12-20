@@ -67,15 +67,15 @@ test('1. Number tracing templates 1-5 pass realistic wobbly child strokes and re
     const template = NUMBER_TRACE_TEMPLATES[digit];
     assert.ok(template);
     assert.ok(template.strokes.length >= 1);
-    const strokePoints = template.strokes[0];
-    assert.ok(strokePoints.length >= 2);
 
-    const goodStroke: NumberTracePoint[] = strokePoints.map((pt, idx) => ({
-      x: pt.x + (idx % 2 === 0 ? 1.5 : -1.5),
-      y: pt.y + (idx % 3 === 0 ? 1 : -1),
-    }));
+    const goodStrokes: NumberTracePoint[][] = template.strokes.map((strokePoints) =>
+      strokePoints.map((pt, idx) => ({
+        x: pt.x + (idx % 2 === 0 ? 1.5 : -1.5),
+        y: pt.y + (idx % 3 === 0 ? 1 : -1),
+      }))
+    );
 
-    const result = evaluateNumberTracing(digit, [goodStroke]);
+    const result = evaluateNumberTracing(digit, goodStrokes);
     assert.equal(result.passed, true, `Tracing digit ${digit} failed with realistic stroke`);
   }
 
@@ -141,12 +141,17 @@ test('4. YoungLearnersMathLessonView renders "عالم الأرقام" with slid
   assert.notEqual(YOUNG_MATH_THEMES.honey.heroBg, YOUNG_MATH_THEMES.ocean.heroBg);
   assert.notEqual(YOUNG_MATH_THEMES.honey.pageBg, YOUNG_MATH_THEMES.ocean.pageBg);
 
+  const academySettings: any = { openedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+
   for (const classroomId of ['honey', 'ocean'] as const) {
     const day1Html = renderToStaticMarkup(
       React.createElement(YoungLearnersMathLessonView, {
         student: makeStudent(classroomId, 1),
         classroomId,
         dayIndex: 1,
+        academySettings,
+        academySettingsLoaded: true,
+        academySettingsError: null,
         onSelectDay: noopAsync,
         onClose: () => undefined,
       })

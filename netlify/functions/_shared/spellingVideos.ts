@@ -1,12 +1,17 @@
+const SPELLING_CLIP_BASMALAH_URL =
+  'https://drive.google.com/file/d/15FCqo2RkFh-bdzV-vo5iscbOTMsrRyc7/view';
+const SPELLING_CLIP_ALHAMDULILLAH_URL =
+  'https://drive.google.com/file/d/1HJ_qaECG7sCkuGBpHDPfqYWY96jKywua/view';
+
 export const SECURE_SPELLING_VIDEOS: Record<number, string> = {
-  1: 'https://drive.google.com/file/d/15FCqo2RkFh-bdzV-vo5iscbOTMsrRyc7/view',
-  2: 'https://drive.google.com/file/d/SPELLING_DAY_2_DRIVE_ID/view',
-  3: 'https://drive.google.com/file/d/SPELLING_DAY_3_DRIVE_ID/view',
-  4: 'https://drive.google.com/file/d/SPELLING_DAY_4_DRIVE_ID/view',
-  5: 'https://drive.google.com/file/d/SPELLING_DAY_5_DRIVE_ID/view',
-  6: 'https://drive.google.com/file/d/SPELLING_DAY_6_DRIVE_ID/view',
-  7: 'https://drive.google.com/file/d/SPELLING_DAY_7_DRIVE_ID/view',
-  8: 'https://drive.google.com/file/d/SPELLING_DAY_8_DRIVE_ID/view',
-  9: 'https://drive.google.com/file/d/SPELLING_DAY_9_DRIVE_ID/view',
-  10: 'https://drive.google.com/file/d/SPELLING_DAY_10_DRIVE_ID/view',
+  1: SPELLING_CLIP_BASMALAH_URL,
+  2: SPELLING_CLIP_BASMALAH_URL,
+  3: SPELLING_CLIP_BASMALAH_URL,
+  4: SPELLING_CLIP_BASMALAH_URL,
+  5: SPELLING_CLIP_BASMALAH_URL,
+  6: SPELLING_CLIP_ALHAMDULILLAH_URL,
+  7: SPELLING_CLIP_ALHAMDULILLAH_URL,
+  8: SPELLING_CLIP_ALHAMDULILLAH_URL,
+  9: SPELLING_CLIP_ALHAMDULILLAH_URL,
+  10: '',
 };

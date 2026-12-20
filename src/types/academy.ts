@@ -25,6 +25,8 @@ export interface SpellingRecordingAttempt {
   submittedAt?: string;
   evaluation?: SpellingEvaluation;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
   reviewedBy?: string;
   reviewedByStaffId?: string;
   reviewedByRole?: StaffRole;
@@ -86,11 +88,14 @@ export interface TaskProgress {
   updatedAt?: string;
   lastSubmittedAt?: string;
   teacherNote?: string;
+  noteUpdatedAt?: string;
+  noteUpdatedBy?: string;
+  noteAttemptNumber?: number;
   reviewedBy?: string;
   reviewedByStaffId?: string;
   reviewedByRole?: StaffRole;
   reviewedAt?: string;
-  reviewDecision?: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  reviewDecision?: 'approve' | 'return_for_review' | 'save_note' | SpellingReviewDecision;
   spellingEvaluation?: SpellingEvaluation;
   spellingLocked?: boolean;
   lastAttemptNumber?: number;
@@ -154,13 +159,14 @@ export interface StaffSessionReviewEvent {
   classroomId: ClassroomId;
   day: number;
   subjectId: 'quran' | 'noor' | 'spelling' | 'english';
-  decision: 'approve' | 'return_for_review' | SpellingReviewDecision;
+  decision: 'approve' | 'return_for_review' | 'save_note' | SpellingReviewDecision;
   status: TaskStatus;
   starsAwarded: number;
   totalStars: number;
   reviewedBy: string;
   reviewedByRole: StaffRole;
   teacherNote: string;
+  noteAttemptNumber?: number;
   alreadyApproved: boolean;
   timestamp: string;
 }

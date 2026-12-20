@@ -858,8 +858,13 @@ export default function App() {
       student: StudentRecord,
       day: number,
       subjectId: SubjectId,
-      decision: 'approve' | 'return_for_review' | SpellingReviewDecision,
-      note?: string
+      decision:
+        | 'approve'
+        | 'return_for_review'
+        | 'save_note'
+        | SpellingReviewDecision,
+      note?: string,
+      attemptNumber?: number
     ): Promise<void> => {
       if (
         authState.status !== 'authenticated' ||
@@ -878,9 +883,12 @@ export default function App() {
           subjectId,
           decision,
           teacherNote: note,
+          attemptNumber,
         });
 
         const reviewedTimestamp = new Date().toISOString();
+        const noteTimestamp = res.noteUpdatedAt || reviewedTimestamp;
+        const noteAuthor = res.noteUpdatedBy || res.reviewedBy || actor.name;
 
         // Update in-memory list strictly from authoritative server response while onSnapshot stays live
         setStaffStudents((prev) =>
@@ -888,6 +896,55 @@ export default function App() {
             if (s.id !== student.id) return s;
             const prevDay = s.days[day];
             const prevTask = prevDay[subjectId];
+            if (decision === 'save_note') {
+              const targetAttempt =
+                res.noteAttemptNumber ??
+                attemptNumber ??
+                prevTask.lastAttemptNumber ??
+                (Array.isArray(prevTask.attempts) && prevTask.attempts.length > 0
+                  ? prevTask.attempts[prevTask.attempts.length - 1].attemptNumber
+                  : 1);
+              let nextAttempts = prevTask.attempts;
+              if (
+                Array.isArray(prevTask.attempts) &&
+                prevTask.attempts.length > 0
+              ) {
+                nextAttempts = prevTask.attempts.map((att, idx) => {
+                  const isMatch =
+                    att.attemptNumber === targetAttempt ||
+                    (!prevTask.attempts?.some(
+                      (a) => a.attemptNumber === targetAttempt
+                    ) &&
+                      idx === (prevTask.attempts?.length ?? 1) - 1);
+                  if (!isMatch) return att;
+                  return {
+                    ...att,
+                    teacherNote: res.teacherNote,
+                    noteUpdatedAt: noteTimestamp,
+                    noteUpdatedBy: noteAuthor,
+                  };
+                });
+              }
+              return {
+                ...s,
+                days: {
+                  ...s.days,
+                  [day]: {
+                    ...prevDay,
+                    [subjectId]: {
+                      ...prevTask,
+                      attempts: nextAttempts,
+                      teacherNote: res.teacherNote,
+                      noteUpdatedAt: noteTimestamp,
+                      noteUpdatedBy: noteAuthor,
+                      noteAttemptNumber: targetAttempt,
+                      updatedAt: noteTimestamp,
+                    },
+                  },
+                },
+              };
+            }
+
             const isThreeWayTarget = usesThreeWayEvaluation(
               subjectId,
               s.classroomId,
@@ -908,6 +965,8 @@ export default function App() {
                   ...nextAttempts[lastIdx],
                   evaluation: res.spellingEvaluation,
                   teacherNote: res.teacherNote,
+                  noteUpdatedAt: noteTimestamp,
+                  noteUpdatedBy: noteAuthor,
                   reviewedBy: res.reviewedBy,
                   reviewedByStaffId: actor.id,
                   reviewedByRole: actor.role,
@@ -917,16 +976,34 @@ export default function App() {
               const hist = Array.isArray(prevTask.reviewHistory)
                 ? [...prevTask.reviewHistory]
                 : [];
-              hist.push({
-                attemptNumber: attemptNum,
-                decision: res.spellingEvaluation,
-                status: res.status,
-                teacherNote: res.teacherNote,
-                reviewedBy: res.reviewedBy,
-                reviewedByStaffId: actor.id,
-                reviewedByRole: actor.role,
-                reviewedAt: reviewedTimestamp,
-              });
+              const lastHistEntry =
+                hist.length > 0 ? hist[hist.length - 1] : undefined;
+              const lastHistNote =
+                typeof lastHistEntry?.teacherNote === 'string'
+                  ? lastHistEntry.teacherNote
+                  : '';
+              const prevTaskNote =
+                typeof prevTask.teacherNote === 'string' ? prevTask.teacherNote : '';
+              const isDuplicateOptimisticReview =
+                prevTask.status === res.status &&
+                prevTask.spellingEvaluation === res.spellingEvaluation &&
+                prevTaskNote === res.teacherNote &&
+                Boolean(lastHistEntry) &&
+                lastHistEntry?.attemptNumber === attemptNum &&
+                lastHistEntry?.decision === res.spellingEvaluation &&
+                lastHistNote === res.teacherNote;
+              if (!isDuplicateOptimisticReview) {
+                hist.push({
+                  attemptNumber: attemptNum,
+                  decision: res.spellingEvaluation,
+                  status: res.status,
+                  teacherNote: res.teacherNote,
+                  reviewedBy: res.reviewedBy,
+                  reviewedByStaffId: actor.id,
+                  reviewedByRole: actor.role,
+                  reviewedAt: reviewedTimestamp,
+                });
+              }
               nextReviewHistory = hist;
             }
             return {
@@ -956,6 +1033,9 @@ export default function App() {
                     reviewedByStaffId: actor.id,
                     reviewedAt: reviewedTimestamp,
                     teacherNote: res.teacherNote,
+                    noteUpdatedAt: noteTimestamp,
+                    noteUpdatedBy: noteAuthor,
+                    noteAttemptNumber: res.noteAttemptNumber ?? prevTask.noteAttemptNumber,
                     updatedAt: reviewedTimestamp,
                   },
                 },
@@ -976,9 +1056,12 @@ export default function App() {
             status: res.status,
             starsAwarded: res.starsAwarded,
             totalStars: res.totalStars,
-            reviewedBy: res.reviewedBy,
+            reviewedBy: noteAuthor,
             reviewedByRole: actor.role,
             teacherNote: res.teacherNote,
+            ...(res.noteAttemptNumber !== undefined
+              ? { noteAttemptNumber: res.noteAttemptNumber }
+              : {}),
             alreadyApproved: res.alreadyApproved,
             timestamp: reviewedTimestamp,
           },

@@ -24,6 +24,7 @@ import { assertAcademyDayOpen } from './_shared/academyAccess';
 import { isYoungLearnersNoorDay1 } from './_shared/noorDay1YoungLearners';
 import { isEnglishKubraDay } from './_shared/englishKubra';
 
+const MIN_DURATION_SECONDS = 1;
 const MAX_DURATION_SECONDS = 180;
 const MULTIPART_ENVELOPE_OVERHEAD_BYTES = 128_000;
 
@@ -114,15 +115,15 @@ function parseDurationField(raw: string | undefined): number {
   const parsed = Number(raw);
   if (
     !Number.isFinite(parsed) ||
-    parsed <= 0 ||
+    parsed < MIN_DURATION_SECONDS ||
     parsed > MAX_DURATION_SECONDS
   ) {
     throw new AuthGuardError(
       400,
-      `مدة التسجيل الصوتي يجب أن تكون أكبر من 0 ولا تتجاوز ${MAX_DURATION_SECONDS} ثانية.`
+      `مدة التسجيل الصوتي يجب أن تكون ${MIN_DURATION_SECONDS} ثانية على الأقل ولا تتجاوز ${MAX_DURATION_SECONDS} ثانية.`
     );
   }
-  return Math.max(0.1, Math.round(parsed * 100) / 100);
+  return Math.round(parsed * 100) / 100;
 }
 
 function formatPublicRecordingSummary(meta: UploadedRecordingMeta) {
@@ -263,7 +264,7 @@ export function createRecordingsUploadHandler(
     ) {
       return jsonResponse(req, 413, {
         uploaded: false,
-        error: 'حجم الطلب يتجاوز الحد الأقصى المسموح به للتسجيل (2.5 ميجابايت).',
+        error: 'حجم الطلب يتجاوز الحد الأقصى المسموح به للتسجيل (4.5 ميجابايت).',
       });
     }
   }
@@ -446,7 +447,7 @@ export function createRecordingsUploadHandler(
   if (audioFile.size > MAX_RECORDING_SIZE_BYTES) {
     return jsonResponse(req, 413, {
       uploaded: false,
-      error: 'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (2.5 ميجابايت).',
+      error: 'حجم التسجيل الصوتي يتجاوز الحد الأقصى المسموح به (4.5 ميجابايت).',
     });
   }
 
@@ -614,6 +615,13 @@ export function createRecordingsUploadHandler(
         uploaded: false,
         error:
           'التسجيل الصوتي في مادة الإنجليزية متاح فقط لمنهج English كبرى في صفّي القطار ومملكة المرح.',
+      });
+    }
+    if (subjectId === 'spelling' && day !== 5 && day !== 10) {
+      return jsonResponse(req, 400, {
+        uploaded: false,
+        error:
+          'التسجيل الصوتي في مادة التهجي متاح لليومين الخامس والعاشر فقط؛ الأيام ١–٤ و٦–٩ للمشاهدة فقط.',
       });
     }
     const isAttemptTrackedNoorDay1 =

@@ -27,10 +27,12 @@ import {
   CLASSROOMS,
   SUBJECT_LIST,
   TEN_DAY_CURRICULUM,
+  formatArabicNoteDateTime,
   getEnglishDayLesson,
   getMathDayLesson,
   getStaffForAssignment,
   getStatusLabel,
+  getTeacherNoteAuthorLabel,
   toArabicDigits,
 } from '../data/academyData';
 import { audioService } from '../services/audioService';
@@ -70,6 +72,7 @@ import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { SpellingLessonView, getSpellingEvaluationLabel } from './SpellingLessonView';
 import { YoungLearnersNoorDay1LessonView } from './YoungLearnersNoorDay1LessonView';
+import { YoungLearnersNoorLessonView } from './YoungLearnersNoorLessonView';
 import { NoorKubraLessonView } from './NoorKubraLessonView';
 import { EnglishKubraLessonView } from './EnglishKubraLessonView';
 import { getSpellingDayLesson } from '../data/spellingCurriculum';
@@ -77,6 +80,10 @@ import {
   getYoungLearnersNoorDay1Config,
   isYoungLearnersNoorDay1,
 } from '../data/noorYoungLearnersDay1';
+import {
+  getYoungLearnersNoorExtendedTitleAr,
+  isYoungLearnersNoorExtendedDay,
+} from '../data/noorYoungLearnersLetters';
 import {
   getNoorKubraDayLesson,
   isNoorKubraDay,
@@ -486,7 +493,7 @@ function renderTaskStatusBadge(status: TaskStatus) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>مكتمل ومعتمد</span>
+        <span>معتمد</span>
       </span>
     );
   }
@@ -510,14 +517,14 @@ function renderTaskStatusBadge(status: TaskStatus) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
         <Clock className="w-4 h-4 shrink-0" />
-        <span>بانتظار مراجعة المعلمة</span>
+        <span>بانتظار المعلمة</span>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500">
       <CircleDashed className="w-4 h-4 shrink-0" />
-      <span>جاهز للبدء</span>
+      <span>لم يبدأ</span>
     </span>
   );
 }
@@ -562,6 +569,12 @@ function getSubjectTodaySummary(
     case 'noor':
       if (isYoungLearnersNoorDay1(classroomId, dayIndex)) {
         return getYoungLearnersNoorDay1Config(classroomId).titleAr;
+      }
+      if (isYoungLearnersNoorExtendedDay(classroomId, dayIndex)) {
+        return (
+          getYoungLearnersNoorExtendedTitleAr(classroomId, dayIndex) ??
+          curriculum.noor.lessonTitle
+        );
       }
       if (isNoorKubraDay(classroomId, dayIndex)) {
         return getNoorKubraDayLesson(dayIndex)?.titleAr ?? curriculum.noor.lessonTitle;
@@ -1247,11 +1260,30 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 w-full flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
+                    <div className="space-y-1 min-w-0 flex-1">
                       {renderTaskStatusBadge(task.status)}
                       <div className="text-xs text-slate-500">
                         {teacher ? `المعلمة: ${teacher.name}` : 'تقييم واعتماد تلقائي'}
                       </div>
+                      {task.teacherNote && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-extrabold text-emerald-800">
+                            <span>
+                              ملاحظة المعلمة ({getTeacherNoteAuthorLabel(task, student.classroomId, btn.subjectId)})
+                            </span>
+                            {(task.noteUpdatedAt || task.reviewedAt || task.updatedAt) && (
+                              <span className="text-emerald-700/80 font-bold">
+                                {formatArabicNoteDateTime(
+                                  task.noteUpdatedAt || task.reviewedAt || task.updatedAt
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-semibold text-slate-800 line-clamp-2">
+                            {task.teacherNote}
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     <span
@@ -1312,8 +1344,19 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                       student.classroomId,
                       notif.day
                     );
+                    const youngExtendedTitle = isYoungLearnersNoorExtendedDay(
+                      student.classroomId,
+                      notif.day
+                    )
+                      ? getYoungLearnersNoorExtendedTitleAr(
+                          student.classroomId,
+                          notif.day
+                        )
+                      : null;
                     const headingText = isYoungDay1
                       ? getYoungLearnersNoorDay1Config(student.classroomId).titleAr
+                      : youngExtendedTitle
+                      ? `اليوم ${toArabicDigits(notif.day)} — ${youngExtendedTitle}`
                       : `اليوم ${toArabicDigits(notif.day)}`;
                     const evaluationLabel = notif.evaluation
                       ? getSpellingEvaluationLabel(notif.evaluation)
@@ -1358,9 +1401,18 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                           </span>
                         </div>
                         {notif.teacherNote && (
-                          <p className="text-xs text-slate-600 line-clamp-2">
-                            ملاحظة المعلمة: {notif.teacherNote}
-                          </p>
+                          <div className="text-xs text-slate-700 space-y-0.5">
+                            <p className="line-clamp-2 font-semibold">
+                              ملاحظة المعلمة ({getTeacherNoteAuthorLabel(notif, student.classroomId, 'noor')}): {notif.teacherNote}
+                            </p>
+                            {(notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt) && (
+                              <p className="text-[11px] text-slate-500">
+                                {formatArabicNoteDateTime(
+                                  notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt
+                                )}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </button>
                     );
@@ -1439,9 +1491,18 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                           </span>
                         </div>
                         {notif.teacherNote && (
-                          <p className="text-xs text-slate-600 line-clamp-2">
-                            ملاحظة المعلمة: {notif.teacherNote}
-                          </p>
+                          <div className="text-xs text-slate-700 space-y-0.5">
+                            <p className="line-clamp-2 font-semibold">
+                              ملاحظة المعلمة ({getTeacherNoteAuthorLabel(notif, student.classroomId, 'english')}): {notif.teacherNote}
+                            </p>
+                            {(notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt) && (
+                              <p className="text-[11px] text-slate-500">
+                                {formatArabicNoteDateTime(
+                                  notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt
+                                )}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </button>
                     );
@@ -1480,6 +1541,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                         onClick={() => {
                           if (!isNotifDayOpen) return;
                           audioService.playClick();
+                          if (student.classroomId === 'fun' || student.classroomId === 'honey') {
+                            setActiveBuilding(null);
+                          }
                           setSpellingInitialDay(notif.day);
                           setShowSpellingLesson(true);
                         }}
@@ -1499,9 +1563,18 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                           </span>
                         </div>
                         {notif.teacherNote && (
-                          <p className="text-xs text-slate-600 line-clamp-2">
-                            ملاحظة المعلمة: {notif.teacherNote}
-                          </p>
+                          <div className="text-xs text-slate-700 space-y-0.5">
+                            <p className="line-clamp-2 font-semibold">
+                              ملاحظة المعلمة ({getTeacherNoteAuthorLabel(notif, student.classroomId, 'spelling')}): {notif.teacherNote}
+                            </p>
+                            {(notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt) && (
+                              <p className="text-[11px] text-slate-500">
+                                {formatArabicNoteDateTime(
+                                  notif.noteUpdatedAt || notif.reviewedAt || notif.updatedAt
+                                )}
+                              </p>
+                            )}
+                          </div>
                         )}
                       </button>
                     );
@@ -1529,6 +1602,9 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                     onClick={() => {
                       if (!isActiveDayOpen) return;
                       audioService.playClick();
+                      if (student.classroomId === 'fun' || student.classroomId === 'honey') {
+                        setActiveBuilding(null);
+                      }
                       setSpellingInitialDay(effectiveSpellingDay ?? undefined);
                       setShowSpellingLesson(true);
                     }}
@@ -1573,10 +1649,27 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                               : 'جميع أيام الدراسة مغلقة حاليًا بانتظار فتحها من المشرفة العامة'}
                           </p>
                           {spellingTask?.teacherNote && effectiveSpellingDay !== null && (
-                            <p className="text-xs font-bold text-rose-800 pt-0.5">
-                              ملاحظة المعلمة (اليوم {toArabicDigits(effectiveSpellingDay)}):{' '}
-                              {spellingTask.teacherNote}
-                            </p>
+                            <div className="mt-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 text-xs space-y-0.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-extrabold text-rose-800">
+                                <span>
+                                  ملاحظة المعلمة ({getTeacherNoteAuthorLabel(spellingTask, student.classroomId, 'spelling')}) — اليوم {toArabicDigits(effectiveSpellingDay)}
+                                </span>
+                                {(spellingTask.noteUpdatedAt ||
+                                  spellingTask.reviewedAt ||
+                                  spellingTask.updatedAt) && (
+                                  <span className="text-rose-700/80 font-bold">
+                                    {formatArabicNoteDateTime(
+                                      spellingTask.noteUpdatedAt ||
+                                        spellingTask.reviewedAt ||
+                                        spellingTask.updatedAt
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-semibold text-slate-800">
+                                {spellingTask.teacherNote}
+                              </p>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -1709,9 +1802,21 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
                     )}
 
                     {task.teacherNote && (
-                      <p className="text-xs sm:text-sm font-bold text-emerald-700">
-                        ملاحظة المعلمة: {task.teacherNote}
-                      </p>
+                      <div className="mt-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-950 space-y-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold text-emerald-800">
+                          <span>
+                            ملاحظة المعلمة ({getTeacherNoteAuthorLabel(task, student.classroomId, btn.subjectId)})
+                          </span>
+                          {(task.noteUpdatedAt || task.reviewedAt || task.updatedAt) && (
+                            <span className="text-emerald-700/80 font-bold">
+                              {formatArabicNoteDateTime(
+                                task.noteUpdatedAt || task.reviewedAt || task.updatedAt
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-semibold text-slate-800">{task.teacherNote}</p>
+                      </div>
                     )}
                   </div>
 
@@ -1855,6 +1960,13 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
               setActiveBuilding(bId);
             }
           }}
+          onOpenSpelling={() => {
+            if (!isActiveDayOpen) return;
+            audioService.playClick();
+            setActiveBuilding(null);
+            setSpellingInitialDay(effectiveDayIndex ?? undefined);
+            setShowSpellingLesson(true);
+          }}
           onClose={() => setShowDailyBoard(false)}
         />
       )}
@@ -1966,6 +2078,30 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
           />
         )}
 
+      {/* Dedicated Noor Al-Bayan Extended Interactive Lesson View for Honey KG1 (Days 2..10) & Ocean KG2 (Days 2..5) */}
+      {activeBuilding === 'reading_house' &&
+        isYoungLearnersNoorExtendedDay(student.classroomId, dayIndex) && (
+          <YoungLearnersNoorLessonView
+            student={effectiveStudent}
+            dayIndex={dayIndex}
+            academySettings={academySettings}
+            academySettingsLoaded={academySettingsLoaded}
+            academySettingsError={academySettingsError}
+            onRetryAcademySettings={onRetryAcademySettings}
+            isSupervisorPreview={isSupervisorPreview}
+            onSelectDay={onSelectDay}
+            onUploadRecording={onUploadRecording}
+            onSubmitManualTask={onSubmitManualTask}
+            onMarkNotificationSeen={(reviewedDay, reviewedAt) => {
+              setSeenNoorReviews((prev) => ({
+                ...prev,
+                [reviewedDay]: reviewedAt,
+              }));
+            }}
+            onClose={() => setActiveBuilding(null)}
+          />
+        )}
+
       {/* Dedicated Noor Al-Bayan Kubra Interactive Lesson View for Train & Fun (Days 1..5 ONLY) */}
       {activeBuilding === 'reading_house' &&
         isNoorKubraDay(student.classroomId, dayIndex) && (
@@ -2020,6 +2156,10 @@ export const ClassroomHomeView: React.FC<ClassroomHomeViewProps> = ({
         !(
           activeBuilding === 'reading_house' &&
           isYoungLearnersNoorDay1(student.classroomId, dayIndex)
+        ) &&
+        !(
+          activeBuilding === 'reading_house' &&
+          isYoungLearnersNoorExtendedDay(student.classroomId, dayIndex)
         ) &&
         !(
           activeBuilding === 'reading_house' &&

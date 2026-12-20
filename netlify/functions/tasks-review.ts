@@ -35,6 +35,12 @@ const FORBIDDEN_CLIENT_FIELDS = [
   'reviewedByStaffId',
   'reviewedByRole',
   'reviewedAt',
+  'noteUpdatedAt',
+  'noteUpdatedBy',
+  'noteUpdatedByUid',
+  'noteUpdatedByStaffId',
+  'noteUpdatedByRole',
+  'noteAttemptNumber',
   'submissionId',
   'taskId',
   'authUid',
@@ -204,17 +210,19 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
   }
 
   const decision = body.decision;
+  const isSaveNoteDecision = decision === 'save_note';
   if (subjectId === 'spelling') {
     if (
       decision !== 'mastered' &&
       decision !== 'needs_practice' &&
-      decision !== 're_record'
+      decision !== 're_record' &&
+      !isSaveNoteDecision
     ) {
       return jsonResponse(req, 400, {
         reviewed: false,
         starsAwarded: 0,
         error:
-          'قرار التقييم المسموح لمادة التهجي هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، أو إعادة التسجيل (re_record).',
+          'قرار التقييم المسموح لمادة التهجي هو: متقن (mastered)، يحتاج تدريبًا (needs_practice)، إعادة التسجيل (re_record)، أو حفظ ملاحظة (save_note).',
       });
     }
   } else if (subjectId === 'noor' && day === 1) {
@@ -223,7 +231,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
       decision !== 'needs_practice' &&
       decision !== 're_record' &&
       decision !== 'approve' &&
-      decision !== 'return_for_review'
+      decision !== 'return_for_review' &&
+      !isSaveNoteDecision
     ) {
       return jsonResponse(req, 400, {
         reviewed: false,
@@ -232,12 +241,41 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           'قرار التقييم غير صالح لدرس اليوم الأول في نور البيان.',
       });
     }
-  } else if (decision !== 'approve' && decision !== 'return_for_review') {
+  } else if (
+    decision !== 'approve' &&
+    decision !== 'return_for_review' &&
+    !isSaveNoteDecision
+  ) {
     return jsonResponse(req, 400, {
       reviewed: false,
       starsAwarded: 0,
-      error: 'القرار المسموح هو الاعتماد (approve) أو الإعادة للمراجعة (return_for_review) فقط.',
+      error:
+        'القرار المسموح هو الاعتماد (approve) أو الإعادة للمراجعة (return_for_review) أو حفظ ملاحظة (save_note) فقط.',
     });
+  }
+
+  let requestedAttemptNumber: number | undefined;
+  if (body.attemptNumber !== undefined) {
+    if (
+      typeof body.attemptNumber !== 'number' ||
+      !Number.isInteger(body.attemptNumber) ||
+      body.attemptNumber < 1 ||
+      body.attemptNumber > 100
+    ) {
+      return jsonResponse(req, 400, {
+        reviewed: false,
+        starsAwarded: 0,
+        error: 'رقم المحاولة يجب أن يكون عددًا صحيحًا بين 1 و100.',
+      });
+    }
+    if (!isSaveNoteDecision) {
+      return jsonResponse(req, 400, {
+        reviewed: false,
+        starsAwarded: 0,
+        error: 'تحديد رقم المحاولة مسموح عند حفظ ملاحظة المعلمة فقط.',
+      });
+    }
+    requestedAttemptNumber = body.attemptNumber;
   }
 
   const noteResult = sanitizeTeacherNote(body.teacherNote);
@@ -246,6 +284,13 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
       reviewed: false,
       starsAwarded: 0,
       error: noteResult.error,
+    });
+  }
+  if (isSaveNoteDecision && !noteResult.value) {
+    return jsonResponse(req, 400, {
+      reviewed: false,
+      starsAwarded: 0,
+      error: 'يرجى كتابة ملاحظة المعلمة قبل الحفظ.',
     });
   }
 
@@ -327,15 +372,18 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
 
       const isEnglishKubraTarget =
         subjectId === 'english' && isEnglishKubraClassroom(classroomId);
+      const isAutoGradedEnglishNoteTarget =
+        subjectId === 'english' && !isEnglishKubraTarget && isSaveNoteDecision;
       if (
         subjectId !== 'noor' &&
         subjectId !== 'quran' &&
         subjectId !== 'spelling' &&
-        !isEnglishKubraTarget
+        !isEnglishKubraTarget &&
+        !isAutoGradedEnglishNoteTarget
       ) {
         throw new AuthGuardError(
           400,
-          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان والتهجي ومنهج English كبرى (القطار ومملكة المرح) فقط.'
+          'هذه الخدمة مخصصة لمراجعة واجبات القرآن الكريم ونور البيان والتهجي ومنهج English كبرى (القطار ومملكة المرح) أو حفظ ملاحظات الإنجليزية للصغرى فقط.'
         );
       }
 
@@ -346,7 +394,7 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
       if (!subSnap.exists || !subData || prevStatus === 'not_started') {
         throw new AuthGuardError(
           409,
-          'لم يرسل الطالب هذا الواجب بعد، لا يمكن مراجعته قبل التسليم.'
+          'لم يرسل الطالب هذا الواجب بعد، لا يمكن مراجعته أو إضافة ملاحظة قبل التسليم.'
         );
       }
 
@@ -362,7 +410,10 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
       let prevTier = 0;
       if (typeof subData.awardedTier === 'number') {
         prevTier = Math.max(0, Math.min(2, Math.floor(subData.awardedTier)));
-      } else if (prevStatus === 'teacher_approved') {
+      } else if (
+        prevStatus === 'auto_approved' ||
+        prevStatus === 'teacher_approved'
+      ) {
         prevTier = 2;
       } else if (prevStatus === 'pending_review') {
         prevTier = 1;
@@ -387,6 +438,118 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
         subData.submissionRewardNote.trim()
           ? subData.submissionRewardNote
           : SUBMISSION_REWARD_MEANING;
+
+      if (isSaveNoteDecision) {
+        const noteUpdatedAtIso = new Date().toISOString();
+        const existingAttempts = Array.isArray(subData.attempts)
+          ? [...(subData.attempts as Record<string, unknown>[])]
+          : [];
+        let resolvedAttemptNumber =
+          requestedAttemptNumber ??
+          (typeof subData.lastAttemptNumber === 'number' &&
+          Number.isInteger(subData.lastAttemptNumber)
+            ? subData.lastAttemptNumber
+            : existingAttempts.length > 0
+            ? Number(
+                existingAttempts[existingAttempts.length - 1]?.attemptNumber ??
+                  existingAttempts.length
+              )
+            : 1);
+
+        if (existingAttempts.length > 0) {
+          let matchIdx = existingAttempts.findIndex(
+            (att) => Number(att?.attemptNumber) === resolvedAttemptNumber
+          );
+          if (matchIdx === -1) {
+            if (requestedAttemptNumber !== undefined) {
+              throw new AuthGuardError(
+                400,
+                'رقم المحاولة المحدد غير موجود لهذا التسليم.'
+              );
+            }
+            matchIdx = existingAttempts.length - 1;
+            resolvedAttemptNumber = Number(
+              existingAttempts[matchIdx]?.attemptNumber ?? existingAttempts.length
+            );
+          }
+          existingAttempts[matchIdx] = {
+            ...existingAttempts[matchIdx],
+            teacherNote: noteResult.value,
+            noteUpdatedAt: noteUpdatedAtIso,
+            noteUpdatedBy: reviewerName,
+          };
+        }
+
+        const noteUpdateFields: Record<string, unknown> = {
+          teacherNote: noteResult.value,
+          noteUpdatedAt: FieldValue.serverTimestamp(),
+          noteUpdatedBy: reviewerName,
+          noteUpdatedByUid: uid,
+          noteUpdatedByStaffId: tokenStaffId,
+          noteUpdatedByRole: tokenRole,
+          noteAttemptNumber: resolvedAttemptNumber,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        if (existingAttempts.length > 0) {
+          noteUpdateFields.attempts = existingAttempts;
+        }
+
+        tx.set(subRef, noteUpdateFields, { merge: true });
+
+        // Deterministic audit doc id prevents duplicate note log accumulation across edits
+        const noteAuditRef = db.collection('auditLogs').doc(`note_${submissionId}`);
+        tx.set(noteAuditRef, {
+          eventType: 'teacher_note_saved',
+          submissionId,
+          studentId,
+          classroomId,
+          day,
+          subjectId,
+          actorUid: uid,
+          actorStaffId: tokenStaffId,
+          actorRole: tokenRole,
+          actorName: reviewerName,
+          statusPreserved: prevStatus,
+          attemptNumber: resolvedAttemptNumber,
+          teacherNote: noteResult.value,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        const preservedReviewer =
+          typeof subData.reviewedBy === 'string' && subData.reviewedBy.trim()
+            ? subData.reviewedBy.trim()
+            : reviewerName;
+        const preservedEvaluation =
+          subData.spellingEvaluation === 'mastered' ||
+          subData.spellingEvaluation === 'needs_practice' ||
+          subData.spellingEvaluation === 're_record'
+            ? subData.spellingEvaluation
+            : undefined;
+
+        return {
+          reviewed: true,
+          decision: 'save_note' as const,
+          status: prevStatus,
+          ...(preservedEvaluation
+            ? { spellingEvaluation: preservedEvaluation }
+            : {}),
+          ...(typeof subData.spellingLocked === 'boolean'
+            ? { spellingLocked: subData.spellingLocked }
+            : {}),
+          masteryVerified: Boolean(subData.masteryVerified),
+          awardedTier: prevTier,
+          starsAwarded: 0,
+          totalStars: currentStars,
+          badges: existingBadges,
+          reviewedBy: preservedReviewer,
+          teacherNote: noteResult.value,
+          noteUpdatedAt: noteUpdatedAtIso,
+          noteUpdatedBy: reviewerName,
+          noteAttemptNumber: resolvedAttemptNumber,
+          alreadyApproved:
+            prevStatus === 'auto_approved' || prevStatus === 'teacher_approved',
+        };
+      }
 
       const isYoungLearnersNoorDay1Target =
         subjectId === 'noor' && isYoungLearnersNoorDay1(classroomId, day);
@@ -453,12 +616,65 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
               )
             : 1;
 
+        const existingHistory = Array.isArray(subData.reviewHistory)
+          ? [...(subData.reviewHistory as Record<string, unknown>[])]
+          : [];
+        const lastHistoryEntry =
+          existingHistory.length > 0
+            ? existingHistory[existingHistory.length - 1]
+            : undefined;
+        const lastHistoryNote =
+          typeof lastHistoryEntry?.teacherNote === 'string'
+            ? lastHistoryEntry.teacherNote
+            : '';
+        const existingTeacherNote =
+          typeof subData.teacherNote === 'string' ? subData.teacherNote : '';
+
+        const isDuplicateIdenticalReview =
+          prevStatus === nextStatus &&
+          subData.spellingEvaluation === threeWayDecision &&
+          existingTeacherNote === finalNote &&
+          Boolean(lastHistoryEntry) &&
+          lastHistoryEntry?.attemptNumber === activeAttemptNumber &&
+          lastHistoryEntry?.decision === threeWayDecision &&
+          lastHistoryNote === finalNote;
+
+        if (isDuplicateIdenticalReview) {
+          const preservedBadges =
+            isYoungLearnersNoorDay1Target && threeWayDecision === 'mastered'
+              ? Array.from(
+                  new Set([...existingBadges, getBadgeNameForSubject('noor')])
+                )
+              : existingBadges;
+          const preservedReviewer =
+            typeof subData.reviewedBy === 'string' && subData.reviewedBy.trim()
+              ? subData.reviewedBy.trim()
+              : reviewerName;
+          return {
+            reviewed: true,
+            decision: threeWayDecision,
+            status: nextStatus,
+            spellingEvaluation: threeWayDecision,
+            spellingLocked,
+            masteryVerified,
+            awardedTier: isYoungLearnersNoorDay1Target ? prevTier : 0,
+            starsAwarded: 0,
+            totalStars: currentStars,
+            badges: preservedBadges,
+            reviewedBy: preservedReviewer,
+            teacherNote: finalNote,
+            alreadyApproved: threeWayDecision === 'mastered',
+          };
+        }
+
         if (existingAttempts.length > 0) {
           const lastIdx = existingAttempts.length - 1;
           existingAttempts[lastIdx] = {
             ...existingAttempts[lastIdx],
             evaluation: threeWayDecision,
             teacherNote: finalNote,
+            noteUpdatedAt: reviewedAtIso,
+            noteUpdatedBy: reviewerName,
             reviewedBy: reviewerName,
             reviewedByStaffId: tokenStaffId,
             reviewedByRole: tokenRole,
@@ -466,9 +682,6 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           };
         }
 
-        const existingHistory = Array.isArray(subData.reviewHistory)
-          ? [...(subData.reviewHistory as Record<string, unknown>[])]
-          : [];
         existingHistory.push({
           attemptNumber: activeAttemptNumber,
           decision: threeWayDecision,
@@ -512,6 +725,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           }
         } else {
           nextTier = 0;
+          alreadyApproved =
+            threeWayDecision === 'mastered' && prevStatus === 'teacher_approved';
         }
 
         tx.set(
@@ -528,6 +743,9 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
             reviewedByRole: tokenRole,
             reviewedAt: FieldValue.serverTimestamp(),
             teacherNote: finalNote,
+            noteUpdatedAt: FieldValue.serverTimestamp(),
+            noteUpdatedBy: reviewerName,
+            noteAttemptNumber: activeAttemptNumber,
             ...(isYoungLearnersNoorDay1Target
               ? {
                   awardedTier: nextTier,
@@ -588,6 +806,9 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           badges: nextBadges,
           reviewedBy: reviewerName,
           teacherNote: finalNote,
+          noteUpdatedAt: reviewedAtIso,
+          noteUpdatedBy: reviewerName,
+          noteAttemptNumber: activeAttemptNumber,
           alreadyApproved,
         };
       }
@@ -602,6 +823,7 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
         badgeSet.add(badgeName);
         const nextBadges = Array.from(badgeSet);
         const finalNote = noteResult.value || 'أحسنت يا بطل! عمل رائع';
+        const noteUpdatedAtIso = new Date().toISOString();
 
         tx.set(
           subRef,
@@ -616,6 +838,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
             reviewedByRole: tokenRole,
             reviewedAt: FieldValue.serverTimestamp(),
             teacherNote: finalNote,
+            noteUpdatedAt: FieldValue.serverTimestamp(),
+            noteUpdatedBy: reviewerName,
             submissionRewardNote: existingRewardNote,
             approvalStatusMeaning: APPROVAL_STATUS_MEANING,
             updatedAt: FieldValue.serverTimestamp(),
@@ -663,6 +887,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           badges: nextBadges,
           reviewedBy: reviewerName,
           teacherNote: finalNote,
+          noteUpdatedAt: noteUpdatedAtIso,
+          noteUpdatedBy: reviewerName,
           alreadyApproved: starsDelta === 0,
         };
       }
@@ -671,6 +897,7 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
       // Never deduct previous submission star, and never lower awardedTier so re-approval cannot duplicate stars.
       const finalNote =
         noteResult.value || 'يرجى إعادة المراجعة والتسميع ثم الإرسال للمعلمة';
+      const noteUpdatedAtIso = new Date().toISOString();
 
       tx.set(
         subRef,
@@ -685,6 +912,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
           reviewedByRole: tokenRole,
           reviewedAt: FieldValue.serverTimestamp(),
           teacherNote: finalNote,
+          noteUpdatedAt: FieldValue.serverTimestamp(),
+          noteUpdatedBy: reviewerName,
           submissionRewardNote: existingRewardNote,
           approvalStatusMeaning: RETURNED_STATUS_MEANING,
           updatedAt: FieldValue.serverTimestamp(),
@@ -725,6 +954,8 @@ export function createTasksReviewHandler(deps: TasksReviewDeps = {}) {
         badges: existingBadges,
         reviewedBy: reviewerName,
         teacherNote: finalNote,
+        noteUpdatedAt: noteUpdatedAtIso,
+        noteUpdatedBy: reviewerName,
         alreadyApproved: false,
       };
     });

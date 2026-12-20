@@ -36,12 +36,21 @@ function makeStudent(classroomId = 'honey', currentDay = 1): StudentRecord {
   };
 }
 
-test('1. SECURE_SPELLING_VIDEOS contains exactly 10 video entries', () => {
+test('1. SECURE_SPELLING_VIDEOS contains exactly 10 video entries matching the approved plan', () => {
   assert.equal(Object.keys(SECURE_SPELLING_VIDEOS).length, 10);
-  for (let d = 1; d <= 10; d++) {
-    assert.ok(typeof SECURE_SPELLING_VIDEOS[d] === 'string');
-    assert.ok(SECURE_SPELLING_VIDEOS[d].length > 0);
+  for (let d = 1; d <= 5; d++) {
+    assert.equal(
+      SECURE_SPELLING_VIDEOS[d],
+      'https://drive.google.com/file/d/15FCqo2RkFh-bdzV-vo5iscbOTMsrRyc7/view'
+    );
   }
+  for (let d = 6; d <= 9; d++) {
+    assert.equal(
+      SECURE_SPELLING_VIDEOS[d],
+      'https://drive.google.com/file/d/1HJ_qaECG7sCkuGBpHDPfqYWY96jKywua/view'
+    );
+  }
+  assert.equal(SECURE_SPELLING_VIDEOS[10], '');
 });
 
 test('2. spelling-video Netlify function authoritatively enforces day access and role permissions', async () => {

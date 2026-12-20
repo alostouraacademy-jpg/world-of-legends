@@ -89,11 +89,13 @@ function createFakeDb(initial: {
   users: Record<string, Record<string, unknown>>;
   students: Record<string, Record<string, unknown>>;
   submissions: Record<string, Record<string, unknown>>;
+  academySettings?: Record<string, Record<string, unknown>>;
 }) {
   const store = {
     users: structuredClone(initial.users),
     students: structuredClone(initial.students),
     submissions: structuredClone(initial.submissions),
+    academySettings: structuredClone(initial.academySettings || {}),
   };
   type Col = keyof typeof store;
 
@@ -237,6 +239,9 @@ test('3, 4, 5, 6, 7 & 9. End-to-end apiClient -> tasks-submit verifies Days 1-5 
         score: 100,
       },
     },
+    academySettings: {
+      academy: { openedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    },
   });
 
   const honeySubmit = createTasksSubmitHandler({
@@ -368,6 +373,9 @@ test('8. Network failures & timeouts throw clean ApiClientError without awarding
       '1001': { id: '1001', authUid: 'uid_honey', classroomId: 'honey', stars: 5, badges: [] },
     },
     submissions: {},
+    academySettings: {
+      academy: { openedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    },
   });
 
   const honeySubmit = createTasksSubmitHandler({

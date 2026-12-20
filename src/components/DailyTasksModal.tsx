@@ -5,6 +5,7 @@ import {
   CircleDashed,
   Lock,
   MapPin,
+  MessageSquareText,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -12,8 +13,10 @@ import {
   BUILDINGS,
   SUBJECT_LIST,
   TEN_DAY_CURRICULUM,
+  formatArabicNoteDateTime,
   getStaffForAssignment,
   getStatusLabel,
+  getTeacherNoteAuthorLabel,
   toArabicDigits,
 } from '../data/academyData';
 import { BuildingId, StudentRecord, TaskStatus } from '../types/academy';
@@ -28,6 +31,7 @@ interface DailyTasksModalProps extends AcademyDayGateProps {
   student: StudentRecord;
   onSelectDay: (day: number) => void;
   onTeleportToBuilding: (buildingId: BuildingId) => void;
+  onOpenSpelling?: () => void;
   onClose: () => void;
 }
 
@@ -40,6 +44,7 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
   isSupervisorPreview,
   onSelectDay,
   onTeleportToBuilding,
+  onOpenSpelling,
   onClose,
 }) => {
   const gateProps: AcademyDayGateProps = {
@@ -167,19 +172,45 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                   </p>
 
                   {progress.teacherNote && (
-                    <p className="text-xs text-emerald-700 mt-1.5">
-                      ملاحظة المعلمة: {progress.teacherNote}
-                    </p>
+                    <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-1 font-extrabold text-emerald-800">
+                        <span className="inline-flex items-center gap-1">
+                          <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            ملاحظة المعلمة ({getTeacherNoteAuthorLabel(progress, student.classroomId, subj.id)})
+                          </span>
+                        </span>
+                        {(progress.noteUpdatedAt ||
+                          progress.reviewedAt ||
+                          progress.updatedAt) && (
+                          <span className="text-[11px] font-bold text-emerald-700/80">
+                            {formatArabicNoteDateTime(
+                              progress.noteUpdatedAt ||
+                                progress.reviewedAt ||
+                                progress.updatedAt
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-semibold text-slate-800 leading-relaxed">
+                        {progress.teacherNote}
+                      </p>
+                    </div>
                   )}
                 </div>
 
                 <button
                   type="button"
+                  data-daily-subject-button={subj.id}
                   disabled={!isDayAllowed}
                   aria-disabled={!isDayAllowed}
                   onClick={() => {
                     if (!isDayAllowed) return;
                     onClose();
+                    if (subj.id === 'spelling' && onOpenSpelling) {
+                      onOpenSpelling();
+                      return;
+                    }
                     onTeleportToBuilding(subj.buildingId);
                   }}
                   className={`w-full py-2.5 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors ${
@@ -193,7 +224,11 @@ export const DailyTasksModal: React.FC<DailyTasksModalProps> = ({
                   ) : (
                     <Lock className="w-4 h-4" />
                   )}
-                  {isDayAllowed ? `انتقل إلى ${building.name}` : 'مغلق حاليًا'}
+                  {isDayAllowed
+                    ? subj.id === 'spelling' && onOpenSpelling
+                      ? 'افتح درس التهجي'
+                      : `انتقل إلى ${building.name}`
+                    : 'مغلق حاليًا'}
                 </button>
               </div>
             );

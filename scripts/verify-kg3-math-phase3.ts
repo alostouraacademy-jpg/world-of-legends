@@ -85,11 +85,13 @@ function createFakeDb(initial: {
   users: Record<string, Record<string, unknown>>;
   students: Record<string, Record<string, unknown>>;
   submissions: Record<string, Record<string, unknown>>;
+  academySettings?: Record<string, Record<string, unknown>>;
 }) {
   const store = {
     users: structuredClone(initial.users),
     students: structuredClone(initial.students),
     submissions: structuredClone(initial.submissions),
+    academySettings: structuredClone(initial.academySettings || {}),
   };
   type Col = keyof typeof store;
 
@@ -295,6 +297,9 @@ test('7. End-to-end tasks-submit handler: first submission awards 3 stars; secon
       '4001': { id: '4001', authUid: 'uid_train', classroomId: 'train', stars: 10, badges: [] },
     },
     submissions: {},
+    academySettings: {
+      academy: { openedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    },
   });
 
   const funHandler = createTasksSubmitHandler({

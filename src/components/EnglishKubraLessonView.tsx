@@ -16,7 +16,12 @@ import {
   Star,
   Volume2,
 } from 'lucide-react';
-import { getStatusLabel, toArabicDigits } from '../data/academyData';
+import {
+  formatArabicNoteDateTime,
+  getStatusLabel,
+  getTeacherNoteAuthorLabel,
+  toArabicDigits,
+} from '../data/academyData';
 import {
   ENGLISH_KUBRA_DAYS,
   ENGLISH_KUBRA_SINGLE_AUDIO,
@@ -924,7 +929,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
             <>
               {(activeTask.teacherNote || activeTask.status !== 'not_started') && (
                 <div
-                  className={`p-4 rounded-2xl border-2 text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 ${
+                  className={`p-4 rounded-2xl border-2 text-xs sm:text-sm font-bold space-y-1.5 ${
                     activeTask.status === 'teacher_approved'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                       : activeTask.status === 'needs_practice' ||
@@ -933,19 +938,36 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
                       : 'bg-sky-50 border-sky-200 text-sky-900'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <MessageSquareText className="w-4 h-4 shrink-0" />
-                    <span>
-                      الحالة: {getStatusLabel(activeTask.status)}
-                      {activeTask.teacherNote
-                        ? ` — ملاحظة المعلمة: ${activeTask.teacherNote}`
-                        : ''}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>الحالة: {getStatusLabel(activeTask.status)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeTask.teacherNote && (
+                        <span className="text-[11px] font-bold opacity-85">
+                          {getTeacherNoteAuthorLabel(activeTask, student.classroomId, 'english')}
+                          {(activeTask.noteUpdatedAt ||
+                            activeTask.reviewedAt ||
+                            activeTask.updatedAt) &&
+                            ` · ${formatArabicNoteDateTime(
+                              activeTask.noteUpdatedAt ||
+                                activeTask.reviewedAt ||
+                                activeTask.updatedAt
+                            )}`}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-800 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-200">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                        +١ تسليم · +١ اعتماد
+                      </span>
+                    </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-amber-800 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-200">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                    +١ تسليم · +١ اعتماد
-                  </span>
+                  {activeTask.teacherNote && (
+                    <p className="text-xs sm:text-sm font-semibold leading-relaxed">
+                      ملاحظة المعلمة: {activeTask.teacherNote}
+                    </p>
+                  )}
                 </div>
               )}
 
