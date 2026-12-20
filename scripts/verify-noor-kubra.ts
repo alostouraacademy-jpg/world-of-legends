@@ -69,89 +69,95 @@ test('1. Noor Kubra curriculum defines strictly 5 days with verbatim words, diac
   assert.equal(getNoorKubraDayLesson(10), null);
 
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(1)!), {
-    wordsCount: 40,
+    wordsCount: 5,
     phrasesCount: 0,
-    totalItems: 40,
+    totalItems: 5,
   });
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(2)!), {
-    wordsCount: 40,
+    wordsCount: 5,
     phrasesCount: 0,
-    totalItems: 40,
+    totalItems: 5,
   });
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(3)!), {
-    wordsCount: 36,
-    phrasesCount: 8,
-    totalItems: 44,
+    wordsCount: 5,
+    phrasesCount: 0,
+    totalItems: 5,
   });
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(4)!), {
-    wordsCount: 40,
-    phrasesCount: 12,
-    totalItems: 52,
+    wordsCount: 5,
+    phrasesCount: 0,
+    totalItems: 5,
   });
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(5)!), {
-    wordsCount: 45,
-    phrasesCount: 12,
-    totalItems: 57,
+    wordsCount: 5,
+    phrasesCount: 0,
+    totalItems: 5,
   });
 
-  // Verify exact verbatim strings (including words explicitly requested NOT to be altered)
+  // Verify exact verbatim strings for the 5 words per day
   const d1 = JSON.stringify(getNoorKubraDayLesson(1));
   const d2 = JSON.stringify(getNoorKubraDayLesson(2));
   const d3 = JSON.stringify(getNoorKubraDayLesson(3));
   const d4 = JSON.stringify(getNoorKubraDayLesson(4));
   const d5 = JSON.stringify(getNoorKubraDayLesson(5));
 
+  // Day 1: strictly 5 words ['شَفَعَ', 'زَجَرَ', 'ذَبَحَ', 'بَحَثَ', 'أَسَدَ']
   assert.ok(
     d1.includes('شَفَعَ') &&
       d1.includes('زَجَرَ') &&
-      d1.includes('أَسَدَ') &&
-      d1.includes('أَصَلَ') &&
-      d1.includes('جَهَرَ') &&
-      d1.includes('نَقَعَ') &&
-      d1.includes('غَرَفَ') &&
-      d1.includes('أَفَلَ') &&
-      d1.includes('حَرَثَ')
+      d1.includes('ذَبَحَ') &&
+      d1.includes('بَحَثَ') &&
+      d1.includes('أَسَدَ')
   );
-  assert.equal(d1.includes('رَجَعَ'), false);
-  assert.equal(d1.includes('أَسَدٌ'), false);
-  assert.equal(d1.includes('أَصْلٌ'), false);
-  assert.equal(d1.includes('أَصصَلَ'), false);
-  assert.equal(d1.includes('أَصَّلَ'), false);
-  assert.equal(d1.includes('جَبَرَ'), false);
-  assert.equal(d1.includes('قَنَعَ'), false);
-  assert.equal(d1.includes('عَرَفَ'), false);
-  assert.equal(d1.includes('أَقَلَّ'), false);
+  assert.equal(d1.includes('أَصَلَ'), false, 'Deleted words must not appear in Day 1');
+  assert.equal(d1.includes('جَهَرَ'), false, 'Deleted words must not appear in Day 1');
+  assert.equal(d1.includes('أَفَلَ'), false, 'Deleted words must not appear in Day 1');
+  assert.equal(d1.includes('حَرَثَ'), false, 'Deleted words must not appear in Day 1');
 
-  assert.ok(d2.includes('قَعَدَ') && d2.includes('بَلَغَ') && d2.includes('وَبَلَعَ') && d2.includes('يَذَرَكَ'));
-  // بَسَطَ appears verbatim twice in Day 2
-  assert.equal((d2.match(/بَسَطَ/g) ?? []).length, 2);
-
+  // Day 2: strictly 5 words ['قَعَدَ', 'عَكَسَ', 'سَطَحَ', 'بَسَطَ', 'نَبَذَ']
   assert.ok(
-    d3.includes('وَكَزَ') &&
-      d3.includes('عَيَنَ') &&
-      d3.includes('فَرَى') &&
-      d3.includes('غَرَفَ وَأَكَلَ') &&
-      d3.includes('حَمَدَ') &&
-      d3.includes('عَوَرَ')
+    d2.includes('قَعَدَ') &&
+      d2.includes('عَكَسَ') &&
+      d2.includes('سَطَحَ') &&
+      d2.includes('بَسَطَ') &&
+      d2.includes('نَبَذَ')
   );
-  assert.equal(d3.includes('وَكَرَ'), false);
-  assert.equal(d3.includes('عَغَرَفَ وَأَكَلَ'), false);
-  assert.equal(d3.includes('حَمَلَ'), false);
+  assert.equal(d2.includes('بَلَغَ'), false, 'Deleted words must not appear in Day 2');
+  assert.equal(d2.includes('وَبَلَعَ'), false, 'Deleted words must not appear in Day 2');
+  assert.equal(d2.includes('يَذَرَكَ'), false, 'Deleted words must not appear in Day 2');
 
+  // Day 3: strictly 5 words ['فَقَدَ', 'كَسَدَ', 'رَجَزَ', 'يَنَعَ', 'نَشَأَ']
   assert.ok(
-    d4.includes('كَرَمَكَ') &&
-      d4.includes('فَصَرَفَكَ') &&
-      d4.includes('ذَبَحَ وَسَلَخَ فَأَكَلَ') &&
-      d4.includes('ثَقَبَ') &&
-      d4.includes('أَلَهَ') &&
-      d4.includes('سَرَدَ فَوَضَحَ')
+    d3.includes('فَقَدَ') &&
+      d3.includes('كَسَدَ') &&
+      d3.includes('رَجَزَ') &&
+      d3.includes('يَنَعَ') &&
+      d3.includes('نَشَأَ')
   );
-  assert.equal(d4.includes('نَقَبَ'), false);
-  assert.equal(d4.includes('سَرَدَ فَوَضَّحَ'), false);
+  assert.equal(d3.includes('وَكَزَ'), false, 'Deleted words must not appear in Day 3');
+  assert.equal(d3.includes('غَرَفَ وَأَكَلَ'), false, 'Deleted phrases must not appear in Day 3');
 
-  assert.ok(d5.includes('فَصَدَقَكَ') && d5.includes('وَبَلَغَكَ') && d5.includes('وَقَفَ وَقَفَزَ'));
-  // شَفَعَ appears verbatim twice in Day 5
-  assert.equal((d5.match(/شَفَعَ/g) ?? []).length, 2);
+  // Day 4: strictly 5 words ['بَغَتَ', 'حَدَثَ', 'وَعَدَ', 'سَقَفَ', 'قَرَصَ']
+  assert.ok(
+    d4.includes('بَغَتَ') &&
+      d4.includes('حَدَثَ') &&
+      d4.includes('وَعَدَ') &&
+      d4.includes('سَقَفَ') &&
+      d4.includes('قَرَصَ')
+  );
+  assert.equal(d4.includes('كَرَمَكَ'), false, 'Deleted words must not appear in Day 4');
+  assert.equal(d4.includes('فَصَرَفَكَ'), false, 'Deleted words must not appear in Day 4');
+
+  // Day 5: strictly 5 words ['شَفَعَ', 'لَفَحَ', 'شَغَلَ', 'مَرَحَ', 'وَصَلَ']
+  assert.ok(
+    d5.includes('شَفَعَ') &&
+      d5.includes('لَفَحَ') &&
+      d5.includes('شَغَلَ') &&
+      d5.includes('مَرَحَ') &&
+      d5.includes('وَصَلَ')
+  );
+  assert.equal(d5.includes('فَصَدَقَكَ'), false, 'Deleted words must not appear in Day 5');
+  assert.equal(d5.includes('وَبَلَغَكَ'), false, 'Deleted words must not appear in Day 5');
 });
 
 test('2. Classroom and day gating isolates train/fun Days 1..5 on both client and server', () => {
@@ -228,7 +234,7 @@ test('3. Single combined WAV audio file exists with ordered non-overlapping segm
       assert.ok(seg.startSec >= prevEnd, `Day ${day} overlaps previous day`);
       assert.ok(seg.endSec > seg.startSec, `Day ${day} end must exceed start`);
       assert.ok(seg.endSec <= actualDurationSec + 0.01, `Day ${day} exceeds WAV EOF`);
-      assert.ok(seg.durationSec >= 50 && seg.durationSec <= 90, `Day ${day} duration ${seg.durationSec}s unexpected`);
+      assert.ok(seg.durationSec >= 6 && seg.durationSec <= 15, `Day ${day} duration ${seg.durationSec}s unexpected`);
       prevEnd = seg.endSec;
     }
   }
@@ -309,8 +315,11 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     assert.ok(html.includes('نور البيان كبرى – اليوم الأول'));
     assert.ok(html.includes('شَفَعَ'));
     assert.ok(html.includes('زَجَرَ'));
-    assert.ok(html.includes('أَفَلَ'));
-    assert.ok(html.includes('حَرَثَ'));
+    assert.ok(html.includes('ذَبَحَ'));
+    assert.ok(html.includes('بَحَثَ'));
+    assert.ok(html.includes('أَسَدَ'));
+    assert.equal(html.includes('أَفَلَ'), false, 'Deleted words must not appear in rendered HTML');
+    assert.equal(html.includes('حَرَثَ'), false, 'Deleted words must not appear in rendered HTML');
     assert.ok(html.includes('<audio'));
     assert.ok(html.includes('/assets/aistudio/_______________9605a8d3.wav'));
     assert.equal(html.includes('data-noor-kubra-audio-pending="true"'), false);
@@ -344,9 +353,9 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     })
   );
   assert.equal(closedHtml.includes('data-noor-kubra-words-board="listen"'), false);
-  assert.equal(closedHtml.includes('غَرَفَ وَأَكَلَ'), false);
+  assert.equal(closedHtml.includes('فَقَدَ'), false);
 
-  // Day 3 open displays revised phrase verbatim with single WAV audio
+  // Day 3 open displays 5 words verbatim with single WAV audio
   const day3Html = renderToStaticMarkup(
     React.createElement(NoorKubraLessonView, {
       student: makeStudent('fun', 3),
@@ -358,9 +367,13 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
   assert.ok(day3Html.includes('<audio'));
   assert.ok(day3Html.includes('/assets/aistudio/_______________9605a8d3.wav'));
   assert.equal(day3Html.includes('data-noor-kubra-audio-pending="true"'), false);
-  assert.ok(day3Html.includes('غَرَفَ وَأَكَلَ'));
-  assert.ok(day3Html.includes('وَكَزَ'));
-  assert.ok(day3Html.includes('حَمَدَ'));
+  assert.ok(day3Html.includes('فَقَدَ'));
+  assert.ok(day3Html.includes('كَسَدَ'));
+  assert.ok(day3Html.includes('رَجَزَ'));
+  assert.ok(day3Html.includes('يَنَعَ'));
+  assert.ok(day3Html.includes('نَشَأَ'));
+  assert.equal(day3Html.includes('غَرَفَ وَأَكَلَ'), false);
+  assert.equal(day3Html.includes('وَكَزَ'), false);
 
   // Non-Kubra classroom rejected defensively
   const honeyHtml = renderToStaticMarkup(
