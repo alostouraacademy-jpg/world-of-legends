@@ -293,7 +293,8 @@ export interface ClassroomHomeViewProps extends AcademyDayGateProps {
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
+    answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload,
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
   onSubmitManualTask: (
     subjectId: 'noor' | 'quran' | 'spelling' | 'english',

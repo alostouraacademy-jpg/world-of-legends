@@ -206,8 +206,13 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
     [selectedDay]
   );
   const audioSegment = useMemo(
-    () => resolveEnglishKubraDayAudioSegment(lesson.day, audioConfig),
-    [lesson.day, audioConfig]
+    () =>
+      resolveEnglishKubraDayAudioSegment(
+        lesson.day,
+        audioConfig,
+        student.classroomId
+      ),
+    [lesson.day, audioConfig, student.classroomId]
   );
   const gateMode = getAcademyDayAccessMode(gateProps);
   const isDayAllowed = isAcademyDayAccessAllowed(lesson.day, gateProps);

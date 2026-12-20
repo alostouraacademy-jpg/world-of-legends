@@ -98,7 +98,8 @@ export interface OceanEnglishLessonViewProps extends AcademyDayGateProps {
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: EnglishAutoAnswerPayload | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number },
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
   onClose: () => void;
 }
@@ -337,12 +338,19 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await onSubmitAutoTask('english', {
-        mode: 'ocean_kg2_v1',
-        exercises,
-      });
+      const res = await onSubmitAutoTask(
+        'english',
+        {
+          mode: 'ocean_kg2_v1',
+          exercises,
+        },
+        activeDay
+      );
+      const isServerApproved =
+        res.approved === true &&
+        (res.status === 'auto_approved' || res.status === 'teacher_approved');
       setServerResult(res);
-      if (res.approved) {
+      if (isServerApproved) {
         playOceanAudioSlot(
           lesson.audioKeys.celebrationPhraseKey ?? 'ocean_kg2_wonderful_work',
           'جملة التشجيع'
@@ -809,20 +817,31 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
         <div className="space-y-2.5">
           {lesson.exercises.map((ex, idx) => {
             const done = isExerciseComplete(ex);
+            const isApprovedSummary =
+              isAlreadyApproved ||
+              (serverResult?.approved === true &&
+                (serverResult.status === 'auto_approved' ||
+                  serverResult.status === 'teacher_approved'));
             return (
               <div
                 key={ex.id}
                 className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 ${
-                  done
+                  !done
+                    ? 'border-amber-200 bg-amber-50/70 text-amber-900'
+                    : isApprovedSummary
                     ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                    : 'border-sky-200 bg-sky-50/70 text-[#0C4A6E]'
                 }`}
               >
                 <span className="text-xs sm:text-sm font-bold">
                   {toArabicDigits(idx + 1)}. {ex.promptAr}
                 </span>
                 <span className="text-xs font-extrabold shrink-0">
-                  {done ? 'مكتمل ✓' : 'غير مكتمل'}
+                  {!done
+                    ? 'غير مكتمل'
+                    : isApprovedSummary
+                    ? 'معتمد ✓'
+                    : 'تم اختيار إجابة'}
                 </span>
               </div>
             );
@@ -853,23 +872,37 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
           </div>
         )}
 
-        {serverResult && (
-          <div
-            className={`p-4 rounded-2xl border text-sm font-bold space-y-1 ${
-              serverResult.approved
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div>{serverResult.feedback}</div>
-            {serverResult.approved && (
-              <div className="text-xs text-emerald-800">
-                النجوم المكتسبة: +{toArabicDigits(serverResult.starsAwarded ?? 0)} · الإجمالي:{' '}
-                {toArabicDigits(serverResult.totalStars ?? student.stars)}
-              </div>
-            )}
-          </div>
-        )}
+        {serverResult && (() => {
+          const isServerApproved =
+            serverResult.approved === true &&
+            (serverResult.status === 'auto_approved' ||
+              serverResult.status === 'teacher_approved');
+          return (
+            <div
+              role="status"
+              className={`p-4 rounded-2xl border text-sm font-bold space-y-1 ${
+                isServerApproved
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
+              <div>{serverResult.feedback}</div>
+              {isServerApproved ? (
+                <div className="text-xs text-emerald-800">
+                  {serverResult.starsAwarded > 0
+                    ? `تم حفظ النتيجة وإضافة +${toArabicDigits(serverResult.starsAwarded)} نجوم · الإجمالي: ${toArabicDigits(serverResult.totalStars ?? student.stars)}`
+                    : `مكتمل مسبقًا — لم تُضَف نجوم مكررة · الإجمالي: ${toArabicDigits(serverResult.totalStars ?? student.stars)}`}
+                </div>
+              ) : (
+                <div className="text-xs text-amber-800">
+                  {isAlreadyApproved
+                    ? 'لم تُحفظ هذه المحاولة الجديدة لأن بعض الإجابات غير صحيحة. حالتك السابقة المعتمدة ما زالت محفوظة.'
+                    : 'لم يُعتمد الدرس ولم تُحفظ النجوم بعد — حالة اليوم ما زالت «لم يبدأ». راجع الإجابات ثم أعد الإرسال.'}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {!isSupervisorPreview && (
           <button

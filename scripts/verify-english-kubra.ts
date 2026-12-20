@@ -160,9 +160,11 @@ test('1. English Kubra curriculum defines exact 10 CVC days with BIG in Day 3 an
   }
 });
 
-test('2. Audio configuration binds Day 1 audio segment while Days 2..10 remain unbound/disabled, and WAV exists on disk', () => {
+test('2. Audio configuration binds Day 1 audio segment for Train classroom ONLY while Fun, other classrooms, and Days 2..10 remain unbound/disabled', () => {
   const expectedUrl = '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav';
   assert.equal(ENGLISH_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
+  assert.deepEqual(ENGLISH_KUBRA_SINGLE_AUDIO.allowedClassrooms, ['train']);
+  assert.deepEqual(Object.keys(ENGLISH_KUBRA_SINGLE_AUDIO.segmentsByDay), ['1']);
 
   const wavPath = path.resolve(
     process.cwd(),
@@ -172,32 +174,45 @@ test('2. Audio configuration binds Day 1 audio segment while Days 2..10 remain u
   assert.equal(
     fs.existsSync(wavPath),
     true,
-    'Combined English Kubra WAV file must exist under public/'
+    'English Kubra Day 1 WAV file must exist under public/'
   );
 
-  // Day 1 segment must be ready
-  const seg1 = resolveEnglishKubraDayAudioSegment(1);
-  assert.equal(seg1.ready, true);
-  if (seg1.ready) {
-    assert.equal(seg1.audioUrl, expectedUrl);
-    assert.equal(seg1.startSec, 0);
-    assert.equal(seg1.endSec, 9.09);
+  // Train Day 1 segment must be ready
+  const segTrain1 = resolveEnglishKubraDayAudioSegment(1, ENGLISH_KUBRA_SINGLE_AUDIO, 'train');
+  assert.equal(segTrain1.ready, true);
+  if (segTrain1.ready) {
+    assert.equal(segTrain1.audioUrl, expectedUrl);
+    assert.equal(segTrain1.startSec, 0);
+    assert.equal(segTrain1.endSec, 9.09);
   }
 
-  // Days 2..10 must be not ready (missing timestamps)
+  // Other classrooms must NOT receive Train Day 1 audio
+  for (const otherClassroom of ['fun', 'honey', 'ocean'] as const) {
+    const segOther = resolveEnglishKubraDayAudioSegment(
+      1,
+      ENGLISH_KUBRA_SINGLE_AUDIO,
+      otherClassroom
+    );
+    assert.equal(segOther.ready, false, `${otherClassroom} must not get Train Day 1 audio`);
+  }
+
+  // Days 2..10 must be not ready (missing timestamps) for both train and fun
   for (let day = 2; day <= 10; day++) {
-    const seg = resolveEnglishKubraDayAudioSegment(day);
-    assert.equal(seg.ready, false);
-    if (!seg.ready) {
-      assert.equal(seg.reason, 'missing_timestamps');
+    for (const cls of ['train', 'fun'] as const) {
+      const seg = resolveEnglishKubraDayAudioSegment(day, ENGLISH_KUBRA_SINGLE_AUDIO, cls);
+      assert.equal(seg.ready, false);
     }
   }
 
   // Missing-audio fallback stays safe
-  const unresolved = resolveEnglishKubraDayAudioSegment(1, {
-    audioUrl: null,
-    segmentsByDay: {},
-  });
+  const unresolved = resolveEnglishKubraDayAudioSegment(
+    1,
+    {
+      audioUrl: null,
+      segmentsByDay: {},
+    },
+    'train'
+  );
   assert.equal(unresolved.ready, false);
   if (!unresolved.ready) {
     assert.equal(unresolved.reason, 'no_audio_file');
@@ -330,7 +345,7 @@ test('5. EnglishKubraLessonView renders identical 3 words + audio element in tra
   assert.ok(funHtml.includes('فصل مملكة المرح'));
   assert.notEqual(trainHtml, funHtml);
 
-  // Day 1 audio button is enabled (audioSegment.ready = true)
+  // Train Day 1 audio button is enabled (audioSegment.ready = true) while Fun Day 1 stays disabled
   const trainDay1Html = renderToStaticMarkup(
     React.createElement(EnglishKubraLessonView, {
       student: makeStudent('train', 1),
@@ -342,6 +357,30 @@ test('5. EnglishKubraLessonView renders identical 3 words + audio element in tra
     })
   );
   assert.ok(trainDay1Html.includes('/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav'));
+  assert.ok(trainDay1Html.includes('<audio'));
+  const trainPlayBtn = trainDay1Html.match(/<button[^>]*data-english-kubra-audio-play="true"[^>]*>/)?.[0] ?? '';
+  const trainReplayBtn = trainDay1Html.match(/<button[^>]*data-english-kubra-audio-replay="true"[^>]*>/)?.[0] ?? '';
+  assert.ok(trainPlayBtn.length > 0, 'Train Day 1 play button must render');
+  assert.ok(trainReplayBtn.length > 0, 'Train Day 1 replay button must render');
+  assert.equal(trainPlayBtn.includes('disabled=""'), false, 'Train Day 1 play button must be enabled');
+  assert.equal(trainReplayBtn.includes('disabled=""'), false, 'Train Day 1 replay button must be enabled');
+
+  const funDay1Html = renderToStaticMarkup(
+    React.createElement(EnglishKubraLessonView, {
+      student: makeStudent('fun', 1),
+      initialDay: 1,
+      academySettings: settings,
+      academySettingsLoaded: true,
+      academySettingsError: null,
+      onClose: () => undefined,
+    })
+  );
+  assert.equal(funDay1Html.includes('/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav'), false);
+  assert.equal(funDay1Html.includes('<audio'), false);
+  const funPlayBtn = funDay1Html.match(/<button[^>]*data-english-kubra-audio-play="true"[^>]*>/)?.[0] ?? '';
+  const funReplayBtn = funDay1Html.match(/<button[^>]*data-english-kubra-audio-replay="true"[^>]*>/)?.[0] ?? '';
+  assert.equal(funPlayBtn.includes('disabled=""'), true, 'Fun Day 1 play button must be disabled');
+  assert.equal(funReplayBtn.includes('disabled=""'), true, 'Fun Day 1 replay button must be disabled');
 
   // All 10 day selector buttons rendered
   for (let d = 1; d <= 10; d++) {

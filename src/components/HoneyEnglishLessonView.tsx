@@ -44,7 +44,8 @@ export interface HoneyEnglishLessonViewProps extends AcademyDayGateProps {
   onSelectDay: (day: number) => void | Promise<void>;
   onSubmitAutoTask: (
     subjectId: 'english' | 'math',
-    answer: EnglishAutoAnswerPayload | { number: number }
+    answer: EnglishAutoAnswerPayload | { number: number },
+    dayOverride?: number
   ) => Promise<AutoTaskSubmitResponse>;
   onClose: () => void;
 }
@@ -314,14 +315,21 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      const res = await onSubmitAutoTask('english', {
-        mode: 'honey_kg1_v1',
-        exercises,
-      });
+      const res = await onSubmitAutoTask(
+        'english',
+        {
+          mode: 'honey_kg1_v1',
+          exercises,
+        },
+        dayIndex
+      );
+      const isServerApproved =
+        res.approved === true &&
+        (res.status === 'auto_approved' || res.status === 'teacher_approved');
       setServerResult(res);
       audioService.playCatalogClip(
-        res.approved ? 'complete_activity' : 'try_again',
-        res.approved ? undefined : { dedupeWindowMs: 2500 }
+        isServerApproved ? 'complete_activity' : 'try_again',
+        isServerApproved ? undefined : { dedupeWindowMs: 2500 }
       );
     } catch (err) {
       setSubmitError(
@@ -1000,26 +1008,41 @@ export const HoneyEnglishLessonView: React.FC<HoneyEnglishLessonViewProps> = ({
                 </div>
               )}
 
-              {serverResult && (
-                <div
-                  role="status"
-                  className={`p-4 rounded-2xl border text-sm font-extrabold flex items-center gap-2.5 ${
-                    serverResult.approved
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-amber-50 border-amber-300 text-[#78350F]'
-                  }`}
-                >
-                  <Sparkles className="w-5 h-5 shrink-0" />
-                  <span>
-                    {serverResult.feedback}
-                    {serverResult.approved
-                      ? serverResult.starsAwarded > 0
-                        ? ` (+${toArabicDigits(serverResult.starsAwarded)} نجوم)`
-                        : ' (مكتمل مسبقًا — دون تكرار النجوم)'
-                      : ''}
-                  </span>
-                </div>
-              )}
+              {serverResult && (() => {
+                const isServerApproved =
+                  serverResult.approved === true &&
+                  (serverResult.status === 'auto_approved' ||
+                    serverResult.status === 'teacher_approved');
+                return (
+                  <div
+                    role="status"
+                    className={`p-4 rounded-2xl border text-sm font-extrabold flex items-start gap-2.5 ${
+                      isServerApproved
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-amber-50 border-amber-300 text-[#78350F]'
+                    }`}
+                  >
+                    <Sparkles className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div>
+                        {serverResult.feedback}
+                        {isServerApproved
+                          ? serverResult.starsAwarded > 0
+                            ? ` (+${toArabicDigits(serverResult.starsAwarded)} نجوم)`
+                            : ' (مكتمل مسبقًا — دون تكرار النجوم)'
+                          : ''}
+                      </div>
+                      {!isServerApproved && (
+                        <div className="text-xs font-bold text-[#78350F]/90">
+                          {isAlreadyApproved
+                            ? 'لم تُحفظ هذه المحاولة الجديدة لأن بعض الإجابات غير صحيحة. حالتك السابقة المعتمدة ما زالت محفوظة.'
+                            : 'لم يُعتمد الدرس ولم تُحفظ النجوم بعد — حالة اليوم ما زالت «لم يبدأ». راجع الإجابات ثم أعد الإرسال.'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
                 <button

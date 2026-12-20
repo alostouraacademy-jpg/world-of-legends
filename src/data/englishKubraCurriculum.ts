@@ -80,19 +80,20 @@ export interface EnglishKubraAudioSegment {
 export interface EnglishKubraSingleAudioConfig {
   audioUrl: string | null;
   segmentsByDay: Partial<Record<number, EnglishKubraAudioSegment>>;
+  allowedClassrooms?: readonly ClassroomId[];
 }
 
 /**
- * Approved single combined audio file for English Kubra (Days 1..10).
- * Original file is preserved untouched and unsplit (`111.53s`).
- * Intro (`0.00–2.70s`) is skipped cleanly; Day 1 starts inside silence at `3.15s`.
- * Do NOT split this file or add placeholder/TTS fallback audio.
+ * Approved unsplit audio file for English Kubra Day 1 (CAT - MAP - BAG) — Train classroom ONLY.
+ * Original WAV (`9.09s`, 24 kHz mono PCM16, 436,364 bytes) is preserved untouched and unsplit.
+ * Do NOT split, re-encode, add TTS fallback, or bind to Days 2..10 or other classrooms.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
   audioUrl: '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav',
   segmentsByDay: {
     1: { startSec: 0, endSec: 9.09 },
   },
+  allowedClassrooms: ['train'],
 };
 
 export type ResolvedEnglishKubraAudioSegment =
@@ -111,8 +112,22 @@ export type ResolvedEnglishKubraAudioSegment =
 
 export function resolveEnglishKubraDayAudioSegment(
   day: number,
-  config: EnglishKubraSingleAudioConfig = ENGLISH_KUBRA_SINGLE_AUDIO
+  config: EnglishKubraSingleAudioConfig = ENGLISH_KUBRA_SINGLE_AUDIO,
+  classroomId?: ClassroomId | string
 ): ResolvedEnglishKubraAudioSegment {
+  if (
+    classroomId &&
+    Array.isArray(config.allowedClassrooms) &&
+    !config.allowedClassrooms.includes(classroomId as ClassroomId)
+  ) {
+    return {
+      ready: false,
+      reason: 'no_audio_file',
+      messageAr:
+        'سيتم تفعيل تشغيل صوت كلمات هذا اليوم تلقائيًا فور ربط الملف الصوتي الخاص بهذا الفصل.',
+    };
+  }
+
   const url = typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '';
   if (!url) {
     return {

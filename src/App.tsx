@@ -481,7 +481,8 @@ export default function App() {
   const handleStudentSubmitAutoTask = useCallback(
     async (
       subjectId: 'english' | 'math',
-      answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload
+      answer: EnglishAutoAnswerPayload | MathAutoAnswerPayload,
+      dayOverride?: number
     ): Promise<AutoTaskSubmitResponse> => {
       if (authState.status !== 'authenticated' || authState.session.role !== 'student') {
         throw new Error('يجب تسجيل الدخول بحساب الطالب لإرسال الواجب.');
@@ -491,7 +492,10 @@ export default function App() {
         activeStudent && activeStudent.id === authState.session.student.id
           ? activeStudent
           : authState.session.student;
-      const targetDay = currentStudent.currentDay;
+      const targetDay =
+        typeof dayOverride === 'number' && Number.isInteger(dayOverride)
+          ? Math.max(1, Math.min(10, dayOverride))
+          : currentStudent.currentDay;
       if (
         !academySettingsLoaded ||
         Boolean(academySettingsError) ||
@@ -525,7 +529,20 @@ export default function App() {
           const res = await apiClient.submitAutoGradedTask(payload);
 
           // Apply ONLY authoritative server values while onSnapshot keeps Firestore synchronized
-          if (res.approved) {
+          const isAuthoritativelyApproved =
+            res.approved === true &&
+            (res.status === 'auto_approved' || res.status === 'teacher_approved');
+
+          if (res.approved === true && !isAuthoritativelyApproved) {
+            throw new Error(
+              'لم يُؤكَّد اعتماد الإجابات وحفظها من الخادم. يرجى المحاولة مرة أخرى.'
+            );
+          }
+
+          if (isAuthoritativelyApproved) {
+            const approvedStatus = res.status as
+              | 'auto_approved'
+              | 'teacher_approved';
             setActiveStudent((prev) => {
               if (!prev || prev.id !== currentStudent.id) return prev;
               const prevDay = prev.days[targetDay];
@@ -540,7 +557,7 @@ export default function App() {
                     ...prevDay,
                     [subjectId]: {
                       ...prevTask,
-                      status: res.status ?? 'auto_approved',
+                      status: approvedStatus,
                       score: res.score,
                       awardedTier: 2,
                       updatedAt: new Date().toISOString(),
