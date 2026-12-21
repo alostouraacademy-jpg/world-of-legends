@@ -28,34 +28,44 @@ export interface NoorKubraDayLesson {
   groups: readonly NoorKubraWordGroup[];
 }
 
+export const NOOR_KUBRA_COMBINED_AUDIO_URL = '/assets/aistudio/_______________9605a8d3.wav';
+export const NOOR_KUBRA_DAY2_AUDIO_URL = '/assets/audio/noor_kubra_day2.wav';
+
 export interface NoorKubraAudioSegment {
-  /** Start offset in seconds within the single combined audio file (null until finalized) */
+  /** Start offset in seconds within the audio file (null until finalized) */
   startSec: number | null;
-  /** End offset in seconds within the single combined audio file (null until finalized) */
+  /** End offset in seconds within the audio file (null until finalized) */
   endSec: number | null;
+  /** Optional audio URL overriding the default combined audioUrl for this day */
+  audioUrl?: string | null;
 }
 
 export interface NoorKubraSingleAudioConfig {
-  /** Final URL / public asset path of the single combined audio file covering Days 1..5 (null until supplied) */
+  /** Final URL / public asset path of the default combined audio file covering Days 1..5 (null until supplied) */
   audioUrl: string | null;
-  /** Editable segment boundaries per day inside the single audio file */
+  /** Editable segment boundaries per day inside the audio file(s) */
   segmentsByDay: Partial<Record<number, NoorKubraAudioSegment>>;
+  /** Optional per-day dedicated audio URLs */
+  dayAudioUrls?: Partial<Record<number, string>>;
 }
 
 /**
- * Single combined audio file configuration for Noor Al-Bayan Kubra (Days 1..5).
- * Points to the single unsplit WAV file (`335.8s`, 24 kHz mono PCM16) with segment
- * boundaries placed inside verified dead-silence gaps between days (RMS < 10).
- * Do NOT split the audio file or insert placeholder audio / fallback TTS.
+ * Audio configuration for Noor Al-Bayan Kubra (Days 1..5) for Fun and Train classrooms.
+ * Day 2 uses the standalone recording (/assets/audio/noor_kubra_day2.wav, 6.15s, 24 kHz mono PCM16)
+ * from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
+ * Days 1, 3, 4, 5 remain mapped to the combined audio file with their verified segment boundaries.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
-  audioUrl: '/assets/aistudio/_______________9605a8d3.wav',
+  audioUrl: NOOR_KUBRA_COMBINED_AUDIO_URL,
   segmentsByDay: {
     1: { startSec: 0, endSec: 10.3 },
-    2: { startSec: 53.7, endSec: 61.8 },
+    2: { startSec: 0, endSec: 6.15, audioUrl: NOOR_KUBRA_DAY2_AUDIO_URL },
     3: { startSec: 109.2, endSec: 117.1 },
     4: { startSec: 181.3, endSec: 190.1 },
     5: { startSec: 265.6, endSec: 272.4 },
+  },
+  dayAudioUrls: {
+    2: NOOR_KUBRA_DAY2_AUDIO_URL,
   },
 };
 
@@ -74,14 +84,31 @@ export type ResolvedNoorKubraAudioSegment =
     };
 
 /**
- * Resolves the playable slice for a specific day inside the single combined audio file.
+ * Resolves the playable slice for a specific day inside the audio configuration.
  * Strictly returns `ready: true` ONLY when both `audioUrl` and valid `0 <= startSec < endSec` are configured.
+ * When classroomId is specified, enforces that non-Kubra classrooms ('honey' & 'ocean') are rejected safely.
  */
 export function resolveNoorKubraDayAudioSegment(
   day: number,
-  config: NoorKubraSingleAudioConfig = NOOR_KUBRA_SINGLE_AUDIO
+  config: NoorKubraSingleAudioConfig = NOOR_KUBRA_SINGLE_AUDIO,
+  classroomId?: ClassroomId | string
 ): ResolvedNoorKubraAudioSegment {
-  const url = typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '';
+  if (classroomId !== undefined && !isNoorKubraClassroom(classroomId)) {
+    return {
+      ready: false,
+      reason: 'no_audio_file',
+      messageAr: 'منهج نور البيان كبرى مخصص لصفّي القطار ومملكة المرح فقط.',
+    };
+  }
+
+  const seg = config.segmentsByDay[day];
+  const url =
+    (typeof seg?.audioUrl === 'string' && seg.audioUrl.trim())
+      ? seg.audioUrl.trim()
+      : (typeof config.dayAudioUrls?.[day] === 'string' && config.dayAudioUrls[day]?.trim())
+      ? config.dayAudioUrls[day]!.trim()
+      : (typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '');
+
   if (!url) {
     return {
       ready: false,
@@ -91,7 +118,6 @@ export function resolveNoorKubraDayAudioSegment(
     };
   }
 
-  const seg = config.segmentsByDay[day];
   const start = seg?.startSec;
   const end = seg?.endSec;
   if (

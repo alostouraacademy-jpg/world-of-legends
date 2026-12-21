@@ -1041,6 +1041,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
 
                     {audioSegment.ready && (
                       <audio
+                        key={`${lesson.day}_${audioSegment.audioUrl}`}
                         ref={audioElRef}
                         src={audioSegment.audioUrl}
                         preload="metadata"

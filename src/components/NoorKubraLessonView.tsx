@@ -262,8 +262,13 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
   );
   const counts = useMemo(() => getNoorKubraWordCount(lesson), [lesson]);
   const audioSegment = useMemo(
-    () => resolveNoorKubraDayAudioSegment(lesson.day, audioConfig),
-    [lesson.day, audioConfig]
+    () =>
+      resolveNoorKubraDayAudioSegment(
+        lesson.day,
+        audioConfig,
+        student.classroomId
+      ),
+    [lesson.day, audioConfig, student.classroomId]
   );
   const gateMode = getAcademyDayAccessMode(gateProps);
   const isDayAllowed = isAcademyDayAccessAllowed(lesson.day, gateProps);
@@ -1023,9 +1028,10 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                       </span>
                     </div>
 
-                    {/* Hidden single combined audio element (loaded ONLY when final URL + valid segment exist) */}
+                    {/* Audio element for current day lesson (loaded ONLY when final URL + valid segment exist) */}
                     {audioSegment.ready && (
                       <audio
+                        key={`${lesson.day}_${audioSegment.audioUrl}`}
                         ref={audioElRef}
                         src={audioSegment.audioUrl}
                         preload="metadata"

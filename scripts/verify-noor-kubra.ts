@@ -18,6 +18,8 @@ import {
   NOOR_KUBRA_DAYS,
   NOOR_KUBRA_IMPLEMENTED_DAYS,
   NOOR_KUBRA_SINGLE_AUDIO,
+  NOOR_KUBRA_COMBINED_AUDIO_URL,
+  NOOR_KUBRA_DAY2_AUDIO_URL,
   getNoorKubraDayLesson,
   getNoorKubraWordCount,
   isNoorKubraClassroom,
@@ -193,51 +195,94 @@ test('2. Classroom and day gating isolates train/fun Days 1..5 on both client an
   assert.equal(isYoungLearnersNoorDay1('fun', 1), false);
 });
 
-test('3. Single combined WAV audio file exists with ordered non-overlapping segments for Days 1..5, and missing-audio fallback stays safe', () => {
-  const expectedUrl = '/assets/aistudio/_______________9605a8d3.wav';
-  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.audioUrl, expectedUrl);
+test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve correctly for train & fun, while non-Kubra classrooms and missing-audio fallbacks stay safe', () => {
+  const combinedUrl = NOOR_KUBRA_COMBINED_AUDIO_URL;
+  const day2Url = NOOR_KUBRA_DAY2_AUDIO_URL;
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.audioUrl, combinedUrl);
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.segmentsByDay[2]?.audioUrl, day2Url);
 
-  const wavPath = path.resolve(process.cwd(), 'public', expectedUrl.replace(/^\/+/, ''));
-  assert.equal(fs.existsSync(wavPath), true, 'Combined WAV file must exist under public/');
+  const combinedWavPath = path.resolve(process.cwd(), 'public', combinedUrl.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(combinedWavPath), true, 'Combined WAV file must exist under public/');
 
-  // Parse WAV RIFF header (compute true PCM duration from sampleRate * blockAlign,
-  // since the supplied WAV carries byteRate=96000 instead of 48000 in its fmt chunk)
-  const wavBuf = fs.readFileSync(wavPath);
+  const day2WavPath = path.resolve(process.cwd(), 'public', day2Url.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(day2WavPath), true, 'Day 2 WAV file must exist under public/');
+
+  // Parse combined WAV RIFF header
+  const wavBuf = fs.readFileSync(combinedWavPath);
   assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
   assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
-  let sampleRate = 0;
-  let blockAlign = 0;
-  let dataSize = 0;
-  let offset = 12;
-  while (offset + 8 <= wavBuf.length) {
-    const chunkId = wavBuf.toString('ascii', offset, offset + 4);
-    const chunkSize = wavBuf.readUInt32LE(offset + 4);
+
+  // Parse Day 2 standalone WAV RIFF header
+  const day2Buf = fs.readFileSync(day2WavPath);
+  assert.equal(day2Buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(day2Buf.toString('ascii', 8, 12), 'WAVE');
+  let d2SampleRate = 0;
+  let d2BlockAlign = 0;
+  let d2DataSize = 0;
+  let d2Offset = 12;
+  while (d2Offset + 8 <= day2Buf.length) {
+    const chunkId = day2Buf.toString('ascii', d2Offset, d2Offset + 4);
+    const chunkSize = day2Buf.readUInt32LE(d2Offset + 4);
     if (chunkId === 'fmt ') {
-      sampleRate = wavBuf.readUInt32LE(offset + 12);
-      blockAlign = wavBuf.readUInt16LE(offset + 20);
+      d2SampleRate = day2Buf.readUInt32LE(d2Offset + 12);
+      d2BlockAlign = day2Buf.readUInt16LE(d2Offset + 20);
     } else if (chunkId === 'data') {
-      dataSize = chunkSize;
+      d2DataSize = chunkSize;
       break;
     }
-    offset += 8 + chunkSize;
+    d2Offset += 8 + chunkSize;
   }
-  assert.ok(sampleRate > 0 && blockAlign > 0 && dataSize > 0);
-  const actualDurationSec = dataSize / (sampleRate * blockAlign);
-  assert.ok(Math.abs(actualDurationSec - 335.8) < 0.05, `Expected ~335.8s, got ${actualDurationSec}`);
+  assert.equal(d2SampleRate, 24000);
+  assert.equal(d2BlockAlign, 2);
+  const day2ActualDuration = d2DataSize / (d2SampleRate * d2BlockAlign);
+  assert.ok(Math.abs(day2ActualDuration - 6.15) < 0.01, `Expected ~6.15s, got ${day2ActualDuration}`);
 
-  let prevEnd = 0;
-  for (const day of [1, 2, 3, 4, 5]) {
+  // Day 2 uses full recording from 0 to 6.15s
+  const seg2 = resolveNoorKubraDayAudioSegment(2);
+  assert.equal(seg2.ready, true);
+  if (seg2.ready) {
+    assert.equal(seg2.audioUrl, day2Url);
+    assert.equal(seg2.startSec, 0);
+    assert.equal(seg2.endSec, 6.15);
+    assert.equal(seg2.durationSec, 6.15);
+  }
+
+  // Both train and fun get the new Day 2 audio
+  const trainSeg2 = resolveNoorKubraDayAudioSegment(2, undefined, 'train');
+  const funSeg2 = resolveNoorKubraDayAudioSegment(2, undefined, 'fun');
+  assert.equal(trainSeg2.ready, true);
+  assert.equal(funSeg2.ready, true);
+  if (trainSeg2.ready && funSeg2.ready) {
+    assert.equal(trainSeg2.audioUrl, day2Url);
+    assert.equal(funSeg2.audioUrl, day2Url);
+    assert.equal(trainSeg2.startSec, 0);
+    assert.equal(trainSeg2.endSec, 6.15);
+    assert.equal(funSeg2.startSec, 0);
+    assert.equal(funSeg2.endSec, 6.15);
+  }
+
+  // Days 1, 3, 4, 5 still use the combined audio file with original segment boundaries
+  const otherDaysExpected: Record<number, { startSec: number; endSec: number }> = {
+    1: { startSec: 0, endSec: 10.3 },
+    3: { startSec: 109.2, endSec: 117.1 },
+    4: { startSec: 181.3, endSec: 190.1 },
+    5: { startSec: 265.6, endSec: 272.4 },
+  };
+  for (const [dayStr, expectedTimes] of Object.entries(otherDaysExpected)) {
+    const day = Number(dayStr);
     const seg = resolveNoorKubraDayAudioSegment(day);
     assert.equal(seg.ready, true, `Day ${day} segment must be ready`);
     if (seg.ready) {
-      assert.equal(seg.audioUrl, expectedUrl);
-      assert.ok(seg.startSec >= prevEnd, `Day ${day} overlaps previous day`);
-      assert.ok(seg.endSec > seg.startSec, `Day ${day} end must exceed start`);
-      assert.ok(seg.endSec <= actualDurationSec + 0.01, `Day ${day} exceeds WAV EOF`);
-      assert.ok(seg.durationSec >= 6 && seg.durationSec <= 15, `Day ${day} duration ${seg.durationSec}s unexpected`);
-      prevEnd = seg.endSec;
+      assert.equal(seg.audioUrl, combinedUrl, `Day ${day} must use combined URL`);
+      assert.equal(seg.startSec, expectedTimes.startSec);
+      assert.equal(seg.endSec, expectedTimes.endSec);
     }
   }
+
+  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected
+  assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'honey').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'ocean').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(1, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(6).ready, false);
 
   // Missing-audio state still reports no_audio_file cleanly
@@ -326,6 +371,36 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     // Strictly 5 day selector buttons (no days 6..10)
     assert.equal((html.match(/data-noor-kubra-day-btn="/g) ?? []).length, 5);
     assert.equal(html.includes('data-noor-kubra-day-btn="6"'), false);
+  }
+
+  // Day 2 uses the newly replaced audio file for BOTH train and fun classrooms
+  const trainDay2Html = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('train', 2),
+      academySettings: makeAcademySettings([1, 2]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  const funDay2Html = renderToStaticMarkup(
+    React.createElement(NoorKubraLessonView, {
+      student: makeStudent('fun', 2),
+      academySettings: makeAcademySettings([1, 2]),
+      academySettingsLoaded: true,
+      onClose: () => undefined,
+    })
+  );
+  for (const html of [trainDay2Html, funDay2Html]) {
+    assert.ok(html.includes('نور البيان كبرى – اليوم الثاني'));
+    assert.ok(html.includes('قَعَدَ'));
+    assert.ok(html.includes('عَكَسَ'));
+    assert.ok(html.includes('سَطَحَ'));
+    assert.ok(html.includes('بَسَطَ'));
+    assert.ok(html.includes('نَبَذَ'));
+    assert.ok(html.includes('<audio'));
+    assert.ok(html.includes(NOOR_KUBRA_DAY2_AUDIO_URL));
+    assert.equal(html.includes(NOOR_KUBRA_COMBINED_AUDIO_URL), false, 'Day 2 must NOT use the old combined audio');
+    assert.equal(html.includes('data-noor-kubra-audio-pending="true"'), false);
   }
 
   // Missing-audio state hides <audio>, disables play/replay, shows clear notice, and still exposes recording CTA

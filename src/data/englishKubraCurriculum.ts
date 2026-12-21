@@ -72,9 +72,18 @@ export interface EnglishKubraDayLesson {
   ];
 }
 
+export const ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL =
+  '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav';
+export const ENGLISH_KUBRA_DAY2_AUDIO_URL =
+  '/assets/audio/english_kubra_day2_train_fun.wav';
+
 export interface EnglishKubraAudioSegment {
   startSec: number | null;
   endSec: number | null;
+  /** Optional audio URL overriding the default audioUrl for this specific day */
+  audioUrl?: string | null;
+  /** Optional classroom allowlist overriding the top-level allowedClassrooms for this day */
+  allowedClassrooms?: readonly ClassroomId[];
 }
 
 export interface EnglishKubraSingleAudioConfig {
@@ -84,14 +93,21 @@ export interface EnglishKubraSingleAudioConfig {
 }
 
 /**
- * Approved unsplit audio file for English Kubra Day 1 (CAT - MAP - BAG) — Train classroom ONLY.
- * Original WAV (`9.09s`, 24 kHz mono PCM16, 436,364 bytes) is preserved untouched and unsplit.
- * Do NOT split, re-encode, add TTS fallback, or bind to Days 2..10 or other classrooms.
+ * Approved unsplit audio configuration for English Kubra:
+ * - Day 1 (CAT - MAP - BAG): Train classroom ONLY (`9.09s`, 24 kHz mono PCM16, 436,364 bytes) — unchanged.
+ * - Day 2 (BED - HEN - PEN): Train & Fun classrooms ONLY (`17.01s`, 24 kHz mono PCM16, 816,524 bytes) — full recording from 0s to 17.01s.
+ * Do NOT split, re-encode, add TTS fallback, or bind to Days 3..10 or Honey/Ocean classrooms.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
-  audioUrl: '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav',
+  audioUrl: ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL,
   segmentsByDay: {
     1: { startSec: 0, endSec: 9.09 },
+    2: {
+      startSec: 0,
+      endSec: 17.01,
+      audioUrl: ENGLISH_KUBRA_DAY2_AUDIO_URL,
+      allowedClassrooms: ['train', 'fun'],
+    },
   },
   allowedClassrooms: ['train'],
 };
@@ -115,20 +131,42 @@ export function resolveEnglishKubraDayAudioSegment(
   config: EnglishKubraSingleAudioConfig = ENGLISH_KUBRA_SINGLE_AUDIO,
   classroomId?: ClassroomId | string
 ): ResolvedEnglishKubraAudioSegment {
-  if (
-    classroomId &&
-    Array.isArray(config.allowedClassrooms) &&
-    !config.allowedClassrooms.includes(classroomId as ClassroomId)
-  ) {
-    return {
-      ready: false,
-      reason: 'no_audio_file',
-      messageAr:
-        'سيتم تفعيل تشغيل صوت كلمات هذا اليوم تلقائيًا فور ربط الملف الصوتي الخاص بهذا الفصل.',
-    };
+  const seg = config.segmentsByDay[day];
+
+  if (classroomId !== undefined) {
+    if (!isEnglishKubraClassroom(classroomId)) {
+      return {
+        ready: false,
+        reason: 'no_audio_file',
+        messageAr:
+          'سيتم تفعيل تشغيل صوت كلمات هذا اليوم تلقائيًا فور ربط الملف الصوتي الخاص بهذا الفصل.',
+      };
+    }
+
+    const effectiveAllowedClassrooms =
+      seg && Array.isArray(seg.allowedClassrooms)
+        ? seg.allowedClassrooms
+        : config.allowedClassrooms;
+
+    if (
+      Array.isArray(effectiveAllowedClassrooms) &&
+      !effectiveAllowedClassrooms.includes(classroomId as ClassroomId)
+    ) {
+      return {
+        ready: false,
+        reason: 'no_audio_file',
+        messageAr:
+          'سيتم تفعيل تشغيل صوت كلمات هذا اليوم تلقائيًا فور ربط الملف الصوتي الخاص بهذا الفصل.',
+      };
+    }
   }
 
-  const url = typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '';
+  const url =
+    typeof seg?.audioUrl === 'string' && seg.audioUrl.trim()
+      ? seg.audioUrl.trim()
+      : typeof config.audioUrl === 'string'
+      ? config.audioUrl.trim()
+      : '';
   if (!url) {
     return {
       ready: false,
@@ -138,7 +176,6 @@ export function resolveEnglishKubraDayAudioSegment(
     };
   }
 
-  const seg = config.segmentsByDay[day];
   const start = seg?.startSec;
   const end = seg?.endSec;
   if (
