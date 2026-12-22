@@ -20,6 +20,7 @@ import {
   NOOR_KUBRA_SINGLE_AUDIO,
   NOOR_KUBRA_COMBINED_AUDIO_URL,
   NOOR_KUBRA_DAY2_AUDIO_URL,
+  NOOR_KUBRA_DAY3_AUDIO_URL,
   getNoorKubraDayLesson,
   getNoorKubraWordCount,
   isNoorKubraClassroom,
@@ -261,10 +262,53 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     assert.equal(funSeg2.endSec, 6.15);
   }
 
-  // Days 1, 3, 4, 5 still use the combined audio file with original segment boundaries
+  // Verify Day 3 standalone WAV exists and has exact RIFF/PCM duration (~7.46s)
+  const day3Url = NOOR_KUBRA_DAY3_AUDIO_URL;
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.segmentsByDay[3]?.audioUrl, day3Url);
+  assert.notEqual(day3Url, day2Url);
+  assert.notEqual(day3Url, combinedUrl);
+  assert.equal(day3Url.includes('english'), false, 'Noor Day 3 URL must not point to English audio');
+  const day3WavPath = path.resolve(process.cwd(), 'public', day3Url.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(day3WavPath), true, 'Noor Day 3 WAV file must exist under public/');
+  const day3Buf = fs.readFileSync(day3WavPath);
+  assert.equal(day3Buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(day3Buf.toString('ascii', 8, 12), 'WAVE');
+  let d3SampleRate = 0;
+  let d3BlockAlign = 0;
+  let d3DataSize = 0;
+  let d3Offset = 12;
+  while (d3Offset + 8 <= day3Buf.length) {
+    const chunkId = day3Buf.toString('ascii', d3Offset, d3Offset + 4);
+    const chunkSize = day3Buf.readUInt32LE(d3Offset + 4);
+    if (chunkId === 'fmt ') {
+      d3SampleRate = day3Buf.readUInt32LE(d3Offset + 12);
+      d3BlockAlign = day3Buf.readUInt16LE(d3Offset + 20);
+    } else if (chunkId === 'data') {
+      d3DataSize = chunkSize;
+      break;
+    }
+    d3Offset += 8 + chunkSize;
+  }
+  assert.equal(d3SampleRate, 24000);
+  assert.equal(d3BlockAlign, 2);
+  const day3ActualDuration = d3DataSize / (d3SampleRate * d3BlockAlign);
+  assert.ok(Math.abs(day3ActualDuration - 7.46) < 0.01, `Expected ~7.46s, got ${day3ActualDuration}`);
+
+  // Both train and fun get the new Day 3 audio (full 0..7.46s)
+  for (const cls of ['train', 'fun'] as const) {
+    const seg3 = resolveNoorKubraDayAudioSegment(3, undefined, cls);
+    assert.equal(seg3.ready, true, `${cls} must receive Noor Day 3 audio`);
+    if (seg3.ready) {
+      assert.equal(seg3.audioUrl, day3Url);
+      assert.equal(seg3.startSec, 0);
+      assert.equal(seg3.endSec, 7.46);
+      assert.equal(seg3.durationSec, 7.46);
+    }
+  }
+
+  // Days 1, 4, 5 still use the combined audio file with original segment boundaries
   const otherDaysExpected: Record<number, { startSec: number; endSec: number }> = {
     1: { startSec: 0, endSec: 10.3 },
-    3: { startSec: 109.2, endSec: 117.1 },
     4: { startSec: 181.3, endSec: 190.1 },
     5: { startSec: 265.6, endSec: 272.4 },
   };
@@ -279,10 +323,12 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     }
   }
 
-  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected
+  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected for Days 1, 2, 3
+  assert.equal(resolveNoorKubraDayAudioSegment(1, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'ocean').ready, false);
-  assert.equal(resolveNoorKubraDayAudioSegment(1, undefined, 'honey').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(3, undefined, 'honey').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(3, undefined, 'ocean').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(6).ready, false);
 
   // Missing-audio state still reports no_audio_file cleanly
@@ -430,36 +476,45 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
   assert.equal(closedHtml.includes('data-noor-kubra-words-board="listen"'), false);
   assert.equal(closedHtml.includes('فَقَدَ'), false);
 
-  // Day 3 open displays 5 words verbatim with single WAV audio
-  const day3Html = renderToStaticMarkup(
-    React.createElement(NoorKubraLessonView, {
-      student: makeStudent('fun', 3),
-      academySettings: makeAcademySettings([1, 2, 3]),
-      academySettingsLoaded: true,
-      onClose: () => undefined,
-    })
-  );
-  assert.ok(day3Html.includes('<audio'));
-  assert.ok(day3Html.includes('/assets/aistudio/_______________9605a8d3.wav'));
-  assert.equal(day3Html.includes('data-noor-kubra-audio-pending="true"'), false);
-  assert.ok(day3Html.includes('فَقَدَ'));
-  assert.ok(day3Html.includes('كَسَدَ'));
-  assert.ok(day3Html.includes('رَجَزَ'));
-  assert.ok(day3Html.includes('يَنَعَ'));
-  assert.ok(day3Html.includes('نَشَأَ'));
-  assert.equal(day3Html.includes('غَرَفَ وَأَكَلَ'), false);
-  assert.equal(day3Html.includes('وَكَزَ'), false);
+  // Day 3 open displays 5 words verbatim with the NEW standalone Day 3 WAV audio for BOTH train and fun
+  for (const cls of ['train', 'fun'] as const) {
+    const day3Html = renderToStaticMarkup(
+      React.createElement(NoorKubraLessonView, {
+        student: makeStudent(cls, 3),
+        academySettings: makeAcademySettings([1, 2, 3]),
+        academySettingsLoaded: true,
+        onClose: () => undefined,
+      })
+    );
+    assert.ok(day3Html.includes('<audio'), `${cls} Day 3 must render <audio>`);
+    assert.ok(day3Html.includes(NOOR_KUBRA_DAY3_AUDIO_URL), `${cls} Day 3 must use new standalone WAV`);
+    assert.equal(day3Html.includes(NOOR_KUBRA_COMBINED_AUDIO_URL), false, `${cls} Day 3 must NOT use combined WAV`);
+    assert.equal(day3Html.includes(NOOR_KUBRA_DAY2_AUDIO_URL), false, `${cls} Day 3 must NOT use Day 2 WAV`);
+    assert.equal(day3Html.includes('english_kubra_day3'), false, `${cls} Day 3 must NOT leak English WAV`);
+    assert.equal(day3Html.includes('data-noor-kubra-audio-pending="true"'), false);
+    assert.ok(day3Html.includes('فَقَدَ'));
+    assert.ok(day3Html.includes('كَسَدَ'));
+    assert.ok(day3Html.includes('رَجَزَ'));
+    assert.ok(day3Html.includes('يَنَعَ'));
+    assert.ok(day3Html.includes('نَشَأَ'));
+    assert.equal(day3Html.includes('غَرَفَ وَأَكَلَ'), false);
+    assert.equal(day3Html.includes('وَكَزَ'), false);
+  }
 
-  // Non-Kubra classroom rejected defensively
-  const honeyHtml = renderToStaticMarkup(
-    React.createElement(NoorKubraLessonView, {
-      student: makeStudent('honey', 1),
-      academySettings: makeAcademySettings([1]),
-      academySettingsLoaded: true,
-      onClose: () => undefined,
-    })
-  );
-  assert.ok(honeyHtml.includes('مخصص لصفّي القطار ومملكة المرح فقط'));
+  // Non-Kubra classrooms rejected defensively for Day 1 and Day 3
+  for (const blockedCls of ['honey', 'ocean'] as const) {
+    const blockedHtml = renderToStaticMarkup(
+      React.createElement(NoorKubraLessonView, {
+        student: makeStudent(blockedCls, 3),
+        academySettings: makeAcademySettings([1, 2, 3]),
+        academySettingsLoaded: true,
+        onClose: () => undefined,
+      })
+    );
+    assert.ok(blockedHtml.includes('مخصص لصفّي القطار ومملكة المرح فقط'));
+    assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY3_AUDIO_URL), false);
+    assert.equal(/<audio\b/i.test(blockedHtml), false);
+  }
 });
 
 test('5. NoorKubraLessonView contains zero TTS fallback calls and integrates cleanly inside ClassroomHomeView', () => {

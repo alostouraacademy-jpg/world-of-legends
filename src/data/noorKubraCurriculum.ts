@@ -30,6 +30,7 @@ export interface NoorKubraDayLesson {
 
 export const NOOR_KUBRA_COMBINED_AUDIO_URL = '/assets/aistudio/_______________9605a8d3.wav';
 export const NOOR_KUBRA_DAY2_AUDIO_URL = '/assets/audio/noor_kubra_day2.wav';
+export const NOOR_KUBRA_DAY3_AUDIO_URL = '/assets/audio/noor_kubra_day3.wav';
 
 export interface NoorKubraAudioSegment {
   /** Start offset in seconds within the audio file (null until finalized) */
@@ -51,21 +52,24 @@ export interface NoorKubraSingleAudioConfig {
 
 /**
  * Audio configuration for Noor Al-Bayan Kubra (Days 1..5) for Fun and Train classrooms.
- * Day 2 uses the standalone recording (/assets/audio/noor_kubra_day2.wav, 6.15s, 24 kHz mono PCM16)
- * from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
- * Days 1, 3, 4, 5 remain mapped to the combined audio file with their verified segment boundaries.
+ * - Day 2 uses the standalone recording (/assets/audio/noor_kubra_day2.wav, 6.15s, 24 kHz mono PCM16)
+ *   from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
+ * - Day 3 uses the standalone recording (/assets/audio/noor_kubra_day3.wav, 7.46s, 24 kHz mono PCM16)
+ *   from beginning to end (0s to 7.46s) matching words: فَقَدَ — كَسَدَ — رَجَزَ — يَنَعَ — نَشَأَ.
+ * - Days 1, 4, 5 remain mapped to the combined audio file with their verified segment boundaries.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
   audioUrl: NOOR_KUBRA_COMBINED_AUDIO_URL,
   segmentsByDay: {
     1: { startSec: 0, endSec: 10.3 },
     2: { startSec: 0, endSec: 6.15, audioUrl: NOOR_KUBRA_DAY2_AUDIO_URL },
-    3: { startSec: 109.2, endSec: 117.1 },
+    3: { startSec: 0, endSec: 7.46, audioUrl: NOOR_KUBRA_DAY3_AUDIO_URL },
     4: { startSec: 181.3, endSec: 190.1 },
     5: { startSec: 265.6, endSec: 272.4 },
   },
   dayAudioUrls: {
     2: NOOR_KUBRA_DAY2_AUDIO_URL,
+    3: NOOR_KUBRA_DAY3_AUDIO_URL,
   },
 };
 

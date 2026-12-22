@@ -76,6 +76,8 @@ export const ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL =
   '/assets/aistudio/Generated_Audio_December_19__2026_-_6_41PM_4da5ce4a.wav';
 export const ENGLISH_KUBRA_DAY2_AUDIO_URL =
   '/assets/audio/english_kubra_day2_train_fun.wav';
+export const ENGLISH_KUBRA_DAY3_AUDIO_URL =
+  '/assets/audio/english_kubra_day3_train_fun.wav';
 
 export interface EnglishKubraAudioSegment {
   startSec: number | null;
@@ -96,7 +98,8 @@ export interface EnglishKubraSingleAudioConfig {
  * Approved unsplit audio configuration for English Kubra:
  * - Day 1 (CAT - MAP - BAG): Train classroom ONLY (`9.09s`, 24 kHz mono PCM16, 436,364 bytes) — unchanged.
  * - Day 2 (BED - HEN - PEN): Train & Fun classrooms ONLY (`17.01s`, 24 kHz mono PCM16, 816,524 bytes) — full recording from 0s to 17.01s.
- * Do NOT split, re-encode, add TTS fallback, or bind to Days 3..10 or Honey/Ocean classrooms.
+ * - Day 3 (BIG - PIN - SIT): Train & Fun classrooms ONLY (`12.29s`, 24 kHz mono PCM16, 589,964 bytes) — full recording from 0s to 12.29s.
+ * Do NOT split, re-encode, add TTS fallback, or bind to Days 4..10 or Honey/Ocean classrooms.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
   audioUrl: ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL,
@@ -106,6 +109,12 @@ export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
       startSec: 0,
       endSec: 17.01,
       audioUrl: ENGLISH_KUBRA_DAY2_AUDIO_URL,
+      allowedClassrooms: ['train', 'fun'],
+    },
+    3: {
+      startSec: 0,
+      endSec: 12.29,
+      audioUrl: ENGLISH_KUBRA_DAY3_AUDIO_URL,
       allowedClassrooms: ['train', 'fun'],
     },
   },
