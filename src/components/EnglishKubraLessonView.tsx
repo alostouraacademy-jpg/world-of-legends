@@ -299,7 +299,11 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
       try {
         el.pause();
         if (audioSegment.ready) {
-          if (el.readyState >= 1) {
+          if (audioSegment.endSec === null) {
+            if (el.readyState >= 1) {
+              el.currentTime = 0;
+            }
+          } else if (el.readyState >= 1) {
             el.currentTime = audioSegment.startSec;
           } else {
             pendingStartSeekRef.current = audioSegment.startSec;
@@ -346,17 +350,19 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
     );
   }, [isCloudPlaybackBusy, isLocalPreviewPlaying]);
 
-  // High-resolution segment guard for iOS/Safari (clamps startSec & stops cleanly inside silence gap)
+  // High-resolution segment guard for iOS/Safari (only needed for sliced segments from the combined file)
   useEffect(() => {
-    if (!isAudioPlaying || !audioSegment.ready) return;
+    if (!isAudioPlaying || !audioSegment.ready || audioSegment.endSec === null) return;
+    const endSec = audioSegment.endSec;
+    const startSec = audioSegment.startSec;
     const id = setInterval(() => {
       const el = audioElRef.current;
       if (!el || el.readyState < 1) return;
-      if (!el.seeking && el.currentTime < audioSegment.startSec - 0.05) {
-        el.currentTime = audioSegment.startSec;
-      } else if (el.currentTime >= audioSegment.endSec) {
+      if (!el.seeking && el.currentTime < startSec - 0.05) {
+        el.currentTime = startSec;
+      } else if (el.currentTime >= endSec) {
         el.pause();
-        el.currentTime = audioSegment.startSec;
+        el.currentTime = startSec;
         if (isMountedRef.current) {
           setIsAudioPlaying(false);
           setHasFinishedListening(true);
@@ -404,6 +410,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
 
   const handleSelectDay = (day: number) => {
     if (!getEnglishKubraDayLesson(day) || day === selectedDay) return;
+    stopDayAudioSegment();
     audioService.playClick();
     setSelectedDay(day);
     if (onSelectDay) {
@@ -447,7 +454,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
     });
   };
 
-  // Single combined audio file segment controls (NO TTS/placeholder fallback)
+  // Audio file playback controls (standalone full files play directly in user gesture; sliced segments wait for metadata)
   const playSegmentFromStart = async (restart: boolean) => {
     if (!audioSegment.ready) return;
     const el = audioElRef.current;
@@ -458,28 +465,40 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
     audioService.stopAll();
 
     try {
-      if (el.readyState < 1) {
-        pendingStartSeekRef.current = audioSegment.startSec;
-        const metadataReady = await waitForAudioMetadata(el, token);
-        if (!metadataReady || !isMountedRef.current || audioSessionTokenRef.current !== token) {
-          if (isMountedRef.current && audioSessionTokenRef.current === token) {
-            setIsAudioPlaying(false);
-            setAudioPlayError(
-              'تعذّر تحميل بيانات الملف الصوتي. تأكدي من الاتصال ثم أعيدي المحاولة.'
-            );
-          }
-          return;
-        }
-      }
-
-      if (
-        restart ||
-        pendingStartSeekRef.current !== null ||
-        el.currentTime < audioSegment.startSec - 0.05 ||
-        el.currentTime >= audioSegment.endSec - 0.05
-      ) {
+      if (audioSegment.endSec === null) {
+        // Standalone full file (e.g., Day 3): do NOT await metadata before play()
+        // so Safari/iOS/mobile browsers preserve the synchronous user gesture activation.
         pendingStartSeekRef.current = null;
-        el.currentTime = audioSegment.startSec;
+        if (el.error) {
+          el.load();
+        }
+        if (el.readyState >= 1 && (restart || el.ended)) {
+          el.currentTime = 0;
+        }
+      } else {
+        if (el.readyState < 1) {
+          pendingStartSeekRef.current = audioSegment.startSec;
+          const metadataReady = await waitForAudioMetadata(el, token);
+          if (!metadataReady || !isMountedRef.current || audioSessionTokenRef.current !== token) {
+            if (isMountedRef.current && audioSessionTokenRef.current === token) {
+              setIsAudioPlaying(false);
+              setAudioPlayError(
+                'تعذّر تحميل بيانات الملف الصوتي. تأكدي من الاتصال ثم أعيدي المحاولة.'
+              );
+            }
+            return;
+          }
+        }
+
+        if (
+          restart ||
+          pendingStartSeekRef.current !== null ||
+          el.currentTime < audioSegment.startSec - 0.05 ||
+          el.currentTime >= audioSegment.endSec - 0.05
+        ) {
+          pendingStartSeekRef.current = null;
+          el.currentTime = audioSegment.startSec;
+        }
       }
 
       await el.play();
@@ -488,7 +507,8 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
       } else {
         el.pause();
       }
-    } catch {
+    } catch (err) {
+      console.error('[EnglishKubraLessonView] audio play failed:', err);
       if (isMountedRef.current && audioSessionTokenRef.current === token) {
         setIsAudioPlaying(false);
         setAudioPlayError(
@@ -517,7 +537,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
   };
 
   const handleSegmentTimeUpdate = () => {
-    if (!audioSegment.ready) return;
+    if (!audioSegment.ready || audioSegment.endSec === null) return;
     const el = audioElRef.current;
     if (!el || el.readyState < 1) return;
     if (!el.seeking && el.currentTime < audioSegment.startSec - 0.05) {
@@ -531,7 +551,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
   };
 
   const handleSegmentSeeking = () => {
-    if (!audioSegment.ready) return;
+    if (!audioSegment.ready || audioSegment.endSec === null) return;
     const el = audioElRef.current;
     if (!el || el.readyState < 1) return;
     if (el.currentTime < audioSegment.startSec) {
@@ -543,7 +563,7 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
 
   const handleSegmentLoadedMetadata = () => {
     const seg = activeSegmentRef.current;
-    if (!seg.ready) return;
+    if (!seg.ready || seg.endSec === null) return;
     const el = audioElRef.current;
     if (!el || el.readyState < 1) return;
     const targetStart = pendingStartSeekRef.current ?? seg.startSec;
@@ -1044,11 +1064,23 @@ export const EnglishKubraLessonView: React.FC<EnglishKubraLessonViewProps> = ({
                         key={`${lesson.day}_${audioSegment.audioUrl}`}
                         ref={audioElRef}
                         src={audioSegment.audioUrl}
-                        preload="metadata"
+                        preload="auto"
                         onLoadedMetadata={handleSegmentLoadedMetadata}
                         onTimeUpdate={handleSegmentTimeUpdate}
                         onSeeking={handleSegmentSeeking}
+                        onPlay={() => setIsAudioPlaying(true)}
                         onPause={() => setIsAudioPlaying(false)}
+                        onError={(e) => {
+                          console.error(
+                            '[EnglishKubraLessonView] audio element error:',
+                            audioSegment.audioUrl,
+                            e.currentTarget.error
+                          );
+                          setIsAudioPlaying(false);
+                          setAudioPlayError(
+                            'تعذّر تحميل الملف الصوتي لهذا اليوم. تأكدي من توفّر الملف ثم أعيدي المحاولة.'
+                          );
+                        }}
                         onEnded={() => {
                           setIsAudioPlaying(false);
                           setHasFinishedListening(true);

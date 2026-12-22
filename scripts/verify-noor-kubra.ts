@@ -274,6 +274,7 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
   assert.equal(day3Buf.toString('ascii', 0, 4), 'RIFF');
   assert.equal(day3Buf.toString('ascii', 8, 12), 'WAVE');
   let d3SampleRate = 0;
+  let d3ByteRate = 0;
   let d3BlockAlign = 0;
   let d3DataSize = 0;
   let d3Offset = 12;
@@ -282,6 +283,7 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     const chunkSize = day3Buf.readUInt32LE(d3Offset + 4);
     if (chunkId === 'fmt ') {
       d3SampleRate = day3Buf.readUInt32LE(d3Offset + 12);
+      d3ByteRate = day3Buf.readUInt32LE(d3Offset + 16);
       d3BlockAlign = day3Buf.readUInt16LE(d3Offset + 20);
     } else if (chunkId === 'data') {
       d3DataSize = chunkSize;
@@ -291,20 +293,48 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
   }
   assert.equal(d3SampleRate, 24000);
   assert.equal(d3BlockAlign, 2);
+  assert.equal(d3ByteRate, 48000, 'Copied Day 3 WAV byteRate must equal sampleRate * blockAlign (48000)');
   const day3ActualDuration = d3DataSize / (d3SampleRate * d3BlockAlign);
   assert.ok(Math.abs(day3ActualDuration - 7.46) < 0.01, `Expected ~7.46s, got ${day3ActualDuration}`);
 
-  // Both train and fun get the new Day 3 audio (full 0..7.46s)
+  // Both train and fun get the new Day 3 standalone file in FULL (0s to natural EOF, no hardcoded endSec)
   for (const cls of ['train', 'fun'] as const) {
     const seg3 = resolveNoorKubraDayAudioSegment(3, undefined, cls);
     assert.equal(seg3.ready, true, `${cls} must receive Noor Day 3 audio`);
     if (seg3.ready) {
       assert.equal(seg3.audioUrl, day3Url);
       assert.equal(seg3.startSec, 0);
-      assert.equal(seg3.endSec, 7.46);
-      assert.equal(seg3.durationSec, 7.46);
+      assert.equal(seg3.endSec, null);
+      assert.equal(seg3.durationSec, null);
+      assert.equal(seg3.playFullFile, true);
     }
   }
+
+  // Dedicated per-day audioUrl resolves ready: true even when startSec/endSec are omitted
+  const standaloneNoTimes = resolveNoorKubraDayAudioSegment(
+    3,
+    {
+      audioUrl: combinedUrl,
+      segmentsByDay: {
+        3: { audioUrl: day3Url },
+      },
+    },
+    'train'
+  );
+  assert.equal(standaloneNoTimes.ready, true);
+  if (standaloneNoTimes.ready) {
+    assert.equal(standaloneNoTimes.playFullFile, true);
+    assert.equal(standaloneNoTimes.startSec, 0);
+    assert.equal(standaloneNoTimes.endSec, null);
+  }
+
+  // StudentDetailModal supervisor preview routes Noor Kubra to NoorKubraLessonView
+  const modalSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/StudentDetailModal.tsx'),
+    'utf8'
+  );
+  assert.ok(modalSrc.includes('isNoorKubraDay(student.classroomId, previewDay)'));
+  assert.ok(modalSrc.includes('<NoorKubraLessonView'));
 
   // Days 1, 4, 5 still use the combined audio file with original segment boundaries
   const otherDaysExpected: Record<number, { startSec: number; endSec: number }> = {

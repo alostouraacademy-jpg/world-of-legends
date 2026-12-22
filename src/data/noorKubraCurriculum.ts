@@ -33,12 +33,14 @@ export const NOOR_KUBRA_DAY2_AUDIO_URL = '/assets/audio/noor_kubra_day2.wav';
 export const NOOR_KUBRA_DAY3_AUDIO_URL = '/assets/audio/noor_kubra_day3.wav';
 
 export interface NoorKubraAudioSegment {
-  /** Start offset in seconds within the audio file (null until finalized) */
-  startSec: number | null;
-  /** End offset in seconds within the audio file (null until finalized) */
-  endSec: number | null;
+  /** Start offset in seconds within the audio file (null or 0 for standalone full-file playback) */
+  startSec?: number | null;
+  /** End offset in seconds within the audio file (null to play until natural end of file) */
+  endSec?: number | null;
   /** Optional audio URL overriding the default combined audioUrl for this day */
   audioUrl?: string | null;
+  /** When true, plays the entire audio file from 0s to natural end without requiring segment timestamps */
+  playFullFile?: boolean;
 }
 
 export interface NoorKubraSingleAudioConfig {
@@ -55,7 +57,7 @@ export interface NoorKubraSingleAudioConfig {
  * - Day 2 uses the standalone recording (/assets/audio/noor_kubra_day2.wav, 6.15s, 24 kHz mono PCM16)
  *   from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
  * - Day 3 uses the standalone recording (/assets/audio/noor_kubra_day3.wav, 7.46s, 24 kHz mono PCM16)
- *   from beginning to end (0s to 7.46s) matching words: فَقَدَ — كَسَدَ — رَجَزَ — يَنَعَ — نَشَأَ.
+ *   in full from 0s to natural end (playFullFile: true) matching words: فَقَدَ — كَسَدَ — رَجَزَ — يَنَعَ — نَشَأَ.
  * - Days 1, 4, 5 remain mapped to the combined audio file with their verified segment boundaries.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
@@ -63,7 +65,7 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
   segmentsByDay: {
     1: { startSec: 0, endSec: 10.3 },
     2: { startSec: 0, endSec: 6.15, audioUrl: NOOR_KUBRA_DAY2_AUDIO_URL },
-    3: { startSec: 0, endSec: 7.46, audioUrl: NOOR_KUBRA_DAY3_AUDIO_URL },
+    3: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY3_AUDIO_URL, playFullFile: true },
     4: { startSec: 181.3, endSec: 190.1 },
     5: { startSec: 265.6, endSec: 272.4 },
   },
@@ -78,8 +80,9 @@ export type ResolvedNoorKubraAudioSegment =
       ready: true;
       audioUrl: string;
       startSec: number;
-      endSec: number;
-      durationSec: number;
+      endSec: number | null;
+      durationSec: number | null;
+      playFullFile?: boolean;
     }
   | {
       ready: false;
@@ -88,9 +91,10 @@ export type ResolvedNoorKubraAudioSegment =
     };
 
 /**
- * Resolves the playable slice for a specific day inside the audio configuration.
- * Strictly returns `ready: true` ONLY when both `audioUrl` and valid `0 <= startSec < endSec` are configured.
- * When classroomId is specified, enforces that non-Kubra classrooms ('honey' & 'ocean') are rejected safely.
+ * Resolves the playable audio for a specific day inside the audio configuration.
+ * - Standalone per-day files (playFullFile: true or dedicated URL without endSec) play from 0s to natural EOF.
+ * - Shared combined file slices require valid `0 <= startSec < endSec`.
+ * - When classroomId is specified, enforces that non-Kubra classrooms ('honey' & 'ocean') are rejected safely.
  */
 export function resolveNoorKubraDayAudioSegment(
   day: number,
@@ -106,12 +110,16 @@ export function resolveNoorKubraDayAudioSegment(
   }
 
   const seg = config.segmentsByDay[day];
-  const url =
-    (typeof seg?.audioUrl === 'string' && seg.audioUrl.trim())
+  const dedicatedUrl =
+    typeof seg?.audioUrl === 'string' && seg.audioUrl.trim()
       ? seg.audioUrl.trim()
-      : (typeof config.dayAudioUrls?.[day] === 'string' && config.dayAudioUrls[day]?.trim())
+      : typeof config.dayAudioUrls?.[day] === 'string' &&
+        config.dayAudioUrls[day]?.trim()
       ? config.dayAudioUrls[day]!.trim()
-      : (typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '');
+      : '';
+  const url =
+    dedicatedUrl ||
+    (typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '');
 
   if (!url) {
     return {
@@ -124,14 +132,26 @@ export function resolveNoorKubraDayAudioSegment(
 
   const start = seg?.startSec;
   const end = seg?.endSec;
-  if (
-    typeof start !== 'number' ||
-    typeof end !== 'number' ||
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    end <= start
-  ) {
+  const hasExplicitSlice =
+    typeof start === 'number' &&
+    typeof end === 'number' &&
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    start >= 0 &&
+    end > start;
+
+  if (seg?.playFullFile === true || (dedicatedUrl && !hasExplicitSlice)) {
+    return {
+      ready: true,
+      audioUrl: url,
+      startSec: 0,
+      endSec: null,
+      durationSec: null,
+      playFullFile: true,
+    };
+  }
+
+  if (!hasExplicitSlice) {
     return {
       ready: false,
       reason: 'missing_timestamps',
@@ -146,6 +166,7 @@ export function resolveNoorKubraDayAudioSegment(
     startSec: start,
     endSec: end,
     durationSec: Number((end - start).toFixed(3)),
+    playFullFile: false,
   };
 }
 

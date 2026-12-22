@@ -388,17 +388,19 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     );
   }, [isCloudPlaybackBusy, isLocalPreviewPlaying]);
 
-  // High-resolution segment end guard (prevents bleed into next day on browsers with slow timeupdate)
+  // High-resolution segment end guard (only needed for sliced segments from the combined file)
   useEffect(() => {
-    if (!isAudioPlaying || !audioSegment.ready) return;
+    if (!isAudioPlaying || !audioSegment.ready || audioSegment.endSec === null) return;
+    const endSec = audioSegment.endSec;
+    const startSec = audioSegment.startSec;
     const id = setInterval(() => {
       const el = audioElRef.current;
-      if (!el) return;
-      if (el.currentTime < audioSegment.startSec - 0.05) {
-        el.currentTime = audioSegment.startSec;
-      } else if (el.currentTime >= audioSegment.endSec) {
+      if (!el || el.readyState < 1) return;
+      if (el.currentTime < startSec - 0.05) {
+        el.currentTime = startSec;
+      } else if (el.currentTime >= endSec) {
         el.pause();
-        el.currentTime = audioSegment.startSec;
+        el.currentTime = startSec;
         if (isMountedRef.current) {
           setIsAudioPlaying(false);
           setHasFinishedListening(true);
@@ -453,7 +455,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     }
   };
 
-  // Single combined audio file segment controls (NO TTS/placeholder fallback)
+  // Audio file playback controls (supports standalone full files & combined-file slices; NO TTS fallback)
   const playSegmentFromStart = async (restart: boolean) => {
     if (!audioSegment.ready) return;
     const el = audioElRef.current;
@@ -463,7 +465,11 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     audioService.stopAll();
 
     try {
-      if (
+      if (audioSegment.endSec === null) {
+        if (restart || el.ended) {
+          el.currentTime = 0;
+        }
+      } else if (
         restart ||
         el.currentTime < audioSegment.startSec ||
         el.currentTime >= audioSegment.endSec - 0.05
@@ -500,7 +506,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
   };
 
   const handleSegmentTimeUpdate = () => {
-    if (!audioSegment.ready) return;
+    if (!audioSegment.ready || audioSegment.endSec === null) return;
     const el = audioElRef.current;
     if (!el) return;
     if (el.currentTime >= audioSegment.endSec) {
@@ -512,7 +518,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
   };
 
   const handleSegmentSeeking = () => {
-    if (!audioSegment.ready) return;
+    if (!audioSegment.ready || audioSegment.endSec === null) return;
     const el = audioElRef.current;
     if (!el) return;
     if (el.currentTime < audioSegment.startSec) {
@@ -523,7 +529,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
   };
 
   const handleSegmentLoadedMetadata = () => {
-    if (!audioSegment.ready) return;
+    if (!audioSegment.ready || audioSegment.endSec === null) return;
     const el = audioElRef.current;
     if (!el) return;
     try {
@@ -1034,11 +1040,17 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                         key={`${lesson.day}_${audioSegment.audioUrl}`}
                         ref={audioElRef}
                         src={audioSegment.audioUrl}
-                        preload="metadata"
+                        preload="auto"
                         onLoadedMetadata={handleSegmentLoadedMetadata}
                         onTimeUpdate={handleSegmentTimeUpdate}
                         onSeeking={handleSegmentSeeking}
                         onPause={() => setIsAudioPlaying(false)}
+                        onError={() => {
+                          setIsAudioPlaying(false);
+                          setAudioPlayError(
+                            'تعذّر تحميل الملف الصوتي لهذا اليوم. تأكدي من توفّر الملف ثم أعيدي المحاولة.'
+                          );
+                        }}
                         onEnded={() => {
                           setIsAudioPlaying(false);
                           setHasFinishedListening(true);

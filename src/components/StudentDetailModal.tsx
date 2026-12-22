@@ -34,6 +34,7 @@ import { YoungLearnersNoorLessonView } from './YoungLearnersNoorLessonView';
 import { HoneyEnglishLessonView } from './HoneyEnglishLessonView';
 import { OceanEnglishLessonView } from './OceanEnglishLessonView';
 import { EnglishKubraLessonView } from './EnglishKubraLessonView';
+import { NoorKubraLessonView } from './NoorKubraLessonView';
 import { YoungLearnersMathLessonView } from './YoungLearnersMathLessonView';
 import { KG3MathLessonView } from './KG3MathLessonView';
 import { BuildingActivityModal } from './BuildingActivityModal';
@@ -42,6 +43,7 @@ import {
   usesThreeWayEvaluation,
 } from '../data/noorYoungLearnersDay1';
 import { isYoungLearnersNoorExtendedDay } from '../data/noorYoungLearnersLetters';
+import { isNoorKubraDay } from '../data/noorKubraCurriculum';
 import { isEnglishKubraClassroom } from '../data/englishKubraCurriculum';
 
 function formatModalReviewDecision(
@@ -480,6 +482,7 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
           {previewSubject === 'english' && (
             isEnglishKubraClassroom(student.classroomId) ? (
               <EnglishKubraLessonView
+                key={`${student.id}_${previewDay}`}
                 student={{ ...student, currentDay: previewDay }}
                 initialDay={previewDay}
                 isSupervisorPreview={true}
@@ -550,10 +553,24 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
                 }}
               />
             )}
+          {previewSubject === 'noor' &&
+            isNoorKubraDay(student.classroomId, previewDay) && (
+              <NoorKubraLessonView
+                student={{ ...student, currentDay: previewDay }}
+                initialDay={previewDay}
+                isSupervisorPreview={true}
+                onSelectDay={() => undefined}
+                onClose={() => {
+                  setPreviewSubject(null);
+                  setPreviewDay(null);
+                }}
+              />
+            )}
           {(previewSubject === 'quran' ||
             (previewSubject === 'noor' &&
               !isYoungLearnersNoorDay1(student.classroomId, previewDay) &&
-              !isYoungLearnersNoorExtendedDay(student.classroomId, previewDay))) && (
+              !isYoungLearnersNoorExtendedDay(student.classroomId, previewDay) &&
+              !isNoorKubraDay(student.classroomId, previewDay))) && (
             <BuildingActivityModal
               buildingId={previewSubject === 'quran' ? 'dome_of_light' : 'reading_house'}
               student={{ ...student, currentDay: previewDay }}

@@ -80,12 +80,14 @@ export const ENGLISH_KUBRA_DAY3_AUDIO_URL =
   '/assets/audio/english_kubra_day3_train_fun.wav';
 
 export interface EnglishKubraAudioSegment {
-  startSec: number | null;
-  endSec: number | null;
+  startSec?: number | null;
+  endSec?: number | null;
   /** Optional audio URL overriding the default audioUrl for this specific day */
   audioUrl?: string | null;
   /** Optional classroom allowlist overriding the top-level allowedClassrooms for this day */
   allowedClassrooms?: readonly ClassroomId[];
+  /** When true, plays the entire standalone file from 0s to natural end without requiring slice timestamps */
+  playFullFile?: boolean;
 }
 
 export interface EnglishKubraSingleAudioConfig {
@@ -97,8 +99,8 @@ export interface EnglishKubraSingleAudioConfig {
 /**
  * Approved unsplit audio configuration for English Kubra:
  * - Day 1 (CAT - MAP - BAG): Train classroom ONLY (`9.09s`, 24 kHz mono PCM16, 436,364 bytes) — unchanged.
- * - Day 2 (BED - HEN - PEN): Train & Fun classrooms ONLY (`17.01s`, 24 kHz mono PCM16, 816,524 bytes) — full recording from 0s to 17.01s.
- * - Day 3 (BIG - PIN - SIT): Train & Fun classrooms ONLY (`12.29s`, 24 kHz mono PCM16, 589,964 bytes) — full recording from 0s to 12.29s.
+ * - Day 2 (BED - HEN - PEN): Train & Fun classrooms ONLY (`17.01s`, 24 kHz mono PCM16, 816,524 bytes) — unchanged.
+ * - Day 3 (BIG - PIN - SIT): Train & Fun classrooms ONLY (`12.29s`, 24 kHz mono PCM16, 589,964 bytes) — full file from 0s to natural end (playFullFile: true).
  * Do NOT split, re-encode, add TTS fallback, or bind to Days 4..10 or Honey/Ocean classrooms.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
@@ -113,9 +115,10 @@ export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
     },
     3: {
       startSec: 0,
-      endSec: 12.29,
+      endSec: null,
       audioUrl: ENGLISH_KUBRA_DAY3_AUDIO_URL,
       allowedClassrooms: ['train', 'fun'],
+      playFullFile: true,
     },
   },
   allowedClassrooms: ['train'],
@@ -126,8 +129,9 @@ export type ResolvedEnglishKubraAudioSegment =
       ready: true;
       audioUrl: string;
       startSec: number;
-      endSec: number;
-      durationSec: number;
+      endSec: number | null;
+      durationSec: number | null;
+      playFullFile?: boolean;
     }
   | {
       ready: false;
@@ -170,12 +174,13 @@ export function resolveEnglishKubraDayAudioSegment(
     }
   }
 
-  const url =
+  const dedicatedUrl =
     typeof seg?.audioUrl === 'string' && seg.audioUrl.trim()
       ? seg.audioUrl.trim()
-      : typeof config.audioUrl === 'string'
-      ? config.audioUrl.trim()
       : '';
+  const url =
+    dedicatedUrl ||
+    (typeof config.audioUrl === 'string' ? config.audioUrl.trim() : '');
   if (!url) {
     return {
       ready: false,
@@ -187,14 +192,26 @@ export function resolveEnglishKubraDayAudioSegment(
 
   const start = seg?.startSec;
   const end = seg?.endSec;
-  if (
-    typeof start !== 'number' ||
-    typeof end !== 'number' ||
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    end <= start
-  ) {
+  const hasExplicitSlice =
+    typeof start === 'number' &&
+    typeof end === 'number' &&
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    start >= 0 &&
+    end > start;
+
+  if (seg?.playFullFile === true || (dedicatedUrl && !hasExplicitSlice)) {
+    return {
+      ready: true,
+      audioUrl: url,
+      startSec: 0,
+      endSec: null,
+      durationSec: null,
+      playFullFile: true,
+    };
+  }
+
+  if (!hasExplicitSlice) {
     return {
       ready: false,
       reason: 'missing_timestamps',
@@ -209,6 +226,7 @@ export function resolveEnglishKubraDayAudioSegment(
     startSec: start,
     endSec: end,
     durationSec: Number((end - start).toFixed(3)),
+    playFullFile: false,
   };
 }
 

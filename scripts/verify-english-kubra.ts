@@ -211,11 +211,12 @@ test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01
     'English Kubra Day 3 WAV file must exist under public/'
   );
 
-  const parseWavDuration = (wavPath: string) => {
+  const parseWavHeader = (wavPath: string) => {
     const buf = fs.readFileSync(wavPath);
     assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
     assert.equal(buf.toString('ascii', 8, 12), 'WAVE');
     let sampleRate = 0;
+    let byteRate = 0;
     let blockAlign = 0;
     let dataSize = 0;
     let offset = 12;
@@ -224,6 +225,7 @@ test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01
       const chunkSize = buf.readUInt32LE(offset + 4);
       if (chunkId === 'fmt ') {
         sampleRate = buf.readUInt32LE(offset + 12);
+        byteRate = buf.readUInt32LE(offset + 16);
         blockAlign = buf.readUInt16LE(offset + 20);
       } else if (chunkId === 'data') {
         dataSize = chunkSize;
@@ -233,13 +235,14 @@ test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01
     }
     assert.equal(sampleRate, 24000);
     assert.equal(blockAlign, 2);
-    return dataSize / (sampleRate * blockAlign);
+    return { byteRate, duration: dataSize / (sampleRate * blockAlign) };
   };
 
-  const d2Duration = parseWavDuration(day2WavPath);
-  assert.ok(Math.abs(d2Duration - 17.01) < 0.01, `Expected Day 2 ~17.01s, got ${d2Duration}`);
-  const d3Duration = parseWavDuration(day3WavPath);
-  assert.ok(Math.abs(d3Duration - 12.29) < 0.01, `Expected Day 3 ~12.29s, got ${d3Duration}`);
+  const d2Header = parseWavHeader(day2WavPath);
+  assert.ok(Math.abs(d2Header.duration - 17.01) < 0.01, `Expected Day 2 ~17.01s, got ${d2Header.duration}`);
+  const d3Header = parseWavHeader(day3WavPath);
+  assert.equal(d3Header.byteRate, 48000, 'Copied Day 3 WAV byteRate must equal sampleRate * blockAlign (48000)');
+  assert.ok(Math.abs(d3Header.duration - 12.29) < 0.01, `Expected Day 3 ~12.29s, got ${d3Header.duration}`);
 
   // Train Day 1 segment must be ready & unchanged
   const segTrain1 = resolveEnglishKubraDayAudioSegment(1, ENGLISH_KUBRA_SINGLE_AUDIO, 'train');
@@ -272,16 +275,36 @@ test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01
     }
   }
 
-  // Both Train and Fun Day 3 must resolve to the full new Day 3 WAV (0..12.29s)
+  // Both Train and Fun Day 3 must resolve to the full new Day 3 WAV (0s to natural EOF, no hardcoded endSec)
   for (const cls of ['train', 'fun'] as const) {
     const seg3 = resolveEnglishKubraDayAudioSegment(3, ENGLISH_KUBRA_SINGLE_AUDIO, cls);
     assert.equal(seg3.ready, true, `${cls} must receive Day 3 audio`);
     if (seg3.ready) {
       assert.equal(seg3.audioUrl, expectedDay3Url);
       assert.equal(seg3.startSec, 0);
-      assert.equal(seg3.endSec, 12.29);
-      assert.equal(seg3.durationSec, 12.29);
+      assert.equal(seg3.endSec, null);
+      assert.equal(seg3.durationSec, null);
+      assert.equal(seg3.playFullFile, true);
     }
+  }
+
+  // Standalone per-day audioUrl resolves ready: true even when startSec/endSec are omitted
+  const standaloneEngNoTimes = resolveEnglishKubraDayAudioSegment(
+    3,
+    {
+      audioUrl: expectedDay1Url,
+      segmentsByDay: {
+        3: { audioUrl: expectedDay3Url, allowedClassrooms: ['train', 'fun'] },
+      },
+      allowedClassrooms: ['train'],
+    },
+    'fun'
+  );
+  assert.equal(standaloneEngNoTimes.ready, true);
+  if (standaloneEngNoTimes.ready) {
+    assert.equal(standaloneEngNoTimes.playFullFile, true);
+    assert.equal(standaloneEngNoTimes.startSec, 0);
+    assert.equal(standaloneEngNoTimes.endSec, null);
   }
 
   // Honey and Ocean must NOT receive Day 2 or Day 3 audio
@@ -1510,7 +1533,7 @@ test('10. English Kubra unseen review notifications render on ClassroomHomeView,
   }
 });
 
-test('11. EnglishKubraLessonView handles loadedmetadata-guarded single-file seeking and enforces day boundaries cleanly', () => {
+test('11. EnglishKubraLessonView handles direct full-file play (Day 3) and loadedmetadata-guarded sliced seeking cleanly', () => {
   const src = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/EnglishKubraLessonView.tsx'),
     'utf8'
@@ -1522,4 +1545,23 @@ test('11. EnglishKubraLessonView handles loadedmetadata-guarded single-file seek
   assert.ok(src.includes('el.currentTime >= audioSegment.endSec'));
   assert.ok(src.includes('el.currentTime < audioSegment.startSec'));
   assert.ok(src.includes('markEnglishKubraReviewSeen'));
+  // Standalone full-file path (endSec === null) must NOT await waitForAudioMetadata before play()
+  const playFnStart = src.indexOf('const playSegmentFromStart');
+  const playFnEnd = src.indexOf('const handleToggleDayAudio');
+  const playFnBody = src.slice(playFnStart, playFnEnd);
+  const fullFileBranchIdx = playFnBody.indexOf('if (audioSegment.endSec === null)');
+  const waitMetaIdx = playFnBody.indexOf('await waitForAudioMetadata(');
+  assert.ok(fullFileBranchIdx > -1 && waitMetaIdx > fullFileBranchIdx, 'Full-file branch must run before sliced metadata wait');
+  const fullFileBranch = playFnBody.slice(fullFileBranchIdx, waitMetaIdx);
+  assert.equal(fullFileBranch.includes('waitForAudioMetadata'), false, 'Standalone full-file playback must NOT wait for metadata before play()');
+  // Switching days must stop previous day audio before changing selectedDay
+  const selectFnStart = src.indexOf('const handleSelectDay');
+  const selectFnEnd = src.indexOf('const waitForAudioMetadata');
+  const selectFnBody = src.slice(selectFnStart, selectFnEnd);
+  assert.ok(
+    selectFnBody.indexOf('stopDayAudioSegment()') > -1 &&
+      selectFnBody.indexOf('stopDayAudioSegment()') < selectFnBody.indexOf('setSelectedDay(day)'),
+    'handleSelectDay must stop previous day audio before switching day'
+  );
+  assert.ok(src.includes('onPlay={() => setIsAudioPlaying(true)}'));
 });
