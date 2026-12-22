@@ -440,6 +440,7 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
 
             <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-lg w-full max-w-md flex flex-col items-center">
               <NumberTracingCanvas
+                key={`${classroomId}_${currentDayLesson.day}_${currentSlide.traceTarget}`}
                 targetNumber={currentSlide.traceTarget}
                 labelAr={`رقم ${toArabicNumeral(currentSlide.traceTarget)}`}
                 completed={!!passedTracings[currentSlide.traceTarget]}

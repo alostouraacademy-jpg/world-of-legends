@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   getKG3MathCurriculum,
   getKG3DayLesson,
@@ -8,6 +10,13 @@ import {
   HONEY_KG1_MATH_CURRICULUM,
   OCEAN_KG2_MATH_CURRICULUM,
 } from '../src/data/mathCurriculum.ts';
+import { NumberTracingCanvas } from '../src/components/NumberTracingCanvas.tsx';
+import {
+  evaluateNumberTracing,
+  getNumberTraceTemplate,
+  normalizeTraceDigit,
+  resamplePolyline,
+} from '../src/utils/numberTracing.ts';
 
 test('1. KG3 Math fun and train curricula are 100% identical in structure and slide content specifications', () => {
   const funCurr = getKG3MathCurriculum('fun');
@@ -84,4 +93,95 @@ test('4. Honey (KG1) and Ocean (KG2) math curricula remain completely untouched 
   assert.equal(ocean.totalDays, 10);
   assert.equal(honey.curriculumVersion, 'young_math_v1');
   assert.equal(ocean.curriculumVersion, 'young_math_v1');
+});
+
+test('5. Number tracing supports all KG3 digits 1..10 including Day 3 (5 and 6) and rejects invalid/incomplete inputs', () => {
+  const expectedArabic: Record<number, string> = {
+    1: '١',
+    2: '٢',
+    3: '٣',
+    4: '٤',
+    5: '٥',
+    6: '٦',
+    7: '٧',
+    8: '٨',
+    9: '٩',
+    10: '١٠',
+  };
+
+  // Every KG3 traceTarget in Days 1..5 must exist and pass with realistic wobbly strokes
+  for (let day = 1; day <= 5; day++) {
+    const lesson = getKG3DayLesson('fun', day);
+    for (const num of lesson.writingPractice.traceTargets) {
+      const tpl = getNumberTraceTemplate(num);
+      assert.ok(tpl, `Missing tracing template for Day ${day} digit ${num}`);
+      assert.equal(tpl.arabicNumeral, expectedArabic[num]);
+      assert.equal(normalizeTraceDigit(expectedArabic[num]), String(num));
+
+      const wobbly = tpl.strokes.map((stroke) =>
+        resamplePolyline(stroke, 4).map((p, i) => ({
+          x: p.x + (i % 2 === 0 ? 1.5 : -1.5),
+          y: p.y + (i % 3 === 0 ? 1 : -1),
+        }))
+      );
+      const res = evaluateNumberTracing(num, wobbly);
+      assert.equal(res.passed, true, `Expected digit ${num} to pass, got ${res.reasonCode}`);
+      assert.equal(res.reasonCode, 'passed');
+    }
+  }
+
+  // Reject incomplete multi-stroke digit 10 (only first stroke drawn)
+  const tpl10 = getNumberTraceTemplate(10);
+  assert.ok(tpl10 && tpl10.strokes.length === 2);
+  const onlyOneOfTen = [resamplePolyline(tpl10.strokes[0], 4)];
+  const incomplete10 = evaluateNumberTracing(10, onlyOneOfTen);
+  assert.equal(incomplete10.passed, false);
+
+  // Reject short tap on digit 6
+  const shortTap6 = evaluateNumberTracing(6, [
+    [
+      { x: 50, y: 50 },
+      { x: 52, y: 51 },
+    ],
+  ]);
+  assert.equal(shortTap6.passed, false);
+  assert.equal(shortTap6.reasonCode, 'too_short');
+
+  // Reject off-path straight line on digit 6
+  const offPath6 = evaluateNumberTracing(6, [
+    resamplePolyline(
+      [
+        { x: 10, y: 10 },
+        { x: 90, y: 10 },
+        { x: 90, y: 90 },
+      ],
+      4
+    ),
+  ]);
+  assert.equal(offPath6.passed, false);
+
+  // Reject unsupported values outside 1..10
+  for (const invalid of [0, 11, -1, 'abc']) {
+    const res = evaluateNumberTracing(invalid, []);
+    assert.equal(res.passed, false);
+    assert.equal(res.reasonCode, 'unsupported_digit');
+  }
+});
+
+test('6. NumberTracingCanvas renders digits 6 and 10 with Arabic numerals and mandatory tracing controls', () => {
+  for (const targetNumber of [5, 6, 10]) {
+    const html = renderToStaticMarkup(
+      React.createElement(NumberTracingCanvas, {
+        targetNumber,
+        labelAr: `رقم ${targetNumber}`,
+        completed: false,
+        classroomTheme: 'fun',
+        onPassed: () => undefined,
+      })
+    );
+    assert.ok(html.includes('touch-none'));
+    assert.ok(!html.includes('تخطي'));
+    if (targetNumber === 6) assert.ok(html.includes('6 / ٦'));
+    if (targetNumber === 10) assert.ok(html.includes('10 / ١٠'));
+  }
 });

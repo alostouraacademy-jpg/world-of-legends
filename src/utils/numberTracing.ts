@@ -3,7 +3,17 @@ export interface NumberTracePoint {
   y: number; // Normalized 0..100
 }
 
-export type TraceableDigit = '1' | '2' | '3' | '4' | '5';
+export type TraceableDigit =
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '10';
 
 export interface NumberTraceTemplate {
   digit: TraceableDigit;
@@ -42,6 +52,16 @@ const ARABIC_DIGIT_MAP: Record<string, TraceableDigit> = {
   '٤': '4',
   '5': '5',
   '٥': '5',
+  '6': '6',
+  '٦': '6',
+  '7': '7',
+  '٧': '7',
+  '8': '8',
+  '٨': '8',
+  '9': '9',
+  '٩': '9',
+  '10': '10',
+  '١٠': '10',
 };
 
 export function normalizeTraceDigit(
@@ -133,6 +153,95 @@ export const NUMBER_TRACE_TEMPLATES: Readonly<
       ],
     ],
   },
+  '6': {
+    digit: '6',
+    arabicNumeral: '٦',
+    strokes: [
+      [
+        { x: 64, y: 18 },
+        { x: 46, y: 14 },
+        { x: 30, y: 28 },
+        { x: 26, y: 56 },
+        { x: 34, y: 80 },
+        { x: 54, y: 86 },
+        { x: 70, y: 74 },
+        { x: 68, y: 54 },
+        { x: 50, y: 46 },
+        { x: 28, y: 56 },
+      ],
+    ],
+  },
+  '7': {
+    digit: '7',
+    arabicNumeral: '٧',
+    strokes: [
+      [
+        { x: 26, y: 16 },
+        { x: 74, y: 16 },
+        { x: 40, y: 86 },
+      ],
+    ],
+  },
+  '8': {
+    digit: '8',
+    arabicNumeral: '٨',
+    strokes: [
+      [
+        { x: 50, y: 48 },
+        { x: 34, y: 38 },
+        { x: 32, y: 22 },
+        { x: 50, y: 14 },
+        { x: 68, y: 22 },
+        { x: 66, y: 38 },
+        { x: 50, y: 48 },
+        { x: 30, y: 60 },
+        { x: 30, y: 78 },
+        { x: 50, y: 86 },
+        { x: 70, y: 78 },
+        { x: 70, y: 60 },
+        { x: 50, y: 48 },
+      ],
+    ],
+  },
+  '9': {
+    digit: '9',
+    arabicNumeral: '٩',
+    strokes: [
+      [
+        { x: 70, y: 34 },
+        { x: 54, y: 14 },
+        { x: 32, y: 20 },
+        { x: 28, y: 38 },
+        { x: 40, y: 52 },
+        { x: 62, y: 48 },
+        { x: 70, y: 34 },
+        { x: 66, y: 68 },
+        { x: 52, y: 84 },
+        { x: 34, y: 82 },
+      ],
+    ],
+  },
+  '10': {
+    digit: '10',
+    arabicNumeral: '١٠',
+    strokes: [
+      [
+        { x: 26, y: 16 },
+        { x: 26, y: 84 },
+      ],
+      [
+        { x: 64, y: 16 },
+        { x: 48, y: 24 },
+        { x: 44, y: 50 },
+        { x: 48, y: 76 },
+        { x: 64, y: 84 },
+        { x: 80, y: 76 },
+        { x: 84, y: 50 },
+        { x: 80, y: 24 },
+        { x: 64, y: 16 },
+      ],
+    ],
+  },
 };
 
 function dist(a: NumberTracePoint, b: NumberTracePoint): number {
@@ -180,7 +289,7 @@ export function getNumberTraceTemplate(
 }
 
 /**
- * Evaluates whether a child's finger/mouse strokes follow the target number (1..5):
+ * Evaluates whether a child's finger/mouse strokes follow the target number (1..10):
  * checks stroke coverage across ALL strokes, on-path proximity, and realistic length.
  * Rejects taps, wrong lines, incomplete multi-stroke digits, and full-canvas scribbles.
  */

@@ -375,3 +375,54 @@ test('8. Honey and Ocean math verification remains 100% untouched and functional
     assert.ok(key, `Young math key for day ${d} must exist`);
   }
 });
+
+test('9. End-to-end tasks-submit accepts KG3 Math Day 3 (targets 5 & 6) for fun and train preserving stars and status', async () => {
+  const fake = createFakeDb({
+    users: {
+      uid_fun: { role: 'student', active: true, studentId: '3002', classroomId: 'fun' },
+      uid_train: { role: 'student', active: true, studentId: '4002', classroomId: 'train' },
+    },
+    students: {
+      '3002': { id: '3002', authUid: 'uid_fun', classroomId: 'fun', stars: 2, badges: [] },
+      '4002': { id: '4002', authUid: 'uid_train', classroomId: 'train', stars: 8, badges: [] },
+    },
+    submissions: {},
+    academySettings: {
+      academy: { openedDays: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    },
+  });
+
+  for (const [cls, uid, studentId, initialStars] of [
+    ['fun', 'uid_fun', '3002', 2],
+    ['train', 'uid_train', '4002', 8],
+  ] as const) {
+    const handler = createTasksSubmitHandler({
+      verifyBearerToken: async () =>
+        ({ uid, role: 'student', studentId, classroomId: cls }) as never,
+      getAdminDb: () => fake.db,
+    });
+
+    const day3Answer = buildValidKG3MathAnswer(cls, 3);
+    const req = new Request('https://academy.test/api/tasks-submit', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer token-${cls}`,
+      },
+      body: JSON.stringify({
+        day: 3,
+        subjectId: 'math',
+        answer: day3Answer,
+      }),
+    });
+
+    const res = await handler(req);
+    const data = (await res.json()) as any;
+    assert.equal(res.status, 200);
+    assert.equal(data.approved, true);
+    assert.equal(data.starsAwarded, 2);
+    assert.equal(fake.store.students[studentId].stars, initialStars + 2);
+    assert.equal(fake.store.submissions[`${studentId}_3_math`].status, 'auto_approved');
+    assert.equal(fake.store.submissions[`${studentId}_3_math`].awardedTier, 2);
+  }
+});
