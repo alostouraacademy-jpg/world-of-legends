@@ -344,7 +344,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     if (el) {
       try {
         el.pause();
-        if (audioSegment.ready) {
+        if (audioSegment.ready && el.readyState >= 1) {
           el.currentTime = audioSegment.startSec;
         }
       } catch {
@@ -448,6 +448,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
 
   const handleSelectDay = (day: number) => {
     if (!getNoorKubraDayLesson(day) || day === selectedDay) return;
+    stopDayAudioSegment();
     audioService.playClick();
     setSelectedDay(day);
     if (onSelectDay) {
@@ -455,7 +456,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     }
   };
 
-  // Audio file playback controls (supports standalone full files & combined-file slices; NO TTS fallback)
+  // Audio file playback controls (standalone full files play directly in user gesture for Safari iOS; NO TTS fallback)
   const playSegmentFromStart = async (restart: boolean) => {
     if (!audioSegment.ready) return;
     const el = audioElRef.current;
@@ -465,14 +466,18 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
     audioService.stopAll();
 
     try {
+      if (el.error) {
+        el.load();
+      }
       if (audioSegment.endSec === null) {
-        if (restart || el.ended) {
+        if (el.readyState >= 1 && (restart || el.ended)) {
           el.currentTime = 0;
         }
       } else if (
-        restart ||
-        el.currentTime < audioSegment.startSec ||
-        el.currentTime >= audioSegment.endSec - 0.05
+        el.readyState >= 1 &&
+        (restart ||
+          el.currentTime < audioSegment.startSec ||
+          el.currentTime >= audioSegment.endSec - 0.05)
       ) {
         el.currentTime = audioSegment.startSec;
       }
@@ -1044,6 +1049,7 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                         onLoadedMetadata={handleSegmentLoadedMetadata}
                         onTimeUpdate={handleSegmentTimeUpdate}
                         onSeeking={handleSegmentSeeking}
+                        onPlay={() => setIsAudioPlaying(true)}
                         onPause={() => setIsAudioPlaying(false)}
                         onError={() => {
                           setIsAudioPlaying(false);

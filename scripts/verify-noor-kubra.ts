@@ -21,6 +21,7 @@ import {
   NOOR_KUBRA_COMBINED_AUDIO_URL,
   NOOR_KUBRA_DAY2_AUDIO_URL,
   NOOR_KUBRA_DAY3_AUDIO_URL,
+  NOOR_KUBRA_DAY4_AUDIO_URL,
   getNoorKubraDayLesson,
   getNoorKubraWordCount,
   isNoorKubraClassroom,
@@ -328,6 +329,55 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     assert.equal(standaloneNoTimes.endSec, null);
   }
 
+  // Verify Day 4 standalone WAV exists and has exact RIFF/PCM duration (~5.35s)
+  const day4Url = NOOR_KUBRA_DAY4_AUDIO_URL;
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.segmentsByDay[4]?.audioUrl, day4Url);
+  assert.notEqual(day4Url, day3Url);
+  assert.notEqual(day4Url, day2Url);
+  assert.notEqual(day4Url, combinedUrl);
+  assert.equal(day4Url.includes('english'), false, 'Noor Day 4 URL must not point to English audio');
+  const day4WavPath = path.resolve(process.cwd(), 'public', day4Url.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(day4WavPath), true, 'Noor Day 4 WAV file must exist under public/');
+  const day4Buf = fs.readFileSync(day4WavPath);
+  assert.equal(day4Buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(day4Buf.toString('ascii', 8, 12), 'WAVE');
+  let d4SampleRate = 0;
+  let d4ByteRate = 0;
+  let d4BlockAlign = 0;
+  let d4DataSize = 0;
+  let d4Offset = 12;
+  while (d4Offset + 8 <= day4Buf.length) {
+    const chunkId = day4Buf.toString('ascii', d4Offset, d4Offset + 4);
+    const chunkSize = day4Buf.readUInt32LE(d4Offset + 4);
+    if (chunkId === 'fmt ') {
+      d4SampleRate = day4Buf.readUInt32LE(d4Offset + 12);
+      d4ByteRate = day4Buf.readUInt32LE(d4Offset + 16);
+      d4BlockAlign = day4Buf.readUInt16LE(d4Offset + 20);
+    } else if (chunkId === 'data') {
+      d4DataSize = chunkSize;
+      break;
+    }
+    d4Offset += 8 + chunkSize;
+  }
+  assert.equal(d4SampleRate, 24000);
+  assert.equal(d4BlockAlign, 2);
+  assert.equal(d4ByteRate, 48000, 'Copied Day 4 WAV byteRate must equal sampleRate * blockAlign (48000)');
+  const day4ActualDuration = d4DataSize / (d4SampleRate * d4BlockAlign);
+  assert.ok(Math.abs(day4ActualDuration - 5.35) < 0.01, `Expected ~5.35s, got ${day4ActualDuration}`);
+
+  // Both train and fun get the new Day 4 standalone file in FULL (0s to natural EOF, no manual slice)
+  for (const cls of ['train', 'fun'] as const) {
+    const seg4 = resolveNoorKubraDayAudioSegment(4, undefined, cls);
+    assert.equal(seg4.ready, true, `${cls} must receive Noor Day 4 audio`);
+    if (seg4.ready) {
+      assert.equal(seg4.audioUrl, day4Url);
+      assert.equal(seg4.startSec, 0);
+      assert.equal(seg4.endSec, null);
+      assert.equal(seg4.durationSec, null);
+      assert.equal(seg4.playFullFile, true);
+    }
+  }
+
   // StudentDetailModal supervisor preview routes Noor Kubra to NoorKubraLessonView
   const modalSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/StudentDetailModal.tsx'),
@@ -336,10 +386,9 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
   assert.ok(modalSrc.includes('isNoorKubraDay(student.classroomId, previewDay)'));
   assert.ok(modalSrc.includes('<NoorKubraLessonView'));
 
-  // Days 1, 4, 5 still use the combined audio file with original segment boundaries
+  // Days 1 and 5 still use the combined audio file with original segment boundaries
   const otherDaysExpected: Record<number, { startSec: number; endSec: number }> = {
     1: { startSec: 0, endSec: 10.3 },
-    4: { startSec: 181.3, endSec: 190.1 },
     5: { startSec: 265.6, endSec: 272.4 },
   };
   for (const [dayStr, expectedTimes] of Object.entries(otherDaysExpected)) {
@@ -353,12 +402,14 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     }
   }
 
-  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected for Days 1, 2, 3
+  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected for Days 1..4
   assert.equal(resolveNoorKubraDayAudioSegment(1, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(2, undefined, 'ocean').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(3, undefined, 'honey').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(3, undefined, 'ocean').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(4, undefined, 'honey').ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(4, undefined, 'ocean').ready, false);
   assert.equal(resolveNoorKubraDayAudioSegment(6).ready, false);
 
   // Missing-audio state still reports no_audio_file cleanly
@@ -531,18 +582,44 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     assert.equal(day3Html.includes('وَكَزَ'), false);
   }
 
-  // Non-Kubra classrooms rejected defensively for Day 1 and Day 3
+  // Day 4 open displays the 5 exact words verbatim with the NEW standalone Day 4 WAV audio for BOTH train and fun (student & supervisor preview)
+  for (const cls of ['train', 'fun'] as const) {
+    for (const isSupervisorPreview of [false, true]) {
+      const day4Html = renderToStaticMarkup(
+        React.createElement(NoorKubraLessonView, {
+          student: makeStudent(cls, 4),
+          isSupervisorPreview,
+          academySettings: makeAcademySettings([1, 2, 3, 4]),
+          academySettingsLoaded: true,
+          onClose: () => undefined,
+        })
+      );
+      assert.ok(day4Html.includes('<audio'), `${cls} Day 4 (preview=${isSupervisorPreview}) must render <audio>`);
+      assert.ok(day4Html.includes(NOOR_KUBRA_DAY4_AUDIO_URL), `${cls} Day 4 must use new standalone WAV`);
+      assert.equal(day4Html.includes(NOOR_KUBRA_COMBINED_AUDIO_URL), false, `${cls} Day 4 must NOT use combined WAV`);
+      assert.equal(day4Html.includes(NOOR_KUBRA_DAY2_AUDIO_URL), false, `${cls} Day 4 must NOT use Day 2 WAV`);
+      assert.equal(day4Html.includes(NOOR_KUBRA_DAY3_AUDIO_URL), false, `${cls} Day 4 must NOT use Day 3 WAV`);
+      assert.equal(day4Html.includes('data-noor-kubra-audio-pending="true"'), false);
+      assert.ok(day4Html.includes('بَغَتَ'));
+      assert.ok(day4Html.includes('حَدَثَ'));
+      assert.ok(day4Html.includes('وَعَدَ'));
+      assert.ok(day4Html.includes('سَقَفَ'));
+      assert.ok(day4Html.includes('قَرَصَ'));
+    }
+  }
+
+  // Non-Kubra classrooms rejected defensively for Day 1, Day 3, and Day 4
   for (const blockedCls of ['honey', 'ocean'] as const) {
     const blockedHtml = renderToStaticMarkup(
       React.createElement(NoorKubraLessonView, {
-        student: makeStudent(blockedCls, 3),
-        academySettings: makeAcademySettings([1, 2, 3]),
+        student: makeStudent(blockedCls, 4),
+        academySettings: makeAcademySettings([1, 2, 3, 4]),
         academySettingsLoaded: true,
         onClose: () => undefined,
       })
     );
     assert.ok(blockedHtml.includes('مخصص لصفّي القطار ومملكة المرح فقط'));
-    assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY3_AUDIO_URL), false);
+    assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY4_AUDIO_URL), false);
     assert.equal(/<audio\b/i.test(blockedHtml), false);
   }
 });

@@ -31,6 +31,7 @@ export interface NoorKubraDayLesson {
 export const NOOR_KUBRA_COMBINED_AUDIO_URL = '/assets/aistudio/_______________9605a8d3.wav';
 export const NOOR_KUBRA_DAY2_AUDIO_URL = '/assets/audio/noor_kubra_day2.wav';
 export const NOOR_KUBRA_DAY3_AUDIO_URL = '/assets/audio/noor_kubra_day3.wav';
+export const NOOR_KUBRA_DAY4_AUDIO_URL = '/assets/audio/noor_kubra_day4.wav';
 
 export interface NoorKubraAudioSegment {
   /** Start offset in seconds within the audio file (null or 0 for standalone full-file playback) */
@@ -58,7 +59,9 @@ export interface NoorKubraSingleAudioConfig {
  *   from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
  * - Day 3 uses the standalone recording (/assets/audio/noor_kubra_day3.wav, 7.46s, 24 kHz mono PCM16)
  *   in full from 0s to natural end (playFullFile: true) matching words: فَقَدَ — كَسَدَ — رَجَزَ — يَنَعَ — نَشَأَ.
- * - Days 1, 4, 5 remain mapped to the combined audio file with their verified segment boundaries.
+ * - Day 4 uses the standalone recording (/assets/audio/noor_kubra_day4.wav, 5.35s, 24 kHz mono PCM16)
+ *   in full from 0s to natural end (playFullFile: true) matching words: بَغَتَ — حَدَثَ — وَعَدَ — سَقَفَ — قَرَصَ.
+ * - Days 1 and 5 remain mapped to the combined audio file with their verified segment boundaries.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
   audioUrl: NOOR_KUBRA_COMBINED_AUDIO_URL,
@@ -66,12 +69,13 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
     1: { startSec: 0, endSec: 10.3 },
     2: { startSec: 0, endSec: 6.15, audioUrl: NOOR_KUBRA_DAY2_AUDIO_URL },
     3: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY3_AUDIO_URL, playFullFile: true },
-    4: { startSec: 181.3, endSec: 190.1 },
+    4: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY4_AUDIO_URL, playFullFile: true },
     5: { startSec: 265.6, endSec: 272.4 },
   },
   dayAudioUrls: {
     2: NOOR_KUBRA_DAY2_AUDIO_URL,
     3: NOOR_KUBRA_DAY3_AUDIO_URL,
+    4: NOOR_KUBRA_DAY4_AUDIO_URL,
   },
 };
 
