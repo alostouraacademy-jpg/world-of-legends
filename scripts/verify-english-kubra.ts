@@ -165,7 +165,7 @@ test('1. English Kubra curriculum defines exact 10 CVC days with BIG in Day 3 an
   }
 });
 
-test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01s), Day 3 (Train & Fun, 12.29s), Day 4 (Train & Fun, 10.74s), and Day 5 (Train & Fun, 14.09s) while Honey, Ocean, and Days 6..10 remain unbound/disabled', () => {
+test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01s), Day 3 (Train & Fun, 12.29s), Day 4 (Train & Fun, 10.74s), and Day 5 (Train & Fun, 11.85s) while Honey, Ocean, and Days 6..10 remain unbound/disabled', () => {
   const expectedDay1Url = ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL;
   const expectedDay2Url = ENGLISH_KUBRA_DAY2_AUDIO_URL;
   const expectedDay3Url = ENGLISH_KUBRA_DAY3_AUDIO_URL;
@@ -287,7 +287,18 @@ test('2. Audio configuration binds Day 1 (Train ONLY), Day 2 (Train & Fun, 17.01
   assert.ok(Math.abs(d4Header.duration - 10.74) < 0.01, `Expected Day 4 ~10.74s, got ${d4Header.duration}`);
   const d5Header = parseWavHeader(day5WavPath);
   assert.equal(d5Header.byteRate, 48000, 'Copied Day 5 WAV byteRate must equal sampleRate * blockAlign (48000)');
-  assert.ok(Math.abs(d5Header.duration - 14.09) < 0.01, `Expected Day 5 ~14.09s, got ${d5Header.duration}`);
+  assert.ok(Math.abs(d5Header.duration - 11.85) < 0.01, `Expected Day 5 ~11.85s, got ${d5Header.duration}`);
+  // Legacy Day 5 WAV files must remain preserved on disk
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'public/assets/audio/english_kubra_day5_train_fun.wav')),
+    true,
+    'Previous Day 5 WAV copy must remain preserved on disk'
+  );
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'public/assets/aistudio/English_5_830202c2.wav')),
+    true,
+    'Previous uploaded Day 5 WAV must remain preserved on disk'
+  );
 
   // Train Day 1 segment must be ready & unchanged
   const segTrain1 = resolveEnglishKubraDayAudioSegment(1, ENGLISH_KUBRA_SINGLE_AUDIO, 'train');
@@ -654,6 +665,7 @@ test('5. EnglishKubraLessonView renders identical 3 words + audio element in tra
         })
       );
       assert.ok(day5Html.includes(ENGLISH_KUBRA_DAY5_AUDIO_URL), `${cls} Day 5 (preview=${isSupervisorPreview}) must reference new WAV`);
+      assert.equal(day5Html.includes('/assets/audio/english_kubra_day5_train_fun.wav'), false, `${cls} Day 5 must NOT reference previous Day 5 WAV`);
       assert.equal(day5Html.includes(ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL), false, `${cls} Day 5 must NOT reference Day 1 WAV`);
       assert.equal(day5Html.includes(ENGLISH_KUBRA_DAY2_AUDIO_URL), false, `${cls} Day 5 must NOT reference Day 2 WAV`);
       assert.equal(day5Html.includes(ENGLISH_KUBRA_DAY3_AUDIO_URL), false, `${cls} Day 5 must NOT reference Day 3 WAV`);
