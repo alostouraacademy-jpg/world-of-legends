@@ -312,7 +312,7 @@ const SKILLS_PRACTICE_SPECS: readonly SkillsPracticeSpec[] = [
     addition: { leftCount: 3, rightCount: 2, options: [4, 5, 6] },
     subtraction: { totalCount: 6, subtractCount: 2, options: [3, 4, 5] },
     compare: { greaterPair: [4, 8], smallerPair: [3, 7] },
-    ordering: { ascendingItems: [2, 5, 9], descendingItems: [9, 5, 2] },
+    ordering: { ascendingItems: [5, 9, 2], descendingItems: [2, 9, 5] },
     counting: { visualCount: 5, options: [3, 5, 7] },
   },
   {
@@ -322,7 +322,7 @@ const SKILLS_PRACTICE_SPECS: readonly SkillsPracticeSpec[] = [
     addition: { leftCount: 4, rightCount: 3, options: [6, 7, 8] },
     subtraction: { totalCount: 8, subtractCount: 3, options: [4, 5, 6] },
     compare: { greaterPair: [7, 3], smallerPair: [4, 9] },
-    ordering: { ascendingItems: [1, 4, 8], descendingItems: [8, 4, 1] },
+    ordering: { ascendingItems: [8, 1, 4], descendingItems: [4, 1, 8] },
     counting: { visualCount: 7, options: [5, 7, 9] },
   },
   {
@@ -332,7 +332,7 @@ const SKILLS_PRACTICE_SPECS: readonly SkillsPracticeSpec[] = [
     addition: { leftCount: 5, rightCount: 4, options: [7, 8, 9] },
     subtraction: { totalCount: 9, subtractCount: 4, options: [4, 5, 6] },
     compare: { greaterPair: [6, 10], smallerPair: [2, 8] },
-    ordering: { ascendingItems: [3, 6, 10], descendingItems: [10, 6, 3] },
+    ordering: { ascendingItems: [6, 10, 3], descendingItems: [3, 10, 6] },
     counting: { visualCount: 8, options: [6, 8, 10] },
   },
   {
@@ -342,7 +342,7 @@ const SKILLS_PRACTICE_SPECS: readonly SkillsPracticeSpec[] = [
     addition: { leftCount: 6, rightCount: 3, options: [8, 9, 10] },
     subtraction: { totalCount: 10, subtractCount: 5, options: [4, 5, 6] },
     compare: { greaterPair: [9, 5], smallerPair: [1, 7] },
-    ordering: { ascendingItems: [2, 7, 10], descendingItems: [10, 7, 2] },
+    ordering: { ascendingItems: [10, 2, 7], descendingItems: [7, 2, 10] },
     counting: { visualCount: 9, options: [7, 9, 10] },
   },
   {
@@ -352,7 +352,7 @@ const SKILLS_PRACTICE_SPECS: readonly SkillsPracticeSpec[] = [
     addition: { leftCount: 5, rightCount: 5, options: [8, 9, 10] },
     subtraction: { totalCount: 10, subtractCount: 3, options: [6, 7, 8] },
     compare: { greaterPair: [8, 4], smallerPair: [3, 9] },
-    ordering: { ascendingItems: [1, 5, 10], descendingItems: [10, 5, 1] },
+    ordering: { ascendingItems: [5, 10, 1], descendingItems: [1, 10, 5] },
     counting: { visualCount: 10, options: [8, 9, 10] },
   },
 ];

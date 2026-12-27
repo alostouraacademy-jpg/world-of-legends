@@ -185,3 +185,108 @@ test('6. NumberTracingCanvas renders digits 6 and 10 with Arabic numerals and ma
     if (targetNumber === 10) assert.ok(html.includes('10 / ١٠'));
   }
 });
+
+test('7. KG3 Days 6-10 ordering exercises start unsorted and match expected permutations for both fun and train', () => {
+  for (const classroomId of ['fun', 'train'] as const) {
+    for (let day = 6; day <= 10; day++) {
+      const lesson = getKG3DayLesson(classroomId, day);
+      const ordering = lesson.exercises.find((ex) => ex.kind === 'ordering_asc_desc');
+      assert.ok(ordering && ordering.kind === 'ordering_asc_desc', `${classroomId} Day ${day} missing ordering exercise`);
+
+      assert.notDeepEqual(
+        ordering.ascendingItems,
+        ordering.correctAscending,
+        `${classroomId} Day ${day} ascendingItems must not be pre-sorted`
+      );
+      assert.notDeepEqual(
+        ordering.descendingItems,
+        ordering.correctDescending,
+        `${classroomId} Day ${day} descendingItems must not be pre-sorted`
+      );
+
+      assert.deepEqual(
+        [...ordering.ascendingItems].sort((a, b) => a - b),
+        ordering.correctAscending
+      );
+      assert.deepEqual(
+        [...ordering.descendingItems].sort((a, b) => b - a),
+        ordering.correctDescending
+      );
+    }
+  }
+});
+
+test('8. NumberOrderDragExercise renders unsorted draggable cards above drop slots with Arabic numerals 6-10 for train and fun themes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { NumberOrderDragExercise, toArabicNumberDisplay } = await import(
+    '../src/components/NumberOrderDragExercise.tsx'
+  );
+
+  // Arabic numerals mapping covers 0..10
+  assert.equal(toArabicNumberDisplay(0), '٠');
+  assert.equal(toArabicNumberDisplay(6), '٦');
+  assert.equal(toArabicNumberDisplay(7), '٧');
+  assert.equal(toArabicNumberDisplay(8), '٨');
+  assert.equal(toArabicNumberDisplay(9), '٩');
+  assert.equal(toArabicNumberDisplay(10), '١٠');
+
+  for (const classroomId of ['train', 'fun'] as const) {
+    for (const day of [6, 8]) {
+      const lesson = getKG3DayLesson(classroomId, day);
+      const ordering = lesson.exercises.find((ex) => ex.kind === 'ordering_asc_desc');
+      assert.ok(ordering && ordering.kind === 'ordering_asc_desc');
+
+      const html = renderToStaticMarkup(
+        React.createElement(NumberOrderDragExercise, {
+          promptAscAr: ordering.promptAscAr,
+          promptDescAr: ordering.promptDescAr,
+          ascendingItems: ordering.ascendingItems,
+          descendingItems: ordering.descendingItems,
+          correctAscending: ordering.correctAscending,
+          correctDescending: ordering.correctDescending,
+          ascendingValue: [],
+          descendingValue: [],
+          classroomTheme: classroomId,
+          onChangeAscending: () => undefined,
+          onChangeDescending: () => undefined,
+        })
+      );
+
+      assert.ok(html.includes('data-testid="number-order-drag-exercise"'));
+      assert.ok(html.includes('data-testid="order-drag-track-asc"'));
+      assert.ok(html.includes('data-testid="order-drag-track-desc"'));
+      assert.ok(html.includes('touch-none'));
+      assert.ok(html.includes('flex-wrap'));
+      assert.ok(html.includes('أسقط هنا'));
+      assert.ok(!html.includes('تأكيد الترتيب والتأكد من الحل'));
+
+      // Verify draggable cards appear ABOVE drop slots in DOM order
+      const firstAscCard = html.indexOf(`data-testid="order-card-asc-${ordering.ascendingItems[0]}"`);
+      const firstAscSlot = html.indexOf('data-testid="order-slot-asc-0"');
+      assert.ok(firstAscCard !== -1 && firstAscSlot !== -1 && firstAscCard < firstAscSlot);
+
+      // Verify cards render in unsorted order matching ascendingItems
+      const ascPos = ordering.ascendingItems.map((n) =>
+        html.indexOf(`data-testid="order-card-asc-${n}"`)
+      );
+      assert.ok(ascPos[0] < ascPos[1] && ascPos[1] < ascPos[2]);
+
+      if (day === 8) {
+        assert.ok(html.includes('٦'));
+        assert.ok(html.includes('١٠'));
+        assert.ok(html.includes('٣'));
+      }
+      if (day === 6) {
+        assert.ok(html.includes('٢'));
+        assert.ok(html.includes('٥'));
+        assert.ok(html.includes('٩'));
+      }
+    }
+  }
+
+  // Verify KG3MathLessonView uses NumberOrderDragExercise and removed the static auto-pass button
+  const viewSource = readFileSync('src/components/KG3MathLessonView.tsx', 'utf8');
+  assert.ok(viewSource.includes('<NumberOrderDragExercise'));
+  assert.ok(!viewSource.includes('تأكيد الترتيب والتأكد من الحل'));
+});
+

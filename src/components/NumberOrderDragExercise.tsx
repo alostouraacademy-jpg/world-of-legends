@@ -3,11 +3,17 @@ import { ArrowLeft, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import type { MathClassroomThemeId } from './NumberTracingCanvas';
 
 const ARABIC_NUMERALS: Record<number, string> = {
+  0: '٠',
   1: '١',
   2: '٢',
   3: '٣',
   4: '٤',
   5: '٥',
+  6: '٦',
+  7: '٧',
+  8: '٨',
+  9: '٩',
+  10: '١٠',
 };
 
 const SLOT_ORDINAL_LABELS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس'];
@@ -40,6 +46,8 @@ export function isOrderSequenceComplete(
   return expectedSequence.every((expected, idx) => placedSlots[idx] === expected);
 }
 
+export type OrderClassroomThemeId = MathClassroomThemeId | 'fun' | 'train';
+
 interface SingleOrderTrackProps {
   trackId: 'asc' | 'desc';
   direction: 'ascending' | 'descending';
@@ -47,7 +55,7 @@ interface SingleOrderTrackProps {
   items: readonly number[];
   expectedSequence: readonly number[];
   currentOrder: (number | null)[];
-  classroomTheme: MathClassroomThemeId;
+  classroomTheme: OrderClassroomThemeId;
   onOrderChange: (nextSlots: (number | null)[]) => void;
   onPlacementError?: () => void;
   onTrackComplete?: () => void;
@@ -55,7 +63,7 @@ interface SingleOrderTrackProps {
 }
 
 const TRACK_PALETTES: Record<
-  MathClassroomThemeId,
+  OrderClassroomThemeId,
   {
     surface: string;
     border: string;
@@ -98,6 +106,34 @@ const TRACK_PALETTES: Record<
     resetBtn: 'border-cyan-300 bg-white hover:bg-cyan-50 text-[#0C4A6E]',
     ghostCard: 'bg-[#0C4A6E] text-sky-50 border-[#082F49]',
   },
+  train: {
+    surface: 'bg-[#EFF6FF]',
+    border: 'border-blue-200',
+    heading: 'text-[#1E3A8A]',
+    subtext: 'text-[#C2410C]',
+    cardIdle:
+      'bg-orange-50 border-orange-300 text-[#1E3A8A] hover:border-orange-500 hover:bg-orange-100/70',
+    cardSelected: 'bg-[#2563EB] border-[#1E3A8A] text-white scale-[1.03] shadow-sm',
+    slotIdle: 'border-dashed border-blue-300 bg-white text-blue-900/70',
+    slotFilled: 'border-emerald-400 bg-emerald-50 text-emerald-900',
+    dotColor: 'bg-[#EA580C]',
+    resetBtn: 'border-blue-300 bg-white hover:bg-blue-50 text-[#1E3A8A]',
+    ghostCard: 'bg-[#2563EB] text-white border-[#1E3A8A]',
+  },
+  fun: {
+    surface: 'bg-[#FDF4FF]',
+    border: 'border-fuchsia-200',
+    heading: 'text-[#6B21A8]',
+    subtext: 'text-[#BE185D]',
+    cardIdle:
+      'bg-fuchsia-50 border-fuchsia-300 text-[#6B21A8] hover:border-fuchsia-500 hover:bg-fuchsia-100/70',
+    cardSelected: 'bg-[#A855F7] border-[#6B21A8] text-white scale-[1.03] shadow-sm',
+    slotIdle: 'border-dashed border-fuchsia-300 bg-white text-purple-900/70',
+    slotFilled: 'border-emerald-400 bg-emerald-50 text-emerald-900',
+    dotColor: 'bg-[#EC4899]',
+    resetBtn: 'border-fuchsia-300 bg-white hover:bg-fuchsia-50 text-[#6B21A8]',
+    ghostCard: 'bg-[#A855F7] text-white border-[#6B21A8]',
+  },
 };
 
 const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
@@ -115,12 +151,16 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
 }) => {
   const palette = TRACK_PALETTES[classroomTheme];
   const slotRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const dragStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const wasSelectedBeforeDownRef = useRef<number | null>(null);
+  const handledByPointerRef = useRef(false);
 
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const [draggingCard, setDraggingCard] = useState<{
     num: number;
     x: number;
     y: number;
+    moved: boolean;
   } | null>(null);
   const [snapErrorSlot, setSnapErrorSlot] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -195,16 +235,26 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
     if (placedSet.has(num)) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+    dragStartPosRef.current = { x: e.clientX, y: e.clientY };
+    wasSelectedBeforeDownRef.current = selectedCard;
+    handledByPointerRef.current = false;
     setSelectedCard(num);
-    setDraggingCard({ num, x: e.clientX, y: e.clientY });
+    setDraggingCard({ num, x: e.clientX, y: e.clientY, moved: false });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!draggingCard) return;
     e.preventDefault();
+    const start = dragStartPosRef.current;
+    const dist = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) : 0;
+    const moved = draggingCard.moved || dist > 6;
     setDraggingCard((prev) =>
-      prev ? { ...prev, x: e.clientX, y: e.clientY } : null
+      prev ? { ...prev, x: e.clientX, y: e.clientY, moved } : null
     );
   };
 
@@ -217,29 +267,38 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
       // Ignore if release is unnecessary
     }
 
-    const { num, x, y } = draggingCard;
+    const { num, x, y, moved } = draggingCard;
+    const start = dragStartPosRef.current;
+    const didMove = moved || (start ? Math.hypot(x - start.x, y - start.y) > 6 : false);
+    const wasSelected = wasSelectedBeforeDownRef.current === num;
+    dragStartPosRef.current = null;
+    handledByPointerRef.current = true;
     setDraggingCard(null);
 
     let hitSlotIdx: number | null = null;
-    for (let idx = 0; idx < expectedSequence.length; idx++) {
-      const el = slotRefs.current[idx];
-      if (!el) continue;
-      const rect = el.getBoundingClientRect();
-      if (
-        x >= rect.left - 12 &&
-        x <= rect.right + 12 &&
-        y >= rect.top - 12 &&
-        y <= rect.bottom + 12
-      ) {
-        hitSlotIdx = idx;
-        break;
+    if (didMove) {
+      for (let idx = 0; idx < expectedSequence.length; idx++) {
+        const el = slotRefs.current[idx];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (
+          x >= rect.left - 12 &&
+          x <= rect.right + 12 &&
+          y >= rect.top - 12 &&
+          y <= rect.bottom + 12
+        ) {
+          hitSlotIdx = idx;
+          break;
+        }
       }
     }
 
     if (hitSlotIdx !== null) {
       attemptPlacement(num, hitSlotIdx);
+    } else if (!didMove && wasSelected) {
+      setSelectedCard(null);
     } else {
-      // Dropped outside target slot -> clean snap-back without penalty
+      // Tap selects the card; drop outside target slot snaps back while keeping selection
       setSelectedCard(num);
     }
   };
@@ -297,7 +356,7 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
         ) : (
           availableItems.map((num) => {
             const isSelected = selectedCard === num;
-            const isDragging = draggingCard?.num === num;
+            const isDragging = draggingCard?.num === num && draggingCard.moved;
             return (
               <button
                 key={num}
@@ -308,6 +367,10 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 onClick={() => {
+                  if (handledByPointerRef.current) {
+                    handledByPointerRef.current = false;
+                    return;
+                  }
                   setSelectedCard((prev) => (prev === num ? null : num));
                 }}
                 className={`min-w-[78px] min-h-[68px] px-3.5 py-2 rounded-2xl border-2 flex flex-col items-center justify-center gap-1.5 transition-transform touch-none select-none cursor-grab active:cursor-grabbing ${
@@ -321,7 +384,10 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
                 <span className="text-2xl font-extrabold leading-none tabular-nums">
                   {toArabicNumberDisplay(num)}
                 </span>
-                <div className="flex items-center gap-1" aria-hidden="true">
+                <div
+                  className="flex flex-wrap items-center justify-center gap-1 max-w-[70px]"
+                  aria-hidden="true"
+                >
                   {Array.from({ length: num }, (_, dIdx) => (
                     <span
                       key={dIdx}
@@ -416,7 +482,7 @@ const SingleOrderTrack: React.FC<SingleOrderTrackProps> = ({
         </div>
       )}
 
-      {draggingCard && (
+      {draggingCard && draggingCard.moved && (
         <div
           style={{
             left: draggingCard.x - 36,
@@ -440,7 +506,7 @@ interface NumberOrderDragExerciseProps {
   correctDescending: readonly number[];
   ascendingValue: number[];
   descendingValue: number[];
-  classroomTheme?: MathClassroomThemeId;
+  classroomTheme?: OrderClassroomThemeId;
   onChangeAscending: (next: number[]) => void;
   onChangeDescending: (next: number[]) => void;
   onOrderError?: () => void;

@@ -25,6 +25,7 @@ import {
 } from '../data/kg3MathCurriculum';
 import { SlideLessonContainer } from './SlideLessonContainer';
 import { NumberTracingCanvas } from './NumberTracingCanvas';
+import { NumberOrderDragExercise } from './NumberOrderDragExercise';
 import {
   AcademyDayGateNotice,
   getAcademyDayAccessMode,
@@ -602,30 +603,48 @@ export const KG3MathLessonView: React.FC<KG3MathLessonViewProps> = ({
               )}
 
               {ex.kind === 'ordering_asc_desc' && (
-                <div className="space-y-4">
-                  <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl space-y-3">
-                    <p className="font-bold text-slate-800">{ex.promptAscAr}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {ex.ascendingItems.map((n: number, i: number) => (
-                        <span key={i} className="px-4 py-2 bg-white rounded-xl border border-slate-300 font-black text-lg shadow-sm">
-                          {toArabicNumeral(n)}
-                        </span>
-                      ))}
-                    </div>
-                    <button
-                      onClick={() =>
-                        handleAnswer(
-                          ex.id,
-                          { ascending: ex.correctAscending, descending: ex.correctDescending },
-                          { ascending: ex.correctAscending, descending: ex.correctDescending }
-                        )
-                      }
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm cursor-pointer transition-colors shadow-sm"
-                    >
-                      تأكيد الترتيب والتأكد من الحل
-                    </button>
-                  </div>
-                </div>
+                <NumberOrderDragExercise
+                  key={`${classroomId}_${activeDay}_${ex.id}`}
+                  promptAscAr={ex.promptAscAr}
+                  promptDescAr={ex.promptDescAr}
+                  ascendingItems={ex.ascendingItems}
+                  descendingItems={ex.descendingItems}
+                  correctAscending={ex.correctAscending}
+                  correctDescending={ex.correctDescending}
+                  ascendingValue={userAnswers[ex.id]?.ascending ?? []}
+                  descendingValue={userAnswers[ex.id]?.descending ?? []}
+                  classroomTheme={classroomId}
+                  onChangeAscending={(nextAsc) => {
+                    const prevEntry = userAnswers[ex.id] ?? { ascending: [], descending: [] };
+                    const nextEntry = { ascending: nextAsc, descending: prevEntry.descending };
+                    setUserAnswers((prev) => ({ ...prev, [ex.id]: nextEntry }));
+                    const bothDone =
+                      JSON.stringify(nextEntry.ascending) === JSON.stringify(ex.correctAscending) &&
+                      JSON.stringify(nextEntry.descending) === JSON.stringify(ex.correctDescending);
+                    setFeedbackState((prev) => ({
+                      ...prev,
+                      [ex.id]: bothDone ? 'correct' : null,
+                    }));
+                  }}
+                  onChangeDescending={(nextDesc) => {
+                    const prevEntry = userAnswers[ex.id] ?? { ascending: [], descending: [] };
+                    const nextEntry = { ascending: prevEntry.ascending, descending: nextDesc };
+                    setUserAnswers((prev) => ({ ...prev, [ex.id]: nextEntry }));
+                    const bothDone =
+                      JSON.stringify(nextEntry.ascending) === JSON.stringify(ex.correctAscending) &&
+                      JSON.stringify(nextEntry.descending) === JSON.stringify(ex.correctDescending);
+                    setFeedbackState((prev) => ({
+                      ...prev,
+                      [ex.id]: bothDone ? 'correct' : null,
+                    }));
+                  }}
+                  onOrderError={() => {
+                    audioService.playCatalogClip('try_again', { dedupeWindowMs: 2500 });
+                  }}
+                  onTrackComplete={() => {
+                    audioService.playCatalogClip('activity_success');
+                  }}
+                />
               )}
 
               {feedback === 'correct' && (
