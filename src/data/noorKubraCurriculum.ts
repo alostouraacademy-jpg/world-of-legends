@@ -33,7 +33,7 @@ export const NOOR_KUBRA_DAY2_AUDIO_URL = '/assets/audio/noor_kubra_day2.wav';
 export const NOOR_KUBRA_DAY3_AUDIO_URL = '/assets/audio/noor_kubra_day3.wav';
 export const NOOR_KUBRA_DAY4_AUDIO_URL = '/assets/audio/noor_kubra_day4.wav';
 export const NOOR_KUBRA_DAY5_AUDIO_URL = '/assets/audio/noor_kubra_day5.wav';
-export const NOOR_KUBRA_DAY6_AUDIO_URL = '/assets/audio/noor_kubra_day6.wav';
+export const NOOR_KUBRA_DAY6_AUDIO_URL = '/assets/audio/noor_kubra_day6_phrases.wav';
 
 export interface NoorKubraAudioSegment {
   /** Start offset in seconds within the audio file (null or 0 for standalone full-file playback) */
@@ -65,8 +65,8 @@ export interface NoorKubraSingleAudioConfig {
  *   in full from 0s to natural end (playFullFile: true) matching words: بَغَتَ — حَدَثَ — وَعَدَ — سَقَفَ — قَرَصَ.
  * - Day 5 uses the standalone recording (/assets/audio/noor_kubra_day5.wav, 7.62s, 24 kHz mono PCM16)
  *   in full from 0s to natural end (playFullFile: true) matching words: شَفَعَ — لَفَحَ — شَغَلَ — مَرَحَ — وَصَلَ.
- * - Day 6 uses the standalone recording (/assets/audio/noor_kubra_day6.wav, 5.68s, 24 kHz mono PCM16)
- *   in full from 0s to natural end (playFullFile: true) matching words: فَقَدَ — كَسَدَ — رَجَزَ — يَنَعَ — نَشَأَ.
+ * - Day 6 uses the standalone recording (/assets/audio/noor_kubra_day6_phrases.wav, 11.24s, 24 kHz mono PCM16)
+ *   in full from 0s to natural end (playFullFile: true) matching phrases: حَكَمَ وَعَدَلَ — قَرَأَ وَرَكَعَ — سَجَدَ وَخَشَعَ — زَرَعَ وَحَصَدَ — قَرَأَ وَكَتَبَ.
  * - Day 1 remains mapped to the combined audio file with its verified segment boundary.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
@@ -266,8 +266,13 @@ export const NOOR_KUBRA_DAYS: readonly NoorKubraDayLesson[] = [
       {
         id: 'day6_group1',
         labelAr: 'المجموعة الأولى',
-        wordRows: [
-          ['فَقَدَ', 'كَسَدَ', 'رَجَزَ', 'يَنَعَ', 'نَشَأَ'],
+        wordRows: [],
+        phrases: [
+          'حَكَمَ وَعَدَلَ',
+          'قَرَأَ وَرَكَعَ',
+          'سَجَدَ وَخَشَعَ',
+          'زَرَعَ وَحَصَدَ',
+          'قَرَأَ وَكَتَبَ',
         ],
       },
     ],

@@ -136,38 +136,44 @@ export const NoorKubraWordsBoard: React.FC<NoorKubraWordsBoardProps> = ({
             </span>
           </div>
 
-          <div className="space-y-3">
-            {group.wordRows.map((row, rowIdx) => {
-              const colsClass =
-                row.length >= 5
-                  ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5'
-                  : 'grid-cols-2 sm:grid-cols-4';
-              return (
-                <div
-                  key={`${group.id}_row_${rowIdx}`}
-                  className={`grid ${colsClass} gap-2.5 sm:gap-3`}
-                >
-                  {row.map((word, wordIdx) => (
-                    <div
-                      key={`${group.id}_r${rowIdx}_w${wordIdx}`}
-                      data-noor-kubra-word="true"
-                      className={`rounded-2xl border-2 ${cardBorderClass} bg-white px-2.5 py-4 sm:py-5 text-center shadow-2xs flex items-center justify-center min-h-[72px] sm:min-h-[82px]`}
-                    >
-                      <span
-                        className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-normal"
-                        style={{ lineHeight: 1.9 }}
+          {group.wordRows.length > 0 && (
+            <div className="space-y-3">
+              {group.wordRows.map((row, rowIdx) => {
+                const colsClass =
+                  row.length >= 5
+                    ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5'
+                    : 'grid-cols-2 sm:grid-cols-4';
+                return (
+                  <div
+                    key={`${group.id}_row_${rowIdx}`}
+                    className={`grid ${colsClass} gap-2.5 sm:gap-3`}
+                  >
+                    {row.map((word, wordIdx) => (
+                      <div
+                        key={`${group.id}_r${rowIdx}_w${wordIdx}`}
+                        data-noor-kubra-word="true"
+                        className={`rounded-2xl border-2 ${cardBorderClass} bg-white px-2.5 py-4 sm:py-5 text-center shadow-2xs flex items-center justify-center min-h-[72px] sm:min-h-[82px]`}
                       >
-                        {word}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
+                        <span
+                          className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-normal"
+                          style={{ lineHeight: 1.9 }}
+                        >
+                          {word}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {group.phrases && group.phrases.length > 0 && (
-            <div className="pt-3 border-t border-slate-200/80 space-y-2.5">
+            <div
+              className={`${
+                group.wordRows.length > 0 ? 'pt-3 border-t border-slate-200/80 ' : ''
+              }space-y-2.5`}
+            >
               <div className="text-xs font-extrabold text-slate-700">
                 تراكيب وقراءة متصلة
               </div>
@@ -1026,10 +1032,12 @@ export const NoorKubraLessonView: React.FC<NoorKubraLessonViewProps> = ({
                           {lesson.titleAr}
                         </h3>
                         <p className="text-xs sm:text-sm text-slate-600 font-semibold">
-                          {theme.nameAr} · {toArabicDigits(counts.wordsCount)} كلمة
-                          {counts.phrasesCount > 0
-                            ? ` و${toArabicDigits(counts.phrasesCount)} تركيبًا`
-                            : ''}
+                          {theme.nameAr} ·{' '}
+                          {counts.wordsCount > 0 && counts.phrasesCount > 0
+                            ? `${toArabicDigits(counts.wordsCount)} كلمة و${toArabicDigits(counts.phrasesCount)} تركيبًا`
+                            : counts.phrasesCount > 0
+                            ? `${toArabicDigits(counts.phrasesCount)} تراكيب`
+                            : `${toArabicDigits(counts.wordsCount)} كلمة`}
                         </p>
                       </div>
                       <span

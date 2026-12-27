@@ -101,8 +101,8 @@ test('1. Noor Kubra curriculum defines Days 1..6 with verbatim words, diacritics
     totalItems: 5,
   });
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(6)!), {
-    wordsCount: 5,
-    phrasesCount: 0,
+    wordsCount: 0,
+    phrasesCount: 5,
     totalItems: 5,
   });
 
@@ -172,18 +172,28 @@ test('1. Noor Kubra curriculum defines Days 1..6 with verbatim words, diacritics
   assert.equal(d5.includes('فَصَدَقَكَ'), false, 'Deleted words must not appear in Day 5');
   assert.equal(d5.includes('وَبَلَغَكَ'), false, 'Deleted words must not appear in Day 5');
 
-  // Day 6: strictly 5 words in order ['فَقَدَ', 'كَسَدَ', 'رَجَزَ', 'يَنَعَ', 'نَشَأَ']
+  // Day 6: strictly 5 new phrases in order (no duplication with Day 3)
+  assert.deepEqual(getNoorKubraDayLesson(6)!.groups[0].wordRows, []);
   assert.deepEqual(
-    [...getNoorKubraDayLesson(6)!.groups[0].wordRows[0]],
-    ['فَقَدَ', 'كَسَدَ', 'رَجَزَ', 'يَنَعَ', 'نَشَأَ']
+    [...(getNoorKubraDayLesson(6)!.groups[0].phrases ?? [])],
+    [
+      'حَكَمَ وَعَدَلَ',
+      'قَرَأَ وَرَكَعَ',
+      'سَجَدَ وَخَشَعَ',
+      'زَرَعَ وَحَصَدَ',
+      'قَرَأَ وَكَتَبَ',
+    ]
   );
   assert.ok(
-    d6.includes('فَقَدَ') &&
-      d6.includes('كَسَدَ') &&
-      d6.includes('رَجَزَ') &&
-      d6.includes('يَنَعَ') &&
-      d6.includes('نَشَأَ')
+    d6.includes('حَكَمَ وَعَدَلَ') &&
+      d6.includes('قَرَأَ وَرَكَعَ') &&
+      d6.includes('سَجَدَ وَخَشَعَ') &&
+      d6.includes('زَرَعَ وَحَصَدَ') &&
+      d6.includes('قَرَأَ وَكَتَبَ')
   );
+  for (const oldDay3Word of ['فَقَدَ', 'كَسَدَ', 'رَجَزَ', 'يَنَعَ', 'نَشَأَ']) {
+    assert.equal(d6.includes(oldDay3Word), false, `Old Day 3 word ${oldDay3Word} must not remain in Day 6`);
+  }
 });
 
 test('2. Classroom and day gating isolates train/fun Days 1..6 on both client and server', () => {
@@ -450,8 +460,14 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     }
   }
 
-  // Verify Day 6 standalone WAV exists and has exact RIFF/PCM header + duration (~5.68s)
+  // Verify Day 6 standalone WAV exists, old Day 6 file is preserved, and header/duration (~11.24s) are valid
   const day6Url = NOOR_KUBRA_DAY6_AUDIO_URL;
+  assert.equal(day6Url, '/assets/audio/noor_kubra_day6_phrases.wav');
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'public/assets/audio/noor_kubra_day6.wav')),
+    true,
+    'Previous Day 6 WAV file must remain preserved on disk'
+  );
   assert.equal(NOOR_KUBRA_SINGLE_AUDIO.segmentsByDay[6]?.audioUrl, day6Url);
   assert.equal(NOOR_KUBRA_SINGLE_AUDIO.dayAudioUrls?.[6], day6Url);
   assert.notEqual(day6Url, day5Url);
@@ -496,7 +512,7 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
   assert.equal(d6BitsPerSample, 16);
   assert.equal(d6ByteRate, 48000, 'Copied Day 6 WAV byteRate must equal sampleRate * blockAlign (48000)');
   const day6ActualDuration = d6DataSize / (d6SampleRate * d6BlockAlign);
-  assert.ok(Math.abs(day6ActualDuration - 5.68) < 0.01, `Expected ~5.68s, got ${day6ActualDuration}`);
+  assert.ok(Math.abs(day6ActualDuration - 11.24) < 0.01, `Expected ~11.24s, got ${day6ActualDuration}`);
 
   // Both train and fun get the new Day 6 standalone file in FULL (0s to natural EOF, no manual slice)
   for (const cls of ['train', 'fun'] as const) {
@@ -758,7 +774,7 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     }
   }
 
-  // Day 6 open displays the 5 exact words verbatim with the NEW standalone Day 6 WAV audio for BOTH train and fun (student & supervisor preview)
+  // Day 6 open displays the 5 exact phrases verbatim with the NEW standalone Day 6 WAV audio for BOTH train and fun (student & supervisor preview)
   for (const cls of ['train', 'fun'] as const) {
     for (const isSupervisorPreview of [false, true]) {
       const day6Html = renderToStaticMarkup(
@@ -771,7 +787,8 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
         })
       );
       assert.ok(day6Html.includes('<audio'), `${cls} Day 6 (preview=${isSupervisorPreview}) must render <audio>`);
-      assert.ok(day6Html.includes(NOOR_KUBRA_DAY6_AUDIO_URL), `${cls} Day 6 must use new standalone WAV`);
+      assert.ok(day6Html.includes(NOOR_KUBRA_DAY6_AUDIO_URL), `${cls} Day 6 must use new standalone phrases WAV`);
+      assert.equal(day6Html.includes('/assets/audio/noor_kubra_day6.wav'), false, `${cls} Day 6 must NOT use old WAV`);
       assert.equal(day6Html.includes(NOOR_KUBRA_COMBINED_AUDIO_URL), false, `${cls} Day 6 must NOT use combined WAV`);
       assert.equal(day6Html.includes(NOOR_KUBRA_DAY2_AUDIO_URL), false, `${cls} Day 6 must NOT use Day 2 WAV`);
       assert.equal(day6Html.includes(NOOR_KUBRA_DAY3_AUDIO_URL), false, `${cls} Day 6 must NOT use Day 3 WAV`);
@@ -779,11 +796,19 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
       assert.equal(day6Html.includes(NOOR_KUBRA_DAY5_AUDIO_URL), false, `${cls} Day 6 must NOT use Day 5 WAV`);
       assert.equal(day6Html.includes('data-noor-kubra-audio-pending="true"'), false);
       assert.ok(day6Html.includes('نور البيان كبرى – اليوم السادس'));
-      assert.ok(day6Html.includes('فَقَدَ'));
-      assert.ok(day6Html.includes('كَسَدَ'));
-      assert.ok(day6Html.includes('رَجَزَ'));
-      assert.ok(day6Html.includes('يَنَعَ'));
-      assert.ok(day6Html.includes('نَشَأَ'));
+      assert.ok(day6Html.includes('٥ تراكيب'));
+      assert.equal(day6Html.includes('٠ كلمة'), false);
+      assert.equal((day6Html.match(/data-noor-kubra-phrase="true"/g) ?? []).length, 5);
+      assert.ok(day6Html.includes('حَكَمَ وَعَدَلَ'));
+      assert.ok(day6Html.includes('قَرَأَ وَرَكَعَ'));
+      assert.ok(day6Html.includes('سَجَدَ وَخَشَعَ'));
+      assert.ok(day6Html.includes('زَرَعَ وَحَصَدَ'));
+      assert.ok(day6Html.includes('قَرَأَ وَكَتَبَ'));
+      assert.equal(day6Html.includes('فَقَدَ'), false);
+      assert.equal(day6Html.includes('كَسَدَ'), false);
+      assert.equal(day6Html.includes('رَجَزَ'), false);
+      assert.equal(day6Html.includes('يَنَعَ'), false);
+      assert.equal(day6Html.includes('نَشَأَ'), false);
     }
   }
 
