@@ -84,6 +84,8 @@ export const ENGLISH_KUBRA_DAY5_AUDIO_URL =
   '/assets/audio/english_kubra_day5_phonics_train_fun.wav';
 export const ENGLISH_KUBRA_DAY6_AUDIO_URL =
   '/assets/audio/english_kubra_day6_train_fun.wav';
+export const ENGLISH_KUBRA_DAY7_AUDIO_URL =
+  '/assets/audio/english_kubra_day7_train_fun.wav';
 
 export interface EnglishKubraAudioSegment {
   startSec?: number | null;
@@ -110,7 +112,8 @@ export interface EnglishKubraSingleAudioConfig {
  * - Day 4 (DOG - POT - HOT): Train & Fun classrooms ONLY (`10.74s`, 24 kHz mono PCM16, 515,564 bytes) — full file from 0s to natural end (playFullFile: true).
  * - Day 5 (SUN - CUP - BUS): Train & Fun classrooms ONLY (`11.85s`, 24 kHz mono PCM16, 568,878 bytes) — full file from 0s to natural end (playFullFile: true).
  * - Day 6 (JAM - RED - FIN): Train & Fun classrooms ONLY (`10.95s`, 24 kHz mono PCM16, 525,644 bytes) — full file from 0s to natural end (playFullFile: true).
- * Do NOT split, re-encode, add TTS fallback, or bind to Days 7..10 or Honey/Ocean classrooms.
+ * - Day 7 (CAP - NET - LIP): Train & Fun classrooms ONLY (`8.68s`, 24 kHz mono PCM16, 416,684 bytes) — full file from 0s to natural end (playFullFile: true).
+ * Do NOT split, re-encode, add TTS fallback, or bind to Days 8..10 or Honey/Ocean classrooms.
  */
 export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
   audioUrl: ENGLISH_KUBRA_DAY1_TRAIN_AUDIO_URL,
@@ -147,6 +150,13 @@ export const ENGLISH_KUBRA_SINGLE_AUDIO: EnglishKubraSingleAudioConfig = {
       startSec: 0,
       endSec: null,
       audioUrl: ENGLISH_KUBRA_DAY6_AUDIO_URL,
+      allowedClassrooms: ['train', 'fun'],
+      playFullFile: true,
+    },
+    7: {
+      startSec: 0,
+      endSec: null,
+      audioUrl: ENGLISH_KUBRA_DAY7_AUDIO_URL,
       allowedClassrooms: ['train', 'fun'],
       playFullFile: true,
     },

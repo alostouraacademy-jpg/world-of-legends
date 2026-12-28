@@ -18,7 +18,9 @@ export type NoorYoungLetterId =
   | 'dhal'
   | 'raa'
   | 'zay'
-  | 'seen';
+  | 'seen'
+  | 'sheen'
+  | 'saad';
 
 export interface NoorLetterAsset {
   id: NoorYoungLetterId;
@@ -156,6 +158,22 @@ export const NOOR_YOUNG_LETTER_ASSETS: Record<NoorYoungLetterId, NoorLetterAsset
     imageUrl: '/assets/aistudio/IMG_9028_a4958fe0.jpeg',
     imageAlt: 'لوحة صوت حرف السين مع العشرين حركة والسلحفاة',
   }),
+  sheen: buildLetterAsset({
+    id: 'sheen',
+    letterGlyph: 'ش',
+    nameAr: 'الشين',
+    googleDriveFileId: '1ff6hFjFw2vNkN6Execd804XmcMc7x5-k',
+    imageUrl: '/assets/aistudio/IMG_9038_fbd6d659.jpeg',
+    imageAlt: 'لوحة صوت حرف الشين مع العشرين حركة والقرد',
+  }),
+  saad: buildLetterAsset({
+    id: 'saad',
+    letterGlyph: 'ص',
+    nameAr: 'الصاد',
+    googleDriveFileId: '1HA1GvYUIKOjxly2JPV-eyi5z1Zay-w3M',
+    imageUrl: '/assets/aistudio/IMG_9039_a45fdc89.jpeg',
+    imageAlt: 'لوحة صوت حرف الصاد مع العشرين حركة والنسر',
+  }),
 };
 
 export interface NoorYoungDayConfig {
@@ -186,6 +204,7 @@ export const OCEAN_NOOR_EXTENDED_DAYS: Record<number, NoorYoungDayConfig> = {
   4: makeOceanConfig(4, 'khaa', 'dal'),
   5: makeOceanConfig(5, 'dhal', 'raa'),
   6: makeOceanConfig(6, 'zay', 'seen'),
+  7: makeOceanConfig(7, 'sheen', 'saad'),
 };
 
 function makeHoneyConfig(day: number, letterId: NoorYoungLetterId): NoorYoungDayConfig {
@@ -225,7 +244,7 @@ export function isYoungLearnersNoorExtendedDay(
 ): boolean {
   if (!Number.isInteger(day)) return false;
   if (classroomId === 'honey') return day >= 2 && day <= 10;
-  if (classroomId === 'ocean') return day >= 2 && day <= 6;
+  if (classroomId === 'ocean') return day >= 2 && day <= 7;
   return false;
 }
 
@@ -250,7 +269,7 @@ export function getYoungLearnersNoorMaxConfiguredDay(
   classroomId: ClassroomId | string
 ): number {
   if (classroomId === 'honey') return 10;
-  if (classroomId === 'ocean') return 6;
+  if (classroomId === 'ocean') return 7;
   return 0;
 }
 
