@@ -25,6 +25,7 @@ import {
   NOOR_KUBRA_DAY5_AUDIO_URL,
   NOOR_KUBRA_DAY6_AUDIO_URL,
   NOOR_KUBRA_DAY7_AUDIO_URL,
+  NOOR_KUBRA_DAY8_AUDIO_URL,
   getNoorKubraDayLesson,
   getNoorKubraWordCount,
   isNoorKubraClassroom,
@@ -69,12 +70,13 @@ function makeAcademySettings(openedDays: number[]): AcademyAccessSettings {
   };
 }
 
-test('1. Noor Kubra curriculum defines Days 1..7 with verbatim words, diacritics, and counts', () => {
-  assert.deepEqual([...NOOR_KUBRA_IMPLEMENTED_DAYS], [1, 2, 3, 4, 5, 6, 7]);
-  assert.equal(NOOR_KUBRA_DAYS.length, 7);
+test('1. Noor Kubra curriculum defines Days 1..8 with verbatim words, diacritics, and counts', () => {
+  assert.deepEqual([...NOOR_KUBRA_IMPLEMENTED_DAYS], [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(NOOR_KUBRA_DAYS.length, 8);
   assert.ok(getNoorKubraDayLesson(6));
   assert.ok(getNoorKubraDayLesson(7));
-  assert.equal(getNoorKubraDayLesson(8), null);
+  assert.ok(getNoorKubraDayLesson(8));
+  assert.equal(getNoorKubraDayLesson(9), null);
   assert.equal(getNoorKubraDayLesson(10), null);
 
   assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(1)!), {
@@ -112,6 +114,11 @@ test('1. Noor Kubra curriculum defines Days 1..7 with verbatim words, diacritics
     phrasesCount: 0,
     totalItems: 5,
   });
+  assert.deepEqual(getNoorKubraWordCount(getNoorKubraDayLesson(8)!), {
+    wordsCount: 5,
+    phrasesCount: 0,
+    totalItems: 5,
+  });
 
   // Verify exact verbatim strings for the 5 words per day
   const d1 = JSON.stringify(getNoorKubraDayLesson(1));
@@ -121,6 +128,7 @@ test('1. Noor Kubra curriculum defines Days 1..7 with verbatim words, diacritics
   const d5 = JSON.stringify(getNoorKubraDayLesson(5));
   const d6 = JSON.stringify(getNoorKubraDayLesson(6));
   const d7 = JSON.stringify(getNoorKubraDayLesson(7));
+  const d8 = JSON.stringify(getNoorKubraDayLesson(8));
 
   // Day 1: strictly 5 words ['شَفَعَ', 'زَجَرَ', 'ذَبَحَ', 'بَحَثَ', 'أَسَدَ']
   assert.ok(
@@ -215,15 +223,28 @@ test('1. Noor Kubra curriculum defines Days 1..7 with verbatim words, diacritics
       d7.includes('فَمَسَكَ') &&
       d7.includes('فَتَرَكَ')
   );
+
+  // Day 8: strictly 5 words in exact order with full diacritics
+  assert.deepEqual(
+    [...getNoorKubraDayLesson(8)!.groups[0].wordRows[0]],
+    ['أَصَلَ', 'جَهَرَ', 'أَفَلَ', 'حَرَثَ', 'بَلَغَ']
+  );
+  assert.ok(
+    d8.includes('أَصَلَ') &&
+      d8.includes('جَهَرَ') &&
+      d8.includes('أَفَلَ') &&
+      d8.includes('حَرَثَ') &&
+      d8.includes('بَلَغَ')
+  );
 });
 
-test('2. Classroom and day gating isolates train/fun Days 1..7 on both client and server', () => {
+test('2. Classroom and day gating isolates train/fun Days 1..8 on both client and server', () => {
   assert.equal(isNoorKubraClassroom('train'), true);
   assert.equal(isNoorKubraClassroom('fun'), true);
   assert.equal(isNoorKubraClassroom('honey'), false);
   assert.equal(isNoorKubraClassroom('ocean'), false);
 
-  for (const day of [1, 2, 3, 4, 5, 6, 7]) {
+  for (const day of [1, 2, 3, 4, 5, 6, 7, 8]) {
     assert.equal(isNoorKubraDay('train', day), true);
     assert.equal(isNoorKubraDay('fun', day), true);
     assert.equal(isServerNoorKubraDay('train', day), true);
@@ -236,7 +257,7 @@ test('2. Classroom and day gating isolates train/fun Days 1..7 on both client an
     assert.equal(isServerNoorKubraDay('ocean', day), false);
   }
 
-  for (const outOfRange of [0, -1, 8, 10]) {
+  for (const outOfRange of [0, -1, 9, 10]) {
     assert.equal(isNoorKubraDay('train', outOfRange), false);
     assert.equal(isNoorKubraDay('fun', outOfRange), false);
     assert.equal(isServerNoorKubraDay('train', outOfRange), false);
@@ -608,6 +629,71 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     }
   }
 
+  // Verify Day 8 standalone WAV exists, raw upload is preserved, and header/duration (~5.81s) are valid
+  const day8Url = NOOR_KUBRA_DAY8_AUDIO_URL;
+  assert.equal(day8Url, '/assets/audio/noor_kubra_day8.wav');
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'public/assets/aistudio/_____________bd1f9aeb.wav')),
+    true,
+    'Raw uploaded Day 8 WAV file must remain preserved on disk'
+  );
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.segmentsByDay[8]?.audioUrl, day8Url);
+  assert.equal(NOOR_KUBRA_SINGLE_AUDIO.dayAudioUrls?.[8], day8Url);
+  for (const prevUrl of [day7Url, day6Url, day5Url, day4Url, day3Url, day2Url, combinedUrl]) {
+    assert.notEqual(day8Url, prevUrl);
+  }
+  assert.equal(day8Url.includes('english'), false, 'Noor Day 8 URL must not point to English audio');
+  const day8WavPath = path.resolve(process.cwd(), 'public', day8Url.replace(/^\/+/, ''));
+  assert.equal(fs.existsSync(day8WavPath), true, 'Noor Day 8 WAV file must exist under public/');
+  const day8Buf = fs.readFileSync(day8WavPath);
+  assert.equal(day8Buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(day8Buf.toString('ascii', 8, 12), 'WAVE');
+  let d8AudioFormat = 0;
+  let d8Channels = 0;
+  let d8SampleRate = 0;
+  let d8ByteRate = 0;
+  let d8BlockAlign = 0;
+  let d8BitsPerSample = 0;
+  let d8DataSize = 0;
+  let d8Offset = 12;
+  while (d8Offset + 8 <= day8Buf.length) {
+    const chunkId = day8Buf.toString('ascii', d8Offset, d8Offset + 4);
+    const chunkSize = day8Buf.readUInt32LE(d8Offset + 4);
+    if (chunkId === 'fmt ') {
+      d8AudioFormat = day8Buf.readUInt16LE(d8Offset + 8);
+      d8Channels = day8Buf.readUInt16LE(d8Offset + 10);
+      d8SampleRate = day8Buf.readUInt32LE(d8Offset + 12);
+      d8ByteRate = day8Buf.readUInt32LE(d8Offset + 16);
+      d8BlockAlign = day8Buf.readUInt16LE(d8Offset + 20);
+      d8BitsPerSample = day8Buf.readUInt16LE(d8Offset + 22);
+    } else if (chunkId === 'data') {
+      d8DataSize = chunkSize;
+      break;
+    }
+    d8Offset += 8 + chunkSize;
+  }
+  assert.equal(d8AudioFormat, 1);
+  assert.equal(d8Channels, 1);
+  assert.equal(d8SampleRate, 24000);
+  assert.equal(d8BlockAlign, 2);
+  assert.equal(d8BitsPerSample, 16);
+  assert.equal(d8ByteRate, 48000, 'Copied Day 8 WAV byteRate must equal sampleRate * blockAlign (48000)');
+  const day8ActualDuration = d8DataSize / (d8SampleRate * d8BlockAlign);
+  assert.ok(Math.abs(day8ActualDuration - 5.81) < 0.01, `Expected ~5.81s, got ${day8ActualDuration}`);
+
+  // Both train and fun get the new Day 8 standalone file in FULL (0s to natural EOF, no manual slice)
+  for (const cls of ['train', 'fun'] as const) {
+    const seg8 = resolveNoorKubraDayAudioSegment(8, undefined, cls);
+    assert.equal(seg8.ready, true, `${cls} must receive Noor Day 8 audio`);
+    if (seg8.ready) {
+      assert.equal(seg8.audioUrl, day8Url);
+      assert.equal(seg8.startSec, 0);
+      assert.equal(seg8.endSec, null);
+      assert.equal(seg8.durationSec, null);
+      assert.equal(seg8.playFullFile, true);
+    }
+  }
+
   // StudentDetailModal supervisor preview routes Noor Kubra to NoorKubraLessonView
   const modalSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/StudentDetailModal.tsx'),
@@ -625,12 +711,12 @@ test('3. Day 2 standalone WAV and Days 1, 3, 4, 5 combined WAV exist and resolve
     assert.equal(seg1.endSec, 10.3);
   }
 
-  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected for Days 1..7
-  for (const day of [1, 2, 3, 4, 5, 6, 7]) {
+  // Non-Kubra classrooms ('honey', 'ocean') are safely rejected for Days 1..8
+  for (const day of [1, 2, 3, 4, 5, 6, 7, 8]) {
     assert.equal(resolveNoorKubraDayAudioSegment(day, undefined, 'honey').ready, false);
     assert.equal(resolveNoorKubraDayAudioSegment(day, undefined, 'ocean').ready, false);
   }
-  assert.equal(resolveNoorKubraDayAudioSegment(8).ready, false);
+  assert.equal(resolveNoorKubraDayAudioSegment(9).ready, false);
 
   // Missing-audio state still reports no_audio_file cleanly
   for (const day of [1, 2, 3, 4, 5]) {
@@ -715,9 +801,9 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     assert.ok(html.includes('<audio'));
     assert.ok(html.includes('/assets/aistudio/_______________9605a8d3.wav'));
     assert.equal(html.includes('data-noor-kubra-audio-pending="true"'), false);
-    // Strictly 7 day selector buttons (no days 8..10)
-    assert.equal((html.match(/data-noor-kubra-day-btn="/g) ?? []).length, 7);
-    assert.equal(html.includes('data-noor-kubra-day-btn="8"'), false);
+    // Strictly 8 day selector buttons (no days 9..10)
+    assert.equal((html.match(/data-noor-kubra-day-btn="/g) ?? []).length, 8);
+    assert.equal(html.includes('data-noor-kubra-day-btn="9"'), false);
   }
 
   // Day 2 uses the newly replaced audio file for BOTH train and fun classrooms
@@ -923,13 +1009,44 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
     }
   }
 
-  // Non-Kubra classrooms rejected defensively for Days 4..7
+  // Day 8 open displays the 5 exact words verbatim with the NEW standalone Day 8 WAV audio for BOTH train and fun (student & supervisor preview)
+  for (const cls of ['train', 'fun'] as const) {
+    for (const isSupervisorPreview of [false, true]) {
+      const day8Html = renderToStaticMarkup(
+        React.createElement(NoorKubraLessonView, {
+          student: makeStudent(cls, 8),
+          isSupervisorPreview,
+          academySettings: makeAcademySettings([1, 2, 3, 4, 5, 6, 7, 8]),
+          academySettingsLoaded: true,
+          onClose: () => undefined,
+        })
+      );
+      assert.ok(day8Html.includes('<audio'), `${cls} Day 8 (preview=${isSupervisorPreview}) must render <audio>`);
+      assert.ok(day8Html.includes(NOOR_KUBRA_DAY8_AUDIO_URL), `${cls} Day 8 must use new standalone WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_COMBINED_AUDIO_URL), false, `${cls} Day 8 must NOT use combined WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY2_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 2 WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY3_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 3 WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY4_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 4 WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY5_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 5 WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY6_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 6 WAV`);
+      assert.equal(day8Html.includes(NOOR_KUBRA_DAY7_AUDIO_URL), false, `${cls} Day 8 must NOT use Day 7 WAV`);
+      assert.equal(day8Html.includes('data-noor-kubra-audio-pending="true"'), false);
+      assert.ok(day8Html.includes('نور البيان كبرى – اليوم الثامن'));
+      assert.ok(day8Html.includes('أَصَلَ'));
+      assert.ok(day8Html.includes('جَهَرَ'));
+      assert.ok(day8Html.includes('أَفَلَ'));
+      assert.ok(day8Html.includes('حَرَثَ'));
+      assert.ok(day8Html.includes('بَلَغَ'));
+    }
+  }
+
+  // Non-Kubra classrooms rejected defensively for Days 4..8
   for (const blockedCls of ['honey', 'ocean'] as const) {
-    for (const day of [4, 5, 6, 7]) {
+    for (const day of [4, 5, 6, 7, 8]) {
       const blockedHtml = renderToStaticMarkup(
         React.createElement(NoorKubraLessonView, {
           student: makeStudent(blockedCls, day),
-          academySettings: makeAcademySettings([1, 2, 3, 4, 5, 6, 7]),
+          academySettings: makeAcademySettings([1, 2, 3, 4, 5, 6, 7, 8]),
           academySettingsLoaded: true,
           onClose: () => undefined,
         })
@@ -939,6 +1056,7 @@ test('4. NoorKubraLessonView renders identical curriculum for train & fun with d
       assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY5_AUDIO_URL), false);
       assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY6_AUDIO_URL), false);
       assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY7_AUDIO_URL), false);
+      assert.equal(blockedHtml.includes(NOOR_KUBRA_DAY8_AUDIO_URL), false);
       assert.equal(/<audio\b/i.test(blockedHtml), false);
     }
   }
@@ -1135,16 +1253,16 @@ test('6. tasks-submit-manual enforces kubra_v1 classroom/day/open-day/recording 
   );
   assert.equal(closedRes.status, 403);
 
-  // Day 8 rejected even if opened later (400)
-  fake.cols.get('academySettings')!.set('academy', { openedDays: [1, 5, 6, 7, 8] });
-  const day8Res = await handlerTrain(
+  // Day 9 rejected even if opened later (400)
+  fake.cols.get('academySettings')!.set('academy', { openedDays: [1, 5, 6, 7, 8, 9] });
+  const day9Res = await handlerTrain(
     makeSubmitRequest({
-      day: 8,
+      day: 9,
       subjectId: 'noor',
       submission: { confirmedComplete: true, mode: 'kubra_v1' },
     })
   );
-  assert.equal(day8Res.status, 400);
+  assert.equal(day9Res.status, 400);
 
   // Missing/empty recording rejected (400) with zero stars awarded
   const noRecRes = await handlerTrain(

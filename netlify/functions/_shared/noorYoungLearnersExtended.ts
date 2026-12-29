@@ -17,6 +17,7 @@ const OCEAN_TITLES_AR: Record<number, string> = {
   5: 'حرف الذال وحرف الراء مع العشرين حركة',
   6: 'حرف الزاي وحرف السين مع العشرين حركة',
   7: 'حرف الشين وحرف الصاد مع العشرين حركة',
+  8: 'حرف الضاد وحرف الطاء مع العشرين حركة',
 };
 
 export function isYoungLearnersNoorExtendedDay(
@@ -25,7 +26,7 @@ export function isYoungLearnersNoorExtendedDay(
 ): boolean {
   if (!Number.isInteger(day)) return false;
   if (classroomId === 'honey') return day >= 2 && day <= 10;
-  if (classroomId === 'ocean') return day >= 2 && day <= 7;
+  if (classroomId === 'ocean') return day >= 2 && day <= 8;
   return false;
 }
 

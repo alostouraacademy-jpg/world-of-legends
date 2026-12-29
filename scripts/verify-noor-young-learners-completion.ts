@@ -145,7 +145,7 @@ test('Honey KG1 Days 2–10 exact Drive File IDs and image files match user spec
   );
 });
 
-test('Ocean KG2 Days 2–7 exact letter pairs, Day 6 & Day 7 Drive IDs & images, strict isolation, and Days 8–10 untouched', () => {
+test('Ocean KG2 Days 2–8 exact letter pairs, Day 6–8 Drive IDs & images, strict isolation, and Days 9–10 untouched', () => {
   const expectedPairs: Array<[number, string, string]> = [
     [2, 'ت', 'ث'],
     [3, 'ج', 'ح'],
@@ -153,6 +153,7 @@ test('Ocean KG2 Days 2–7 exact letter pairs, Day 6 & Day 7 Drive IDs & images,
     [5, 'ذ', 'ر'],
     [6, 'ز', 'س'],
     [7, 'ش', 'ص'],
+    [8, 'ض', 'ط'],
   ];
 
   assert.equal(isYoungLearnersNoorDay1('ocean', 1), true);
@@ -225,13 +226,41 @@ test('Ocean KG2 Days 2–7 exact letter pairs, Day 6 & Day 7 Drive IDs & images,
   assert.equal(oceanDay7.letters[1].imageUrl, '/assets/aistudio/IMG_9039_a45fdc89.jpeg');
   assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/aistudio/IMG_9039_a45fdc89.jpeg')));
 
-  // Ocean Days 8–10 remain untouched
-  for (let d = 8; d <= 10; d++) {
+  // Verify exact Ocean Day 8 Drive IDs, preview/view URLs, order (Daad -> Taa), and board images
+  const oceanDay8 = OCEAN_NOOR_EXTENDED_DAYS[8];
+  assert.equal(oceanDay8.letters[0].id, 'daad');
+  assert.equal(oceanDay8.letters[0].googleDriveFileId, '1cACRhViTZx5gShnHByQGZ5tKjvhDoMNH');
+  assert.equal(
+    oceanDay8.letters[0].googleDrivePreviewUrl,
+    'https://drive.google.com/file/d/1cACRhViTZx5gShnHByQGZ5tKjvhDoMNH/preview'
+  );
+  assert.equal(
+    oceanDay8.letters[0].googleDriveVideoUrl,
+    'https://drive.google.com/file/d/1cACRhViTZx5gShnHByQGZ5tKjvhDoMNH/view'
+  );
+  assert.equal(oceanDay8.letters[0].imageUrl, '/assets/aistudio/IMG_9045_17f66fa8.jpeg');
+  assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/aistudio/IMG_9045_17f66fa8.jpeg')));
+
+  assert.equal(oceanDay8.letters[1].id, 'taa_emphatic');
+  assert.equal(oceanDay8.letters[1].googleDriveFileId, '153_o5jvJHJZFDj6adsZfw_73bc2MkNCE');
+  assert.equal(
+    oceanDay8.letters[1].googleDrivePreviewUrl,
+    'https://drive.google.com/file/d/153_o5jvJHJZFDj6adsZfw_73bc2MkNCE/preview'
+  );
+  assert.equal(
+    oceanDay8.letters[1].googleDriveVideoUrl,
+    'https://drive.google.com/file/d/153_o5jvJHJZFDj6adsZfw_73bc2MkNCE/view'
+  );
+  assert.equal(oceanDay8.letters[1].imageUrl, '/assets/aistudio/IMG_9046_b5e1a6df.jpeg');
+  assert.ok(fs.existsSync(path.join(process.cwd(), 'public/assets/aistudio/IMG_9046_b5e1a6df.jpeg')));
+
+  // Ocean Days 9–10 remain untouched
+  for (let d = 9; d <= 10; d++) {
     assert.equal(isYoungLearnersNoorExtendedDay('ocean', d), false);
     assert.equal(getYoungLearnersNoorExtendedConfig('ocean', d), null);
   }
 
-  // Honey Days 2, 6, 7 never leak Ocean content, and train/fun return null
+  // Honey Days 2, 6, 7, 8 never leak Ocean content, and train/fun return null
   const honeyDay2 = getYoungLearnersNoorExtendedConfig('honey', 2);
   assert.ok(honeyDay2);
   assert.ok(honeyDay2.subtitleAr.includes('فصل العسل'));
@@ -244,6 +273,12 @@ test('Ocean KG2 Days 2–7 exact letter pairs, Day 6 & Day 7 Drive IDs & images,
   assert.ok(honeyDay7);
   assert.equal(honeyDay7.letters[0].id, 'khaa');
   assert.equal(honeyDay7.letters[0].googleDriveFileId, '10qmQL7lmno1Cdo2-_LjS7MjTJqvxP0Vy');
+  const honeyDay8 = getYoungLearnersNoorExtendedConfig('honey', 8);
+  assert.ok(honeyDay8);
+  assert.equal(honeyDay8.letters[0].id, 'dal');
+  assert.equal(honeyDay8.letters[0].googleDriveFileId, '1MiRPntOtw8F3pJcAMv0AARz00vz8Radu');
+  assert.equal(getYoungLearnersNoorExtendedConfig('train', 8), null);
+  assert.equal(getYoungLearnersNoorExtendedConfig('fun', 8), null);
   assert.equal(getYoungLearnersNoorExtendedConfig('train', 7), null);
   assert.equal(getYoungLearnersNoorExtendedConfig('fun', 7), null);
   assert.equal(getYoungLearnersNoorExtendedConfig('train', 6), null);
@@ -289,10 +324,10 @@ test('YoungLearnersNoorLessonView SSR renders video slide first, external link, 
   assert.ok(oceanHtml.includes('17HczoIfe3BPQZUX0CvOrsaDgywN5r2BK/preview'));
   assert.ok(oceanHtml.includes('data-noor-confirm-video="taa"'));
   assert.ok(oceanHtml.includes('الانتقال إلى فيديو الثاء'));
-  for (let d = 1; d <= 7; d++) {
+  for (let d = 1; d <= 8; d++) {
     assert.ok(oceanHtml.includes(`data-noor-day-tab="${d}"`));
   }
-  assert.equal(oceanHtml.includes('data-noor-day-tab="8"'), false);
+  assert.equal(oceanHtml.includes('data-noor-day-tab="9"'), false);
 
   // Verify Ocean Day 6 renders Zay first with transition to Seen in BOTH student & supervisor preview
   for (const isSupervisorPreview of [false, true]) {
@@ -338,6 +373,29 @@ test('YoungLearnersNoorLessonView SSR renders video slide first, external link, 
     assert.ok(oceanDay7Html.includes('data-noor-external-video="sheen"'));
     assert.ok(oceanDay7Html.includes('الانتقال إلى فيديو الصاد'));
     assert.equal(oceanDay7Html.includes('10qmQL7lmno1Cdo2-_LjS7MjTJqvxP0Vy'), false, 'Ocean Day 7 must NOT leak Honey Day 7 Khaa video');
+  }
+
+  // Verify Ocean Day 8 renders Daad first with transition to Taa in BOTH student & supervisor preview
+  for (const isSupervisorPreview of [false, true]) {
+    const oceanDay8Html = renderToStaticMarkup(
+      React.createElement(YoungLearnersNoorLessonView, {
+        student: makeStudent('ocean', 8),
+        dayIndex: 8,
+        isSupervisorPreview,
+        academySettings: openAllSettings,
+        academySettingsLoaded: true,
+        academySettingsError: null,
+        onSelectDay: () => undefined,
+        onClose: () => undefined,
+      })
+    );
+    assert.ok(oceanDay8Html.includes('data-noor-classroom="ocean"'));
+    assert.ok(oceanDay8Html.includes('1cACRhViTZx5gShnHByQGZ5tKjvhDoMNH/preview'));
+    assert.ok(oceanDay8Html.includes('1cACRhViTZx5gShnHByQGZ5tKjvhDoMNH/view'));
+    assert.ok(oceanDay8Html.includes('data-noor-confirm-video="daad"'));
+    assert.ok(oceanDay8Html.includes('data-noor-external-video="daad"'));
+    assert.ok(oceanDay8Html.includes('الانتقال إلى فيديو الطاء'));
+    assert.equal(oceanDay8Html.includes('1MiRPntOtw8F3pJcAMv0AARz00vz8Radu'), false, 'Ocean Day 8 must NOT leak Honey Day 8 Dal video');
   }
 
   // Verify corrected Thaa video URL is rendered in Honey Day 4 and wired in Ocean Day 2
@@ -409,8 +467,22 @@ test('Backend tasks-submit-manual validates young_learners_letters_v1 strictly a
   );
   assert.equal(day1Res.status, 400);
 
-  // Ocean Day 8 rejected (untouched)
-  const oceanDay8Res = await makeHandler('u_ocean', '2001', 'ocean')(
+  // Ocean Day 9 rejected (untouched)
+  const oceanDay9Res = await makeHandler('u_ocean', '2001', 'ocean')(
+    new Request('https://example.test/api/tasks-submit-manual', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        day: 9,
+        subjectId: 'noor',
+        submission: { confirmedComplete: true, mode: 'young_learners_letters_v1' },
+      }),
+    })
+  );
+  assert.equal(oceanDay9Res.status, 400);
+
+  // Ocean Day 8 without recording rejected (requires saved recording)
+  const oceanDay8NoRecRes = await makeHandler('u_ocean', '2001', 'ocean')(
     new Request('https://example.test/api/tasks-submit-manual', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -421,7 +493,7 @@ test('Backend tasks-submit-manual validates young_learners_letters_v1 strictly a
       }),
     })
   );
-  assert.equal(oceanDay8Res.status, 400);
+  assert.equal(oceanDay8NoRecRes.status, 400);
 
   // Ocean Day 7 without recording rejected (requires saved recording)
   const oceanDay7NoRecRes = await makeHandler('u_ocean', '2001', 'ocean')(
