@@ -14,6 +14,7 @@ const NOOR_KUBRA_TITLES_AR: Readonly<Record<number, string>> = {
   6: 'نور البيان كبرى – اليوم السادس',
   7: 'نور البيان كبرى – اليوم السابع',
   8: 'نور البيان كبرى – اليوم الثامن',
+  9: 'نور البيان كبرى – اليوم التاسع',
 };
 
 export function isNoorKubraClassroom(classroomId: string): boolean {

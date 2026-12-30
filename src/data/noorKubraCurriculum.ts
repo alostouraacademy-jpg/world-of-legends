@@ -10,7 +10,7 @@ import type { ClassroomId } from '../types/academy';
 
 export const NOOR_KUBRA_CLASSROOMS: readonly ClassroomId[] = ['train', 'fun'];
 
-export const NOOR_KUBRA_IMPLEMENTED_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8];
+export const NOOR_KUBRA_IMPLEMENTED_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export interface NoorKubraWordGroup {
   id: string;
@@ -36,6 +36,7 @@ export const NOOR_KUBRA_DAY5_AUDIO_URL = '/assets/audio/noor_kubra_day5.wav';
 export const NOOR_KUBRA_DAY6_AUDIO_URL = '/assets/audio/noor_kubra_day6_phrases.wav';
 export const NOOR_KUBRA_DAY7_AUDIO_URL = '/assets/audio/noor_kubra_day7.wav';
 export const NOOR_KUBRA_DAY8_AUDIO_URL = '/assets/audio/noor_kubra_day8.wav';
+export const NOOR_KUBRA_DAY9_AUDIO_URL = '/assets/audio/noor_kubra_day9.wav';
 
 export interface NoorKubraAudioSegment {
   /** Start offset in seconds within the audio file (null or 0 for standalone full-file playback) */
@@ -73,6 +74,8 @@ export interface NoorKubraSingleAudioConfig {
  *   in full from 0s to natural end (playFullFile: true) matching words: فَكَذَبَ — فَعَطَفَ — فَرَجَمَ — فَمَسَكَ — فَتَرَكَ.
  * - Day 8 uses the standalone recording (/assets/audio/noor_kubra_day8.wav, 5.81s, 24 kHz mono PCM16)
  *   in full from 0s to natural end (playFullFile: true) matching words: أَصَلَ — جَهَرَ — أَفَلَ — حَرَثَ — بَلَغَ.
+ * - Day 9 uses the standalone recording (/assets/audio/noor_kubra_day9.wav, 11.17s, 24 kHz mono PCM16)
+ *   in full from 0s to natural end (playFullFile: true) matching phrases: عَطَفَ وَ حَمَدَ — كَذَبَ فَسَقَطَ — كَتَمَ وَ كَذَبَ — وَقَفَ وَ قَفَزَ — ذَكَرَ فَفَلَحَ.
  * - Day 1 remains mapped to the combined audio file with its verified segment boundary.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
@@ -86,6 +89,7 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
     6: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY6_AUDIO_URL, playFullFile: true },
     7: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY7_AUDIO_URL, playFullFile: true },
     8: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY8_AUDIO_URL, playFullFile: true },
+    9: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY9_AUDIO_URL, playFullFile: true },
   },
   dayAudioUrls: {
     2: NOOR_KUBRA_DAY2_AUDIO_URL,
@@ -95,6 +99,7 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
     6: NOOR_KUBRA_DAY6_AUDIO_URL,
     7: NOOR_KUBRA_DAY7_AUDIO_URL,
     8: NOOR_KUBRA_DAY8_AUDIO_URL,
+    9: NOOR_KUBRA_DAY9_AUDIO_URL,
   },
 };
 
@@ -311,6 +316,25 @@ export const NOOR_KUBRA_DAYS: readonly NoorKubraDayLesson[] = [
         labelAr: 'المجموعة الأولى',
         wordRows: [
           ['أَصَلَ', 'جَهَرَ', 'أَفَلَ', 'حَرَثَ', 'بَلَغَ'],
+        ],
+      },
+    ],
+  },
+  {
+    day: 9,
+    titleAr: 'نور البيان كبرى – اليوم التاسع',
+    shortLabelAr: 'اليوم التاسع',
+    groups: [
+      {
+        id: 'day9_group1',
+        labelAr: 'المجموعة الأولى',
+        wordRows: [],
+        phrases: [
+          'عَطَفَ وَ حَمَدَ',
+          'كَذَبَ فَسَقَطَ',
+          'كَتَمَ وَ كَذَبَ',
+          'وَقَفَ وَ قَفَزَ',
+          'ذَكَرَ فَفَلَحَ',
         ],
       },
     ],
