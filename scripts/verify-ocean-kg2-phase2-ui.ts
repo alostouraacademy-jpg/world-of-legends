@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { CaseDragMatchExercise } from '../src/components/CaseDragMatchExercise.tsx';
+import { CaseDragMatchExercise, groupCaseMatchPairs } from '../src/components/CaseDragMatchExercise.tsx';
 import { ClassroomHomeView } from '../src/components/ClassroomHomeView.tsx';
 import {
   OCEAN_WORD_IMAGE_MAP,
@@ -282,3 +282,88 @@ test('5. ClassroomHomeView and StudentDetailModal isolate Ocean A-O English from
   assert.ok(modalSource.includes('<OceanEnglishLessonView'));
   assert.ok(modalSource.includes('<HoneyEnglishLessonView'));
 });
+
+test('6. Ocean Day 10 (A–O) matching splits into balanced LTR mini-boards with cross-browser vertical scrolling', () => {
+  const letters = 'ABCDEFGHIJKLMNO'.split('');
+  const day10Pairs = letters.map((u) => ({ uppercase: u, lowercase: u.toLowerCase() }));
+
+  // 15 letters split evenly into 3 groups of 5: A–E, F–J, K–O
+  const grouped15 = groupCaseMatchPairs(day10Pairs);
+  assert.equal(grouped15.length, 3);
+  assert.deepEqual(
+    grouped15.map((g) => g.map((p) => p.uppercase)),
+    [
+      ['A', 'B', 'C', 'D', 'E'],
+      ['F', 'G', 'H', 'I', 'J'],
+      ['K', 'L', 'M', 'N', 'O'],
+    ]
+  );
+
+  // 7 letters (Day 9 / Honey Day 10) balance into 4 + 3 (never a 1-letter tail)
+  const grouped7 = groupCaseMatchPairs(day10Pairs.slice(0, 7));
+  assert.equal(grouped7.length, 2);
+  assert.deepEqual(
+    grouped7.map((g) => g.length),
+    [4, 3]
+  );
+
+  // Small sets stay as one board
+  const grouped4 = groupCaseMatchPairs(day10Pairs.slice(0, 4));
+  assert.equal(grouped4.length, 1);
+
+  const day10DragHtml = renderToStaticMarkup(
+    React.createElement(CaseDragMatchExercise, {
+      theme: 'ocean',
+      pairs: day10Pairs,
+      matchedPairs: { A: 'a', B: 'b' },
+      onMatchSuccess: () => undefined,
+      onResetMatches: () => undefined,
+    })
+  );
+
+  assert.ok(day10DragHtml.includes('data-match-group="A-E"'));
+  assert.ok(day10DragHtml.includes('data-match-group="F-J"'));
+  assert.ok(day10DragHtml.includes('data-match-group="K-O"'));
+  assert.ok(day10DragHtml.includes('dir="ltr"'));
+  assert.ok(day10DragHtml.includes('touch-pan-y'));
+  assert.ok(day10DragHtml.includes('touch-none select-none'));
+  assert.ok(day10DragHtml.includes('A ↔ a ✓'));
+  assert.ok(day10DragHtml.includes('B ↔ b ✓'));
+  // Every unmatched capital and all 15 lowercase targets are present
+  for (const letter of letters) {
+    assert.ok(day10DragHtml.includes(`data-drop-lowercase="${letter.toLowerCase()}"`));
+    if (letter !== 'A' && letter !== 'B') {
+      assert.ok(day10DragHtml.includes(`data-drag-capital="${letter}"`));
+    }
+  }
+
+  // OceanEnglishLessonView uses hardened flex scrolling across mobile & desktop browsers
+  const oceanSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/OceanEnglishLessonView.tsx'),
+    'utf8'
+  );
+  assert.ok(oceanSource.includes('h-dvh max-h-dvh'));
+  assert.ok(oceanSource.includes('min-h-0 scroll-area-touch'));
+  assert.ok(oceanSource.includes('mainScrollRef.current.scrollTop = 0'));
+
+  const cssSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/index.css'),
+    'utf8'
+  );
+  assert.ok(cssSource.includes('.scroll-area-touch'));
+  assert.ok(cssSource.includes('-webkit-overflow-scrolling: touch'));
+  assert.ok(cssSource.includes('overscroll-behavior-y: contain'));
+  assert.ok(cssSource.includes('touch-action: pan-y'));
+
+  // CaseDragMatchExercise registers window-level pointer tracking & auto-scroll loop
+  const dragSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/CaseDragMatchExercise.tsx'),
+    'utf8'
+  );
+  assert.ok(dragSource.includes("window.addEventListener('pointermove'"));
+  assert.ok(dragSource.includes("window.addEventListener('pointerup'"));
+  assert.ok(dragSource.includes("window.addEventListener('pointercancel'"));
+  assert.ok(dragSource.includes('findScrollableAncestor'));
+  assert.ok(dragSource.includes('requestAnimationFrame'));
+});
+

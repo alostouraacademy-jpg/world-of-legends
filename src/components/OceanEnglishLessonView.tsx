@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -175,6 +175,7 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>('');
   const [serverResult, setServerResult] = useState<AutoTaskSubmitResponse | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   // Stop residual audio when leaving the view
   useEffect(() => {
@@ -229,6 +230,13 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
   const safeSlideIndex = Math.min(Math.max(0, slideIndex), slides.length - 1);
   const currentSlide = slides[safeSlideIndex];
   const progressPercent = Math.round(((safeSlideIndex + 1) / slides.length) * 100);
+
+  // Scroll back to the top whenever the active day or slide changes
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [activeDay, safeSlideIndex]);
 
   const isAlreadyApproved =
     englishTask.status === 'auto_approved' || englishTask.status === 'teacher_approved';
@@ -584,8 +592,8 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
     if (exercise.kind === 'match_uppercase_lowercase') {
       const pairs = exercise.matchPairs ?? [];
       return (
-        <div className="rounded-3xl border border-sky-200 bg-white p-4 sm:p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 text-base sm:text-lg font-extrabold text-[#0C4A6E]">
+        <div className="rounded-3xl border border-sky-200 bg-white p-3 sm:p-6 shadow-xs space-y-3 sm:space-y-4">
+          <div className="flex items-center gap-2 text-sm sm:text-lg font-extrabold text-[#0C4A6E]">
             <Puzzle className="w-5 h-5 text-[#0369A1] shrink-0" />
             <span>{exercise.promptAr}</span>
           </div>
@@ -937,10 +945,10 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
     <div
       dir="rtl"
       data-testid="ocean-english-lesson-view"
-      className="fixed inset-0 z-50 bg-[#F4FBFE] text-slate-900 flex flex-col overflow-hidden"
+      className="fixed inset-0 h-dvh max-h-dvh z-50 bg-[#F4FBFE] text-slate-900 flex flex-col overflow-hidden"
     >
       {/* Compact Sticky Ocean Header */}
-      <header className="shrink-0 bg-white/95 backdrop-blur-sm border-b border-sky-200 px-3 sm:px-6 py-2.5 sm:py-3">
+      <header className="shrink-0 bg-white/95 backdrop-blur-sm border-b border-sky-200 px-3 sm:px-6 py-2 sm:py-3">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -1050,7 +1058,10 @@ export const OceanEnglishLessonView: React.FC<OceanEnglishLessonViewProps> = ({
       </header>
 
       {/* Main Scrollable Slide Stage */}
-      <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-h-0 scroll-area-touch px-3 sm:px-6 pt-3 sm:pt-6 pb-20 sm:pb-10"
+      >
         {!isActiveDayAllowed ? (
           <div className="py-6">
             <AcademyDayGateNotice

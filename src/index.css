@@ -26,3 +26,12 @@
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Smooth cross-browser vertical scrolling inside lesson stages */
+.scroll-area-touch {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
