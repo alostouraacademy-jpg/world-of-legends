@@ -4,13 +4,12 @@ import type { ClassroomId } from '../types/academy';
  * Noor Al-Bayan — Kubra curriculum (منهج نور البيان – كبرى)
  * Integrated inside the existing `noor` subject for KG3 classrooms (`train` and `fun`) ONLY.
  *
- * Currently implements Days 1..8.
- * Remaining days (9..10) can be appended to `NOOR_KUBRA_DAYS` later without changing UI or services.
+ * Currently implements Days 1..10.
  */
 
 export const NOOR_KUBRA_CLASSROOMS: readonly ClassroomId[] = ['train', 'fun'];
 
-export const NOOR_KUBRA_IMPLEMENTED_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const NOOR_KUBRA_IMPLEMENTED_DAYS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export interface NoorKubraWordGroup {
   id: string;
@@ -37,6 +36,7 @@ export const NOOR_KUBRA_DAY6_AUDIO_URL = '/assets/audio/noor_kubra_day6_phrases.
 export const NOOR_KUBRA_DAY7_AUDIO_URL = '/assets/audio/noor_kubra_day7.wav';
 export const NOOR_KUBRA_DAY8_AUDIO_URL = '/assets/audio/noor_kubra_day8.wav';
 export const NOOR_KUBRA_DAY9_AUDIO_URL = '/assets/audio/noor_kubra_day9.wav';
+export const NOOR_KUBRA_DAY10_AUDIO_URL = '/assets/audio/noor_kubra_day10.wav';
 
 export interface NoorKubraAudioSegment {
   /** Start offset in seconds within the audio file (null or 0 for standalone full-file playback) */
@@ -59,7 +59,7 @@ export interface NoorKubraSingleAudioConfig {
 }
 
 /**
- * Audio configuration for Noor Al-Bayan Kubra (Days 1..8) for Fun and Train classrooms.
+ * Audio configuration for Noor Al-Bayan Kubra (Days 1..10) for Fun and Train classrooms.
  * - Day 2 uses the standalone recording (/assets/audio/noor_kubra_day2.wav, 6.15s, 24 kHz mono PCM16)
  *   from beginning to end (0s to 6.15s) matching words: قَعَدَ — عَكَسَ — سَطَحَ — بَسَطَ — نَبَذَ.
  * - Day 3 uses the standalone recording (/assets/audio/noor_kubra_day3.wav, 7.46s, 24 kHz mono PCM16)
@@ -76,6 +76,8 @@ export interface NoorKubraSingleAudioConfig {
  *   in full from 0s to natural end (playFullFile: true) matching words: أَصَلَ — جَهَرَ — أَفَلَ — حَرَثَ — بَلَغَ.
  * - Day 9 uses the standalone recording (/assets/audio/noor_kubra_day9.wav, 11.17s, 24 kHz mono PCM16)
  *   in full from 0s to natural end (playFullFile: true) matching phrases: عَطَفَ وَ حَمَدَ — كَذَبَ فَسَقَطَ — كَتَمَ وَ كَذَبَ — وَقَفَ وَ قَفَزَ — ذَكَرَ فَفَلَحَ.
+ * - Day 10 uses the standalone recording (/assets/audio/noor_kubra_day10.wav, 10.16s, 24 kHz mono PCM16)
+ *   in full from 0s to natural end (playFullFile: true) matching phrases: ذَكَرَ فَفَلَحَ — شَعَرَ فَرَجَعَ — دَفَعَ وَصَرَفَ — صَدَقَ وَصَمَدَ.
  * - Day 1 remains mapped to the combined audio file with its verified segment boundary.
  */
 export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
@@ -90,6 +92,7 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
     7: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY7_AUDIO_URL, playFullFile: true },
     8: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY8_AUDIO_URL, playFullFile: true },
     9: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY9_AUDIO_URL, playFullFile: true },
+    10: { startSec: 0, endSec: null, audioUrl: NOOR_KUBRA_DAY10_AUDIO_URL, playFullFile: true },
   },
   dayAudioUrls: {
     2: NOOR_KUBRA_DAY2_AUDIO_URL,
@@ -100,6 +103,7 @@ export const NOOR_KUBRA_SINGLE_AUDIO: NoorKubraSingleAudioConfig = {
     7: NOOR_KUBRA_DAY7_AUDIO_URL,
     8: NOOR_KUBRA_DAY8_AUDIO_URL,
     9: NOOR_KUBRA_DAY9_AUDIO_URL,
+    10: NOOR_KUBRA_DAY10_AUDIO_URL,
   },
 };
 
@@ -335,6 +339,24 @@ export const NOOR_KUBRA_DAYS: readonly NoorKubraDayLesson[] = [
           'كَتَمَ وَ كَذَبَ',
           'وَقَفَ وَ قَفَزَ',
           'ذَكَرَ فَفَلَحَ',
+        ],
+      },
+    ],
+  },
+  {
+    day: 10,
+    titleAr: 'نور البيان كبرى – اليوم العاشر',
+    shortLabelAr: 'اليوم العاشر',
+    groups: [
+      {
+        id: 'day10_group1',
+        labelAr: 'المجموعة الأولى',
+        wordRows: [],
+        phrases: [
+          'ذَكَرَ فَفَلَحَ',
+          'شَعَرَ فَرَجَعَ',
+          'دَفَعَ وَصَرَفَ',
+          'صَدَقَ وَصَمَدَ',
         ],
       },
     ],
